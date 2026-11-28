@@ -558,16 +558,16 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
-import { scene, sun, hemi, renderer, camera, controls, $, lang, esc, lbl, PR_MAX, RM } from './js/core.js';
+import { scene, sun, hemi, renderer, camera, controls, $, lang, esc, lbl, PR_MAX, RM, isDesktop } from './js/core.js';
 import { shared, share } from './js/state.js';
 import { terrain, terrainH, terrainSlope, sstep, makeGroundGeometry, applyTerrain, setBrook, brookAt, brookCutD, groundSpan, BROOK_WL, BROOK_BANK } from './js/terrain.js';
 import { paperMesh, agedPaper, handwrite, makeBook, inspectTick, inspecting, inspectBusy, inspectKind, inspectStart, inspectRelease, inspectDuo, sigDraw, inspectWatch, watchModel, refreshBookLanguage } from './js/props3d.js';
-import { WX_ZH, sky, skyEl, skyU, cloudLum, indoorU, indoorShade, PANELS, wallU, updateSky, sunPace } from './js/time-of-day.js';
+import { WX_ZH, sky, skyEl, skyU, skyDome, cloudLum, indoorU, indoorShade, PANELS, wallU, updateSky, sunPace } from './js/time-of-day.js';
 import { audioTick, audioPreload, fadeMusicForMorning, fadeEndingMusic, carryMusicToMorning, audioStep, audioRung, setIce, sfx, sfxToggle, wheelGroan } from './js/audio.js';
 import { updateBirds } from './js/birds.js';
 import { LOG } from './js/playlog.js';
 import { volfog, volDraw, volTick, volShift, FOG_LAYER } from './js/volfog.js';
-import { snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather } from './js/weather.js';
+import { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather } from './js/weather.js';
 import { LAMPS, POWER, ELECTRIC, toggles, DOORS, swapSoftProps, splitParts, setupToggles, setupFire, setupWaterFx, toggle, fire, rocker, toggleOf, updateToggles, updateFire, updateLantern, updateRocker, updateWaterFx, updateHalos, forestBlocksRay } from './js/interact.js';
 import { handOpen, setOutfit, people, SEATS, wakePerson, loadPeople, seatTaken, goHome, SPOTS, routeTasks, NAV, MOODS, fpRise, sitTasks, CLIMB, moodOf, WALK_SPEED, ladderRoot, floorBelow, goTasks, nearNode, navPath, updatePeople, riseTasks, trimBack, wcDoorTasks } from './js/characters.js';
 // 模块（js/*.js）要用的主页面变量：模块里写 shared.名字，读写都直通这里（写过的才给 setter）
@@ -722,6 +722,8 @@ const SHORE_GLSL = `float shoreK(vec2 d, vec3 L) { float u = d.x / 1.35, v = -d.
   return length(vec2(u, v)) / (L.z * (1.0 + 0.12 * sin(a * 3.0 + 1.0) + 0.07 * sin(a * 5.0) + 0.03 * sin(a * 13.0 + 2.0) + 0.018 * sin(a * 23.0 + 4.1))); }
 `;
 let pathCurve = null, trailCurve = null, trail3Curve = null; // trail3Curve：第 3 天去 ✕ 的岔路（踪迹 D3.fork 米处分出，往北绕，到老云杉跟旧踪迹汇合）
+const hqRequested = isDesktop() && !navigator.maxTouchPoints && new URLSearchParams(location.search).get('hq') !== '0';
+let hq = null, yardMaterials;
 const OUTDOOR = [], XSHIFT = new THREE.Vector2(); // 走到 ✕ 时要一起平移的屋外物件；XSHIFT = ✕ 那间屋在自家坐标里的位置
 function extendPath() {
   const P = planarUV('path_core'); if (!P) return;
@@ -925,6 +927,7 @@ float wH(vec2 p) { vec2 q = p + 3.0 * vec2(wNoise(p * 0.06 + uT * 0.03), wNoise(
   const xPath = new THREE.Mesh(across(ribbon(xCurve, xPts, (i) => { const L2 = w / 2 * jag(i, 1) * (0.5 + 0.5 * xFade(i)), R2 = w / 2 * jag(i, 6) * (0.5 + 0.5 * xFade(i)), f = xFade(i);
     return [...edge(L2).map(([d, a]) => [d, a * f]), ...edge(R2).map(([d, a]) => [-d, a * f]).reverse()]; }, P.uv, P.y)), pathMat);
   xPath.receiveShadow = true;
+  if (hqRequested) yardMaterials = [ground.material, P.material, pathMat, leaves.material, xRing.material];
   x3.ground = [xRing, xPath]; x3.ground.forEach((m) => { m.visible = false; scene.add(m); });
   // ✕ 那间屋在踪迹老云杉旁边：X = 老云杉位置 − 那间屋院子里老云杉的位置（D3.spruceX），种树时留出这块空地
   const sp = trailCurve.getPointAt(D3.s / trailCurve.getLength());
@@ -1234,6 +1237,7 @@ function rockGeo(seed, detail = 1) { // 打乱顶点的二十面体（同湖岸�
 function simpleConifer(color) { // 远处用：两节六棱圆锥，24 个三角面
   const g = mergeGeometries([new THREE.ConeGeometry(0.26, 0.62, 6).translate(0, 0.39, 0),
     new THREE.ConeGeometry(0.18, 0.5, 6).translate(0, 0.75, 0)]);
+  if (hqRequested) g.userData.hqSimpleConifer = true;
   return [{ geometry: crownRim(g), material: crownMaterial({ color, flatShading: true }) }];
 }
 
@@ -2420,6 +2424,12 @@ loader.load('cabin.glb', async (gltf) => {
   s.updateProjectionMatrix();
   window.cabin = { infoOf, nameOf, isClue, scene, camera, controls, model, box, renderer, layers, toggles, cover, wx, sky, roofWx, closeView, select, meshes, people, THREE, get intro() { return intro; }, get fly() { return fly; }, get held() { return held; }, get hand() { return hand; }, get HAND() { return HAND; }, wake: (id, a) => wakePerson(id, a), get drops() { return drops; }, hov: () => [hovered, hoverDirty, !!fly, !!(intro || morn), pointer.lastEvent && pointer.lastEvent.clientX] }; // 调试用
   window.cabin.game = game;
+  Object.assign(window.cabin, { renderFrame, isDesktop, getRenderQuality: () => hq?.stats || null,
+    setCapturePhase(t) {
+      const rain = precipU.uTime.value, skyTime = skyU.uTime.value, offset = skyU.uCloudOff.value.clone();
+      precipU.uTime.value = skyU.uTime.value = t; skyU.uCloudOff.value.set(t * 0.015, t * 0.01);
+      return () => { precipU.uTime.value = rain; skyU.uTime.value = skyTime; skyU.uCloudOff.value.copy(offset); };
+    } });
   T('setup');
   const bedReady = messyBed().catch(console.error); // 第 2 天起的乱床，也要在预热前到齐
   const peopleReady = loadPeople().catch(console.error); // 和种树一起加载，预热前要到齐（材质一起编译）
@@ -2427,6 +2437,28 @@ loader.load('cabin.glb', async (gltf) => {
   // 树种好再揭开加载页、开始开场动画，免得飞行中树一棵棵冒出来
   plantForest(center, ground.position.y).catch(console.error).then(clearOrbitView).then(() => { brookWire(); FLOOR_U.uFloor.value = floorMap(); makeFogWalls(); if (x3.pending) { x3.pending = false; worldSetup(); applyX(); } gearRestore(); }).then(() => Promise.all([peopleReady, bedReady])).finally(async () => { // 地面雪坑图等树都定下来（删掉挡视线的）再画
     T('forest'); audioPreload(); // 模型下完了、网络闲着：趁编译着色器把声音文件先下好
+    if (hqRequested && roofWx.fit && yardMaterials) {
+      const graphics = await import('./js/hq-render.js')
+        .catch(error => { console.warn('Desktop HQ modules unavailable', error); return null; });
+      if (graphics) {
+        hq = await graphics.createHQ({ model, ground, layers, toggles, people,
+          outdoor: [ground, ...OUTDOOR, ...(x3.ground || [])], receivers: yardMaterials });
+        if (hq) {
+          try {
+            const { installHQTrees } = await import('./js/hq-trees.js');
+            const liveParts = (await Promise.all(TREE_URLS.slice(0, 3).map(loadTree))).flat();
+            const spruce = installHQTrees(scene, liveParts, cover.uSnow, () => {
+              NEAR_T.x = Infinity;
+              nearTrunks(performance.now());
+              volfog.sunDirty = true;
+              hq.invalidate();
+            }, FAR_LOD);
+            hq.setTrees(spruce);
+            hq.addLandmark = spruce.addLandmark;
+          } catch (error) { console.warn('Desktop spruce unavailable', error); }
+        }
+      }
+    }
     await prewarm(); const w0 = performance.now(); await Promise.all(bvhJobs); window.__bvhWait = performance.now() - w0; sceneReady = true; // __bvhWait 调试用：后台 BVH 没赶上时多等了多久
     T('prewarm');
     pct.textContent = '100%'; bar.style.width = '100%';
@@ -4464,6 +4496,7 @@ function updateFogWalls() { // 每帧（updateDay2）：跟着人、颜色跟着
   fogWalls.position.set(camera.position.x, camera.position.y - 4, camera.position.z);
   const day = Math.min(1, hemi.intensity / 0.8);
   FW.tree.value.copy(FW_TREE).lerp(FW_SNOW, Math.min(cover.uSnow.value * 0.4, 0.23)).multiplyScalar(0.3 + 0.7 * day); // 树色（出屏的值，雾在它上面叠）：晴天暗绿，下雪冠上积雪偏灰白，傍晚跟天光暗下去；积雪成分按真树侧看的覆盖率（满雪约 0.41，原来 0.9 时取 0.5）
+  if (hq) FW.tree.value.convertSRGBToLinear();
 }
 // 远处的烟：一柱炊烟升到树冠以上（树照样挡住下半截，不用在林子里清视线通道）。Points，位置在顶点着色器里按「出生后多久」算，同炉子的烟
 const PLUME_N = 320, PLUME_LIFE = 24, PLUME_COOL = new THREE.Color(0.8, 0.84, 0.92), PLUME_WARM = new THREE.Color(0xffb070);
@@ -4507,6 +4540,9 @@ function updatePlume(g, dt, amt) { // amt 0..1；每帧调（可见时）
   u.uColor.value.copy(scene.fog.color).convertLinearToSRGB().multiply(PLUME_COOL); // 天光照着的薄烟逆着阴天看：比天色略暗一点、偏冷（细烟散射偏蓝），跟着天色一起暗；比天浅就和天融成一片认不出（试过）。这个着色器不做色彩空间转换，写进去的就是屏幕上的值，所以雾色先转 sRGB；11-11 前是 PLUME_GRAY × 天光，傍晚压成深褐
   u.uWarm.value.copy(PLUME_WARM).lerp(u.uColor.value, day * 0.7); u.uFogC.value.copy(scene.fog.color).convertLinearToSRGB(); // 同 uColor：写的是屏幕值
   if (g.userData.far) { const c = u.uColor.value.copy(scene.fog.color).convertLinearToSRGB().multiply(_plC.setRGB(0.7, 0.74, 0.8)).multiplyScalar(0.75 + 0.25 * day), l = (c.r + c.g + c.b) / 3; c.lerp(_plC.setRGB(l, l, l), 0.6); u.uWarm.value.copy(c); u.uFogC.value.lerp(_plC.setRGB(l, l, l), 0.6); u.uNear.value = scene.fog.far * 0.8; u.uScale.value *= 1.35; } // 远处那柱：雾色 × 偏冷的中灰（11-04 r3 #8：原来 PLUME_GRAY × 0.6，雪雾里像天上一块褐色污渍），点放大 35% 边更散；根部的火光本来就被树挡着；雾在 80% 远处已看不清树，拉到那儿以内（鸟瞰雾远，等于不拉）；远处那柱去掉六成饱和度（11-04 r4 #5：黄昏雾色偏橙，烟成了树梢上一团暗红）
+  if (hq) {
+    for (const key of ['uColor', 'uWarm', 'uFogC']) u[key].value.convertSRGBToLinear();
+  }
 }
 function markTree(g, H, W) { // 标记树：林子里的云杉模型（pine.glb）放大，不另建模型；→ 「离地 y 米处的树干半径」函数，贴刻痕用
   return loadTree('trees/pine.glb').then((parts) => {
@@ -4515,6 +4551,7 @@ function markTree(g, H, W) { // 标记树：林子里的云杉模型（pine.glb�
       o.userData.markTrunk = trunk; o.setMatrixAt(0, new THREE.Matrix4().makeScale(W, H, W)); if (!trunk) o.setColorAt(0, new THREE.Color(CROWNS[0][0]));
       o.computeBoundingSphere(); o.receiveShadow = true; g.add(o); meshes.push(o);
     }
+    hq?.addLandmark?.(g);
     const pos = parts.find((p) => p.trunk).geometry.attributes.position, ring = new Map(), lo = new THREE.Box3(), v3 = new THREE.Vector3(); // 树干每一圈顶点的高度 → 半径
     for (let i = 0; i < pos.count; i++) if (pos.getY(i) < 0.2) lo.expandByPoint(v3.fromBufferAttribute(pos, i)); // 树干轴不在原点（模型按整棵树的包围盒居中）：按根部那段的中心算（11-04）
     const cx = (lo.min.x + lo.max.x) / 2, cz = (lo.min.z + lo.max.z) / 2;
@@ -5035,6 +5072,7 @@ function d2Scene() { // 第 2 天路上的小景：只看，不点、不算线�
       for (const { geometry, material, trunk } of parts) { const o = new THREE.InstancedMesh(geometry, material, pts.length); // 幼树（同林子里的云杉，2.5–4m）
         pts.forEach(([x, z], k) => { const h = 2.5 + 1.7 * ((k * 0.37) % 1), w = h * 0.55; o.setMatrixAt(k, m4.compose(new THREE.Vector3(x, -0.1, z), qy.setFromAxisAngle(new THREE.Vector3(0, 1, 0), k * 2.1), new THREE.Vector3(w, h, w))); if (!trunk) o.setColorAt(k, new THREE.Color(CROWNS[1 + (k % 2)][0])); });
         o.computeBoundingSphere(); g.add(o); }
+      hq?.addLandmark?.(g);
       pts.forEach(([x, z]) => hit(x, z)); });
     loadPlant(BUSH_URLS[1]).then((parts) => { const pts = ring.filter((_, i) => i % 2), m4 = new THREE.Matrix4(), qy = new THREE.Quaternion();
       for (const { geometry, material } of parts) { const o = new THREE.InstancedMesh(geometry, material, pts.length);
@@ -5325,7 +5363,7 @@ function shiftWorld() { // 第 3 天离家够远（家已被雾盖住）：屋�
   for (let i = 0; i < SHRUB_XZ.length; i += 3) { SHRUB_XZ[i] += dx; SHRUB_XZ[i + 1] += dz; }
   terrain.ox = XSHIFT.x; terrain.oz = XSHIFT.y; applyTerrain(ground.geometry); // 地形按「家的坐标」算，物件挪了 -XSHIFT，地面跟着换成同一块
   if (d2.samples) d2.samples.forEach((p) => { p.x += dx; p.z += dz; });
-  WS.value.copy(XSHIFT); volShift(dx, dz);
+  WS.value.copy(XSHIFT); volShift(dx, dz); hq?.invalidate();
   if (fp) {
     mv(fp.p.root);
     if (fp.go) {
@@ -5883,15 +5921,17 @@ async function prewarm() {
   });
   const hidden = [];
   scene.traverse((o) => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } });
+  if (hq) renderer.setRenderTarget(hq.sceneTarget);
   try { await renderer.compileAsync(scene, camera); } catch (e) { /* 不支持就靠下面逐个视角渲染时同步编译 */ } // 着色器并行编译（KHR_parallel_shader_compile），原来同步编译首次要卡 1.3s
   const p = camera.position.clone(), q = camera.quaternion.clone(), f = camera.fov;
   for (const r of ROOMS) {
     camera.position.set(...r.pos); camera.lookAt(...r.tgt); camera.fov = r.fov || INSIDE_FOV; camera.updateProjectionMatrix();
     renderer.render(scene, camera);
   }
+  renderer.setRenderTarget(null);
   // Volumetric fog first becomes visible through the opening door. Rendering
   // the cabin into its linear target needs a separate set of GPU programs.
-  if (volfog.on) {
+  if (!hq && volfog.on) {
     const target=new THREE.WebGLRenderTarget(8,8,{type:THREE.HalfFloatType});
     const previous=renderer.getRenderTarget();
     try {
@@ -5922,7 +5962,21 @@ async function prewarm() {
   renderer.setRenderTarget(hl.rt); renderer.render(scene, camera); renderer.setRenderTarget(null); scene.overrideMaterial = null;
   camera.layers.mask = keep.mask; scene.background = keep.bg; renderer.shadowMap.autoUpdate = keep.shadow; for (const [o, c] of hm) { o.layers.disable(HL_LAYER); o.frustumCulled = c; }
   renderer.render(hl.scene, hl.cam);
-  if (volfog.on) volDraw(true, ground.position.y, sun.position.clone().sub(sun.target.position).normalize(), performance.now(), true); // 体积雾那几遍的着色器、缓冲、噪声贴图也先建好
+  if (hq) {
+    const oldWet = cover.uWet.value, oldRain = cover.uRain.value, oldSnow = cover.uSnow.value;
+    const dir = sun.position.clone().sub(sun.target.position).normalize();
+    try {
+      cover.uWet.value = cover.uRain.value = 1; cover.uSnow.value = 0;
+      camera.position.set(-6.65, 0.84, 8.70); camera.lookAt(-1.60, 1.87, 4.13);
+      camera.fov = 47.3; camera.updateProjectionMatrix(); skyDome.position.copy(camera.position);
+      hq.draw(true, ground.position.y, dir, performance.now(), { warm: true });
+      // Rehearse the final pass used indoors with fog inactive as well.
+      hq.draw(false, ground.position.y, dir, performance.now());
+    } finally {
+      cover.uWet.value = oldWet; cover.uRain.value = oldRain; cover.uSnow.value = oldSnow;
+      skyDome.position.copy(p); hq.invalidate();
+    }
+  } else if (volfog.on) volDraw(true, ground.position.y, sun.position.clone().sub(sun.target.position).normalize(), performance.now(), true); // 体积雾那几遍的着色器、缓冲、噪声贴图也先建好
   camera.position.copy(p); camera.quaternion.copy(q); camera.fov = f; camera.updateProjectionMatrix();
 }
 function paint(name) { setHL(name, (name === selected || name === hovered || name === hintGlow) && !(held && held.name === name)); } // 拿在手里的不描边
@@ -7818,10 +7872,26 @@ function logPoll() {
   const rn = inside ? inside.name : null;
   if (rn !== logSeen.inside) { const was = logSeen.inside; logSeen.inside = rn; if (was !== undefined && !!was !== !!rn) LOG.ev('door', rn ? '进屋' : '出屋'); if (rn) LOG.ev('room', rn); }
 }
+// Promo capture calls this same entry synchronously after resizing the drawing buffer.
+function renderFrame(now = performance.now(), sunD = null, capture = false) {
+  if (!sceneReady) return;
+  if (capture) updatePrecip(0);
+  const outside = camera.layers.isEnabled(OUT_LAYER);
+  const dir = sunD || sun.position.clone().sub(sun.target.position).normalize();
+  const tris = hq ? hq.draw(outside, ground.position.y, dir, now, { capture })
+    : volDraw(outside, ground.position.y, dir, now);
+  if (fpsEl && !capture) fpsTick(now, tris, volfog.mainCalls);
+  if (held || (hand && hand.visible) || (gear.lantern && fp)) drawHeld();
+  drawHighlight();
+}
+
 renderer.setAnimationLoop(() => {
   // 按真实时间转（原来按帧转，高刷新率屏会转得快），和开场结尾的角速度一致
   const now = performance.now(), dt = Math.min(0.1, (now - (lastT || now)) / 1000); lastT = now;
-  adaptRes(now, dt); volTick(now, dt);
+  if (hq && sceneReady) {
+    if (!hq.tick(dt)) adaptRes(now, dt);
+    else res.at = now;
+  } else { adaptRes(now, dt); volTick(now, dt); }
   if (LOG) { LOG.tick(dt); logPoll(); }
   if (sceneReady) hideOutdoors(now);
   audioTick(dt, !!VOICE.a && !VOICE.a.paused, !!(intro || morn || SL.auto) || document.body.classList.contains('endshot'));
@@ -7875,6 +7945,7 @@ renderer.setAnimationLoop(() => {
   else if (morn) mornTick(dt);
   else if (!intro) controls.update(dt);
   if (lookable) groundLook();
+  window.cabin?.beforeFrameCamera?.();
   updateSky(dt); nightOut(dt);
   // 拉远时雾也往后退，不然小屋会被雾吞掉；森林种到 260m，再远就淡进天空
   const camD = camera.position.distanceTo(controls.target);
@@ -7892,6 +7963,7 @@ renderer.setAnimationLoop(() => {
   spotsTick(dt); // 地板光点
   BUSH_B.value.copy(hemi.color).multiplyScalar(hemi.intensity * 0.45);
   if (game.day >= 2) updateDay2(dt); // 雾、走远了绕回门口、傍晚的灯 // 出屋飞行被打断/结束：撤掉黑幕
+  window.cabin?.beforeFrameLighting?.();
   fogCullHouse(); // 要在 updateDay2 之后：天气每帧先把雾设回自己的远端（125m），第一人称的 26m 是 updateDay2 里才设的
   // 屋里离东西很近，用最小 near；出屋飞行中 inside 已是 null，但相机还在屋里/门口（原来按离地高度算 near，阁楼约 0.65m，把近处的墙和家具切开）
   // 进屋飞行中 inside 已经设了，但相机还在屋外高处：离小屋远时照常按高度算，靠近（含屋顶上方）才切 0.05
@@ -7907,10 +7979,8 @@ renderer.setAnimationLoop(() => {
     renderer.shadowMap.needsUpdate = true; shadowSun.copy(sunD); shadowRoof = roofSig; shadowDirty = false; shadowAt = now; volfog.sunDirty = true;
   }
   if (sceneReady) { innerCull(now); updateHalos(INNER.GONE); } // 灯的光晕要用 innerCull 这一帧藏了哪些（js/interact.js）
-  const tris = sceneReady ? volDraw(camera.layers.isEnabled(OUT_LAYER), ground.position.y, sunD, now) : renderer.info.render.triangles; // 电脑上带体积雾（js/volfog.js），手机照旧直接画
-  if (fpsEl) fpsTick(now, tris, renderer.info.render.calls);
-  if (held || (hand && hand.visible) || (gear.lantern && fp)) drawHeld();
-  drawHighlight();
+  renderFrame(now, sunD);
+  if (window.cabin?.afterFrame?.()) lastT = performance.now();
   updateTitleColor();
 });
 </script>

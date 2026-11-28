@@ -376,4 +376,4 @@ function cloudLum(dy, lum) {
   const g = (0.2126 * _cl.r + 0.7152 * _cl.g + 0.0722 * _cl.b) * (1.4 + (1.05 - 1.4) * c.x) * (1 - 0.25 * c.y);
   return lum + (g - lum) * a;
 }
-export { WX_ZH, sky, skyEl, skyU, cloudLum, indoorU, indoorShade, PANELS, wallU, roomU, roomOf, ROOM_V, updateSky, sunPace };
+export { skyDome, WX_ZH, sky, skyEl, skyU, cloudLum, indoorU, indoorShade, PANELS, wallU, roomU, roomOf, ROOM_V, updateSky, sunPace };

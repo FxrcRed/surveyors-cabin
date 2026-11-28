@@ -271,6 +271,14 @@ function addHalo(light, g, name) {
   let mesh = null; g.traverse((o) => { if (!mesh && o.isMesh) mesh = o; });
   halos.push({ sp, light, g, mesh, size, a, out, all, power: LAMPS[name].power, vis: -1, seen: 1 });
 }
+// The desktop HDR path owns the porch optics. Other fixtures keep their sprites.
+export function retirePorchHalo(light) {
+  const i = halos.findIndex(h => h.light === light);
+  if (i < 0) return;
+  const [{ sp }] = halos.splice(i, 1);
+  sp.removeFromParent();
+  sp.material.dispose();
+}
 const _hv = new THREE.Vector3(), _hc = new THREE.Vector3(), sstep = (a, b, x) => smooth01((x - a) / (b - a));
 const haloRay = new THREE.Raycaster(), haloT = { i: 0, t: 0, at: 0, solid: [], forest: [] }; haloRay.firstHitOnly = true;
 // Forest batches have only translation at the group level. Test each tree's horizontal
@@ -308,7 +316,7 @@ function haloSeen(h, d) { // 灯→眼睛之间有没有不透明的东西（只
 }
 function updateHalos(GONE) { // 每帧，innerCull 之后：GONE = innerCull 藏东西用的包围球
   const now = performance.now(), dt = Math.min(0.1, (now - (haloT.t || now)) / 1000); haloT.t = now;
-  if (now - haloT.at > 500) { haloT.at = now; haloT.solid = shared.meshes.filter(shared.isShown); haloT.forest = scene.children.filter((o) => o.isInstancedMesh && (o.name === 'forest' || o.name === 'nearTrunk')); }
+  if (now - haloT.at > 500) { haloT.at = now; haloT.solid = shared.meshes.filter(shared.isShown); haloT.forest = scene.children.filter((o) => o.isInstancedMesh && (o.name === 'forest' || o.name === 'nearTrunk' || o.name === 'hqSpruceBoughs' || o.name === 'hqSpruceTrunks')); }
   const pick = halos.length ? haloT.i++ % halos.length : -1; // 每帧只给一盏灯打射线（约 6 次/秒/盏），亮度平滑过去
   const cp = camera.position, f = scene.fog, inHouse = Math.abs(cp.x) < 2.17 && Math.abs(cp.z) < 2.17 && cp.y < 5.2; // 小屋原木墙外皮 ±2.17
   const day = 1 / (1 + hemi.intensity), fogK = Math.min(1, Math.max(0.8, 45 / f.far)), HELD = shared.HELD_LAYER; // 屋外：白天、空气清时晕得淡（散射跟雾浓成正比）

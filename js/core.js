@@ -18,6 +18,13 @@ THREE.Mesh.prototype.raycast = function (raycaster, intersects) {
   acceleratedRaycast.call(this, raycaster, intersects);
 };
 
+export function isDesktop() {
+  const ua = navigator.userAgent;
+  const touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const mobile = navigator.userAgentData?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || touchMac;
+  return !mobile && matchMedia('(pointer: fine)').matches && matchMedia('(hover: hover)').matches;
+}
+
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 const PR_MAX = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2); // 像素比上限：触屏（手机）1.5，3 倍屏上和 2 肉眼分不出、少画 44% 像素（2026-11-02 对比截图）
@@ -32,7 +39,15 @@ app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xcfd8dc);
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+export const roomEnvironment = (() => {
+  const generator = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const texture = generator.fromScene(room, 0.04).texture;
+  room.dispose();
+  generator.dispose();
+  return texture;
+})();
+scene.environment = roomEnvironment;
 scene.environmentIntensity = 0.5;
 
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 500);

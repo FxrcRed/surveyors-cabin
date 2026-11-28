@@ -108,7 +108,7 @@ function precipGeo(n, verts) {
 }
 const wxLite = matchMedia('(pointer: coarse)').matches; // 手机粒子减半
 const RAIN_N = wxLite ? 7000 : 14000, SNOW_N = wxLite ? 6000 : 12000;
-const rainFx = new THREE.LineSegments(precipGeo(RAIN_N, 2), precipMat(false, 0xb8c4d0, 0.45));
+export const rainFx = new THREE.LineSegments(precipGeo(RAIN_N, 2), precipMat(false, 0xb8c4d0, 0.45));
 const snowFx = new THREE.Points(precipGeo(SNOW_N, 1), precipMat(true, 0xffffff, 0.9));
 for (const o of [rainFx, snowFx]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 2; scene.add(o); }
 function precipHole(center, top) { precipU.uHole.value.set(center.x, center.z, 2.4, top); } // 模型加载后调用
@@ -182,6 +182,8 @@ vec3 ripples(vec2 p, float t, float amt) {
 
 const _grey = new THREE.Color(), _snowB = new THREE.Color(), _cool = new THREE.Color(), _wDir = new THREE.Vector2(0.8, 0.6);
 const greyOf = (c, k) => _grey.setScalar((0.3 * c.r + 0.59 * c.g + 0.11 * c.b) * k);
+let rainNightLighting;
+export function setRainNightLighting(update) { rainNightLighting = update; }
 function applyWeather(dt) { // 在 applySky 之后：天空/光照按天气压暗；闪电
   const c = wx.cur, g = wx.goal, k = Math.min(1, dt * 0.8);
   for (const key in c) c[key] += (g[key] - c[key]) * k;
@@ -197,6 +199,7 @@ function applyWeather(dt) { // 在 applySky 之后：天空/光照按天气压�
   if (c.snow > 0.001) hemi.color.lerp(_cool.setRGB(0.80, 0.93, 1.16).multiplyScalar(0.3 * hemi.color.r + 0.59 * hemi.color.g + 0.11 * hemi.color.b), 0.3 * Math.min(1, c.snow / 0.45)); // 11-13 美术 #3：下雪的阴天天光偏冷一点（亮度不变）；只动半球光，天和雾不动
   sun.color.lerp(greyOf(sun.color, 1.3), c.cloud * 0.9); // 阴天、雨雪里直射光被云层散成漫射，没有夕阳那种饱和橙红（11-05 art #9：雪天黄昏树冠成锈红褐色）；1.3 补回去饱和损失的亮度
   hemi.groundColor.lerp(_snowB.copy(hemi.color).multiplyScalar(0.75), THREE.MathUtils.smoothstep(cover.uSnow.value, 0.3, 0.85)); // 地上有雪时，从下往上的反光是雪（反照率约 0.8 × 天光，中性灰白），不是褐土：树冠、灌木底面不再发褐
+  if (rainNightLighting) rainNightLighting(c.rain, skyU.uNight.value);
   hemi.intensity *= 1 - 0.3 * c.cloud;
   scene.environmentIntensity *= 1 - 0.3 * c.cloud;
   skyU.uSunUp.value *= 1 - c.cloud; skyU.uNight.value *= (1 - c.cloud) ** 2 * (1 - c.fogK); // 阴天、雨雪、雾夜：星星月亮压掉
@@ -620,4 +623,4 @@ function updateRoofWeather(dt) {
 { const q = (location.search.match(/[?&]wx=(\w+)/) || [])[1], w = WEATHERS.find((e) => e[0] === q); if (w) { setWeather(q, true); if (w[1].snow) cover.uSnow.value = 1; } } // 试玩 / 无头测试：?wx=Blizzard 定天气，下雪类直接满地积雪
 
 share({ applyWeather: () => applyWeather }); // time-of-day.js 用
-export { snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather };
+export { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather };
