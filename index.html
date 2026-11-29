@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Surveyor's Cabin">
 <title>The Surveyor's Cabin</title>
 <!-- 主屏幕图标；安卓「添加到主屏幕」全屏、横屏靠 manifest（iOS 靠上面的 apple-mobile-web-app-capable） -->
-<meta name="theme-color" content="#14110e"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#14110e"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="description" content="A short mystery in a log cabin in the northern woods. The Surveyor is missing, and on his desk lies a page in your clerk&#39;s hand about things you have not done yet. Three days, about 20 minutes, four endings. 北方林中小屋的悬疑短篇：测绘员失踪了，他书桌上压着一页书记员笔迹的调查记录，写的是你们还没做的事。三天，约 20 分钟，四个结局。">
 <meta property="og:title" content="The Surveyor's Cabin">
 <meta property="og:description" content="A short mystery in a log cabin in the northern woods. The Surveyor is missing, and on his desk lies a page in your clerk&#39;s hand about things you have not done yet. Three days, about 20 minutes, four endings. 北方林中小屋的悬疑短篇：测绘员失踪了，他书桌上压着一页书记员笔迹的调查记录，写的是你们还没做的事。三天，约 20 分钟，四个结局。">
@@ -2374,6 +2374,20 @@ loader.load('cabin.glb', async (gltf) => {
   await yieldFrame();
   await swapSoftProps(gltf.scene);
   splitParts(gltf.scene);
+  // The export assigns identical iron to the stove window and its frame.
+  // Preserve that boundary through the material merge so HQ can shade the pane.
+  if (hqRequested) {
+    const paneMaterials = new Map();
+    gltf.scene.getObjectByName('stove_glass')?.traverse(o => {
+      if (!o.isMesh) return;
+      if (!paneMaterials.has(o.material)) {
+        const pane = o.material.clone();
+        pane.userData.hqStoveGlass = true;
+        paneMaterials.set(o.material, pane);
+      }
+      o.material = paneMaterials.get(o.material);
+    });
+  }
   const model = await mergeByLayerAndMaterial(gltf.scene); // Rhino 导出时已换算成米
   T('merge');
   scene.add(model);
@@ -2441,7 +2455,7 @@ loader.load('cabin.glb', async (gltf) => {
       const graphics = await import('./js/hq-render.js')
         .catch(error => { console.warn('Desktop HQ modules unavailable', error); return null; });
       if (graphics) {
-        hq = await graphics.createHQ({ model, ground, layers, toggles, people,
+        hq = await graphics.createHQ({ model, ground, layers, toggles, people, cameraHiddenNoren: () => norenOff,
           outdoor: [ground, ...OUTDOOR, ...(x3.ground || [])], receivers: yardMaterials });
         if (hq) {
           try {
@@ -4320,6 +4334,10 @@ async function messyBed() {
     const a = o.geometry.attributes, t = TINT[o.material.name] || [1, 1, 1], c = new Float32Array(a.position.count * 3), g = new THREE.BufferGeometry();
     for (let i = 0; i < a.position.count; i++) { c[i * 3] = a.color.getX(i) * t[0]; c[i * 3 + 1] = a.color.getY(i) * t[1]; c[i * 3 + 2] = a.color.getZ(i) * t[2]; }
     g.setAttribute('position', a.position); g.setAttribute('normal', a.normal); g.setAttribute('uv', a.uv); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setIndex(o.geometry.index);
+    if (hqRequested) {
+      const role = { sheet: 0, quilt: 0.5, pillow: 1 }[o.material.name] ?? 0;
+      g.setAttribute('clothRole', new THREE.BufferAttribute(new Float32Array(a.position.count).fill(role), 1));
+    }
     parts.push(g.applyMatrix4(o.matrixWorld)); });
   const g = mergeGeometries(parts).applyMatrix4(lin.matrixWorld.clone().invert()), m = lin.material.clone();
   m.side = THREE.DoubleSide; m.vertexColors = true; lin.geometry = g; lin.material = m; g.computeBoundsTree(); indoorShade(lin);
@@ -7873,12 +7891,12 @@ function logPoll() {
   if (rn !== logSeen.inside) { const was = logSeen.inside; logSeen.inside = rn; if (was !== undefined && !!was !== !!rn) LOG.ev('door', rn ? '进屋' : '出屋'); if (rn) LOG.ev('room', rn); }
 }
 // Promo capture calls this same entry synchronously after resizing the drawing buffer.
-function renderFrame(now = performance.now(), sunD = null, capture = false) {
+function renderFrame(now = performance.now(), sunD = null, capture = false, disableBloom = false) {
   if (!sceneReady) return;
   if (capture) updatePrecip(0);
   const outside = camera.layers.isEnabled(OUT_LAYER);
   const dir = sunD || sun.position.clone().sub(sun.target.position).normalize();
-  const tris = hq ? hq.draw(outside, ground.position.y, dir, now, { capture })
+  const tris = hq ? hq.draw(outside, ground.position.y, dir, now, { capture, disableBloom })
     : volDraw(outside, ground.position.y, dir, now);
   if (fpsEl && !capture) fpsTick(now, tris, volfog.mainCalls);
   if (held || (hand && hand.visible) || (gear.lantern && fp)) drawHeld();

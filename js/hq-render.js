@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { loadHQTextures, installMaterials } from './hq-materials.js';
+import { loadHQTextures, installMaterials, installInteriorMaterials } from './hq-materials.js';
+import { makeInterior } from './hq-interior.js';
 import { renderer, scene, camera, hemi } from './core.js';
-import { skyDome, skyU } from './time-of-day.js';
+import { skyDome, skyU, indoorU } from './time-of-day.js';
 import { cover, roofWx, setRainNightLighting } from './weather.js';
 import { volfog, volDrawHDR } from './volfog.js';
 import { makePorch, porchLookup } from './hq-porch.js';
+
+import { finishInteriorHalos } from './interact.js';
 
 const MIRROR_LAYER = 12;
 const clamp = THREE.MathUtils.clamp;
@@ -149,7 +152,7 @@ function makeMirror({ model, ground, receivers, layers, toggles }) {
   return { uniforms, draw, invalidate() { lastAt = -Infinity; } };
 }
 
-function makePost(sceneTarget, porch) {
+function makePost(sceneTarget, porch, layers = new Map()) {
   const view = new THREE.Scene(), eye = new THREE.Camera();
   const geom = new THREE.BufferGeometry().setAttribute('position',
     new THREE.Float32BufferAttribute([-1,-1,0, 3,-1,0, -1,3,0], 3));
@@ -196,12 +199,62 @@ function makePost(sceneTarget, porch) {
       gl_FragColor=vec4(c,1.);
     }`, { ...porch, src: source, tDepth: { value: sceneTarget.depthTexture },
       invProj: { value: camera.projectionMatrixInverse }, camWorld: { value: camera.matrixWorld }, amount: { value: 0 } });
-  const reduce = pass('bloom-down', `varying vec2 uv0; uniform sampler2D src; uniform vec2 px; uniform float extract,wetLook;
+  const fixtures = [...layers].filter(([name])=>/^(ceiling_light_|hall_pendant_|stove_fire$)/.test(name))
+    .map(([name,group])=>({light:group.children.find(o=>o.isPointLight),fire:name==='stove_fire'}))
+    .filter(f=>f.light);
+  const centers = Array.from({length: Math.max(1,fixtures.length)},()=>new THREE.Vector4());
+  const position = new THREE.Vector3();
+  // Integrate a compact quadratic density along the visible part of the view ray.
+  // Signed power distinguishes the smaller fire lobe in front of the iron opening.
+  const air = pass('indoor-air', `varying vec2 uv0; uniform sampler2D src,tDepth;
+    uniform mat4 invProj,camWorld; uniform vec4 centers[${centers.length}]; uniform int count; uniform float weight;
+    void main(){
+      vec3 c=texture2D(src,uv0).rgb;
+      vec4 hit=invProj*vec4(uv0*2.-1.,texture2D(tDepth,uv0).r*2.-1.,1.);
+      vec3 o=camWorld[3].xyz, ray=mat3(camWorld)*(hit.xyz/hit.w);
+      float endT=length(ray); ray/=max(.0001,endT);
+      for(int i=0;i<${centers.length};i++){
+        if(i>=count)break;
+        vec4 lamp=centers[i]; bool fire=lamp.w<0.;
+        float radius=fire?.35:.79;
+        vec3 d=lamp.xyz-o;
+        float mid=dot(d,ray);
+        vec3 closest=d-mid*ray;
+        float h2=radius*radius-dot(closest,closest);
+        if(h2<=0.)continue;
+        float h=sqrt(h2), a=max(0.,mid-h), b=min(endT,mid+h);
+        if(fire){
+          vec3 gasScale=vec3(.117,.092,.085);
+          vec3 gasOrigin=(o-(lamp.xyz+vec3(0.,-.027,-.165)))/gasScale;
+          vec3 gasRay=ray/gasScale;
+          float ray2=dot(gasRay,gasRay);
+          float gasMid=-dot(gasOrigin,gasRay)/ray2;
+          vec3 perp=gasOrigin+gasMid*gasRay;
+          float gasH2=1.-dot(perp,perp);
+          if(gasH2>0.){
+            float extent=sqrt(gasH2/ray2);
+            float nearGas=max(0.,gasMid-extent), farGas=min(endT,gasMid+extent);
+            c+=vec3(2.6,1.02,.19)*weight*abs(lamp.w)*gasH2*max(0.,farGas-nearGas);
+          }
+          if(abs(ray.z)<.0001){if(o.z< -1.19)continue;}
+          else {float t=(-1.19-o.z)/ray.z; if(ray.z>0.)a=max(a,t);else b=min(b,t);}
+        }
+        if(b<=a)continue;
+        a-=mid; b-=mid;
+        float density=(b-a)*(h2-(a*a+a*b+b*b)/3.)/(radius*radius);
+        c+=weight*abs(lamp.w)*density*(h2/(radius*radius))
+          *(fire?vec3(.128,.054,.017):vec3(.084,.048,.020));
+      }
+      gl_FragColor=vec4(c,1.);
+    }`, {src:source,tDepth:{value:sceneTarget.depthTexture},invProj:{value:camera.projectionMatrixInverse},
+      camWorld:{value:camera.matrixWorld},centers:{value:centers},count:{value:0},weight:{value:0}});
+  const reduce = pass('bloom-down', `varying vec2 uv0; uniform sampler2D src; uniform vec2 px; uniform float extract,wetLook,camIn;
     vec3 tap(vec2 d){
       vec3 c=texture2D(src,uv0+d*px).rgb;
       if(extract>0.5){
         float l=max(c.r,max(c.g,c.b));
         float threshold=1.0-0.38*wetLook*smoothstep(0.04,0.40,c.r-c.b);
+        threshold=mix(threshold,1.90,camIn);
         float k=clamp(l-threshold+0.45,0.0,0.9);
         c*=max(l-threshold,k*k/1.8)/max(l,1e-5);
       }
@@ -209,7 +262,7 @@ function makePost(sceneTarget, porch) {
     }
     void main(){gl_FragColor=vec4((tap(vec2(-.65,-.65))+tap(vec2(.65,-.65))
       +tap(vec2(-.65,.65))+tap(vec2(.65,.65)))*.25,1.);}`,
-    { src: source, px: pixel, extract: { value: 0 }, wetLook: { value: 0 } });
+    { src: source, px: pixel, extract: { value: 0 }, camIn: { value: 0 }, wetLook: { value: 0 } });
   const expand = pass('bloom-up', `varying vec2 uv0; uniform sampler2D src,detail; uniform vec2 px;
     void main(){
       vec3 v=texture2D(src,uv0).rgb*4.0;
@@ -240,7 +293,7 @@ function makePost(sceneTarget, porch) {
     renderer.setRenderTarget(to);
     renderer.render(view,eye);
   }
-  function draw(size, tier, outdoors, now, warm) {
+  function draw(size, tier, outdoors, now, warm, disableBloom = false, camIn = 0) {
     let input = volfog.active ? fogged : sceneTarget;
     const snowy = 1 - smooth(cover.uSnow.value, 0.02, 0.35);
     const rainyNight = outdoors ? porch.uRainNight.value * snowy : 0;
@@ -255,8 +308,28 @@ function makePost(sceneTarget, porch) {
       blit(mist,input,rt);
       input = rt;
     }
-    reduce.uniforms.wetLook.value = rainyNight;
-    const count = [3,2,1,0][tier];
+    let lit=0;
+    if(volfog.on && tier<2 && camIn>0){
+      for(const {light,fire} of fixtures){
+        if(light.intensity<=.001)continue;
+        let ancestor=light;
+        while(ancestor && ancestor.visible)ancestor=ancestor.parent;
+        if(ancestor)continue;
+        light.getWorldPosition(position);
+        if(fire)position.z+=.13;
+        centers[lit++].set(position.x,position.y,position.z,(fire?-1:1)*Math.min(light.intensity,4.));
+      }
+    }
+    air.uniforms.count.value=lit;
+    if(lit){
+      air.uniforms.weight.value=camIn;
+      const rt=input===fogged?scattered:fogged;
+      rt.setSize(size.x,size.y);
+      blit(air,input,rt);
+      input=rt;
+    }
+    reduce.uniforms.camIn.value = camIn;
+    const count = disableBloom ? 0 : [3,2,1,0][tier];
     reduce.uniforms.wetLook.value = rainyNight;
     let bright = input;
     for (let i=0;i<count;i++) {
@@ -271,14 +344,14 @@ function makePost(sceneTarget, porch) {
       blit(expand,bright,up[i]);
       bright = up[i];
     }
-    output.uniforms.strength.value = count ? 0.055 + 0.345 * rainyNight : 0;
+    output.uniforms.strength.value = count ? 0.055 + 0.345 * rainyNight + (volfog.on ? .24 : .18) * camIn : 0;
     output.uniforms.bloom.value = bright.texture;
     output.uniforms.wetLook.value = rainyNight;
     output.uniforms.phase.value = Math.floor(now * 0.024) % 128;
     blit(output,input,null);
     return local;
   }
-  return { fogged, draw };
+  return { fogged, draw, get airLights(){return air.uniforms.count.value;} };
 }
 
 async function createHQ(options) {
@@ -317,6 +390,10 @@ async function createHQ(options) {
   const mirror = makeMirror(options);
   const exterior = installMaterials({ ...options, textures, cover, fit: roofWx.fit,
     groundY: options.ground.position.y, atlas: probe.texture, mirror: mirror.uniforms, porch: porch.uniforms });
+  const interior = makeInterior(options);
+  interior.uniforms.uEntrySky = { value: new THREE.Color() };
+  finishInteriorHalos(volfog.on);
+  installInteriorMaterials(options.model, interior.uniforms, textures.wood);
   const slate = new THREE.Color(0.009, 0.011, 0.014), horizon = new THREE.Color(0.020, 0.024, 0.030);
   setRainNightLighting((rain, night) => {
     const k = smooth(rain, 0.02, 0.55) * night;
@@ -338,7 +415,7 @@ async function createHQ(options) {
       .replace(/^\s*gl_FragColor\.rgb \+= .*\/ 255\.0;.*$/m, '');
   };
   skyDome.material.needsUpdate = true;
-  const post = makePost(sceneTarget, porch.uniforms);
+  const post = makePost(sceneTarget, porch.uniforms, options.layers);
   const size = new THREE.Vector2();
   const stats = { texturesReady: true, tier: 0, mirrorActive: false, mirrorWidth: 0, environmentMaterials: exterior.size, reason: 'initial' };
   let slow = 0, lastIntensity = NaN;
@@ -368,7 +445,7 @@ async function createHQ(options) {
     else return false;
     return true;
   }
-  function draw(outdoors, groundY, sunD, now, { capture = false, warm = false } = {}) {
+  function draw(outdoors, groundY, sunD, now, { capture = false, warm = false, disableBloom = false } = {}) {
     if (trees && (outdoors || warm)) {
       trees.update(camera.position, camera, capture || warm);
       stats.spruceCount = trees.count;
@@ -382,26 +459,35 @@ async function createHQ(options) {
       lastIntensity = scene.environmentIntensity;
       for (const mat of exterior) mat.envMapIntensity = lastIntensity;
     }
+    const p=camera.position;
+    const camIn=(1-smooth(Math.max(Math.abs(p.x),Math.abs(p.z)),1.64,2.04))
+      *(1-smooth(p.y+.72*Math.abs(p.x),4.02,4.28));
+    indoorU.uCamIn.value=camIn;
+    interior.uniforms.uEntrySky.value.copy(skyU.uHor.value).lerp(skyU.uTop.value,.35)
+      .multiplyScalar(1.5*skyU.uSunUp.value);
     const tier = capture || warm ? 0 : stats.tier;
     porch.update(performance.now(), tier, warm, capture);
+    interior.update(performance.now(), tier, capture, warm);
+    Object.assign(stats, interior.stats);
     mirror.draw(size, now, outdoors, tier, capture || warm, warm);
     stats.mirrorActive = !!mirror.uniforms.uMirrorReady.value;
     stats.mirrorWidth = stats.mirrorActive ? mirror.uniforms.uMirror.value.image.width : 0;
     post.fogged.setSize(size.x, size.y);
     const tris = volDrawHDR(sceneTarget, outdoors, groundY, sunD, now, warm, post.fogged);
-    stats.localMist = post.draw(size, tier, outdoors, now, warm);
-    stats.bloomLevels = 3 - tier;
+    stats.localMist = post.draw(size, tier, outdoors, now, warm, disableBloom, camIn);
+    stats.indoorAirLights = post.airLights;
+    stats.bloomLevels = disableBloom ? 0 : 3 - tier;
     stats.porchShadowUpdates = porch.renders;
     stats.porchShadowActive = !!porch.uniforms.uPorchShadow.value;
     stats.doorSpill = porch.uniforms.uDoorSpill.value;
     return tris;
   }
   renderer.domElement.addEventListener('webglcontextrestored', () => {
-    mirror.invalidate(); porch.invalidate();
+    mirror.invalidate(); porch.invalidate(); interior.invalidate();
     probe.update(performance.now(), true);
     volfog.sunDirty = true;
   });
-  return { draw, tick, stats, setTrees, invalidate: mirror.invalidate, sceneTarget };
+  return { draw, tick, stats, setTrees, invalidate() { mirror.invalidate(); interior.invalidate(); }, sceneTarget };
 }
 
 export { createHQ };

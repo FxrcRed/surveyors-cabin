@@ -272,6 +272,15 @@ function addHalo(light, g, name) {
   halos.push({ sp, light, g, mesh, size, a, out, all, power: LAMPS[name].power, vis: -1, seen: 1 });
 }
 // The desktop HDR path owns the porch optics. Other fixtures keep their sprites.
+// HQ bloom supplies the optical glow. Keep only a small occluded air halo.
+export function finishInteriorHalos(airEnabled) {
+  for (const h of halos) {
+    if (h.out) continue;
+    h.size *= .32;
+    h.a *= airEnabled ? .14 : 0;
+    h.sp.material.depthTest = true;
+  }
+}
 export function retirePorchHalo(light) {
   const i = halos.findIndex(h => h.light === light);
   if (i < 0) return;
@@ -359,6 +368,14 @@ function setupIron() {
 const CONTACT = ['dining_stool_1', 'dining_stool_2', 'entry_bench_stool', 'dry_sink', 'entry_sawdust_bucket', 'entry_toilet', 'entry_umbrella_stand', 'entry_washstand',
   'living_bookcase', 'living_cabinet', 'loft_cabinet', 'loft_bedside_table', 'sink_slop_pail', 'sink_water_bucket', 'stove_iron_body', 'entry_boots'];
 const contact = { im: null, hosts: [], M: [], C: [], at: 0, shown: [], floor: false };
+// An HQ support batch replaces the broad footprint only after finding real feet.
+export function replaceContactHost(host) {
+  const i = contact.hosts.indexOf(host);
+  if (i < 0) return;
+  contact.M[i].makeScale(0, 0, 0);
+  contact.im.setMatrixAt(i, contact.M[i]);
+  contact.im.instanceMatrix.needsUpdate = true;
+}
 function setupContact() {
   const hosts = CONTACT.map((n) => shared.layers.get(n)).filter(Boolean); if (!hosts.length) return;
   let mdl = hosts[0]; while (mdl.parent && mdl.parent !== scene) mdl = mdl.parent; // 挂在小屋模型下：雾外藏小屋时一起藏，hideOutdoors 也认它是屋里的
