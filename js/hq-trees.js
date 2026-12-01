@@ -1,17 +1,121 @@
 import * as THREE from 'three';
-import { makeSpruceAssets } from './hq-spruce-geometry.js';
+import { HQ_FADE_FRAG_DECL, HQ_FADE_VERT_DECL, makeDefaultFadeUniforms, makeSpruceAssets } from './hq-spruce-geometry.js';
 import { FOG_LAYER, volfog } from './volfog.js';
 
 const LIMIT = 650;
-const RADIUS = 95;
+// Near-field HQ zone: full HQ within ~46 m, crisp 6 m complementary screen-door
+// dissolve organically staggered by ±5 m (41–57 m) into original low-poly beyond.
+const R_INNER = 46;
+const R_OUTER = 52;
+const JITTER = 5;
+const HIDE_MARGIN = 0.75;
+const FULL_HQ_CUTOFF = R_INNER - JITTER - HIDE_MARGIN;
+const MAX_SWAP_RADIUS = R_OUTER + JITTER + 1.0;
+
+const smoothstep = (edge0, edge1, x) => {
+  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+function hashUint(ix, iz, salt = 0) {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function hash01(ix, iz, salt = 0) {
+  return hashUint(ix, iz, salt) / 4294967296;
+}
+
+// Compute each sub-tree stem offset and relative height for multi-stem clumps (pines.glb).
+function extractClumpStems(liveParts) {
+  const byAxes = new Map();
+  for (const part of liveParts) {
+    if (part.trunk) continue;
+    const axes = part.geometry?.userData?.axes;
+    if (!axes || axes.length <= 1 || byAxes.has(axes)) continue;
+    const stems = axes.map(([x, z]) => ({ x, z, hi: 0 }));
+    const pos = part.geometry.attributes?.position;
+    if (pos) {
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+        let best = stems[0], bestD = Infinity;
+        for (const s of stems) {
+          const d = (px - s.x) ** 2 + (pz - s.z) ** 2;
+          if (d < bestD) { bestD = d; best = s; }
+        }
+        if (py > best.hi) best.hi = py;
+      }
+    }
+    const maxHi = Math.max(0.01, ...stems.map(s => s.hi || 1));
+    byAxes.set(axes, stems.map(s => ({
+      x: s.x,
+      z: s.z,
+      hScale: THREE.MathUtils.clamp((s.hi || maxHi) / maxHi, 0.55, 1.02),
+      wScale: 0.62,
+    })));
+  }
+  return byAxes;
+}
+
+// Patch cloned live forest materials (never shared with dead trees or landmark trunks)
+// so original low-poly trees dither out strictly complementary to HQ spruces.
+// NOTE: Three.js Material.clone() does NOT copy onBeforeCompile or customProgramCacheKey,
+// so capture both hooks from origMat before cloning to preserve bark/crown shading.
+function patchLowPolyMaterial(origMat, fadeUniforms, id) {
+  const prevCompile = origMat.onBeforeCompile;
+  const prevKey = origMat.customProgramCacheKey;
+  const mat = origMat.clone();
+  mat.onBeforeCompile = (sh, renderer) => {
+    if (prevCompile) prevCompile.call(mat, sh, renderer);
+    sh.uniforms.uHqEye = fadeUniforms.uHqEye;
+    sh.uniforms.uHqShift = fadeUniforms.uHqShift;
+    sh.uniforms.uHqBand = fadeUniforms.uHqBand;
+    sh.uniforms.uHqFadeOn = { value: 1 };
+    sh.vertexShader = HQ_FADE_VERT_DECL + sh.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec2 hqLowRootXZ = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+        #ifdef USE_INSTANCING
+          hqLowRootXZ = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+        #endif
+        vHqFade = hqComputeFade(hqLowRootXZ);`);
+    sh.fragmentShader = HQ_FADE_FRAG_DECL + sh.fragmentShader
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        if (vHqFade > 0.001 && (vHqFade >= 0.999 || hqIgn(gl_FragCoord.xy) < vHqFade)) discard;`);
+  };
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) : ''}|hqLowFade:${id}`;
+  mat.needsUpdate = true;
+  return mat;
+}
+
+export function computeGlobalBlend(eye, introState) {
+  if (!introState) return 1;
+  const camH = eye.y - (introState.groundY ?? 0);
+  if (introState.active) {
+    // Keep 100% original low-poly trees during aerial lake/canopy fly-over and outer woods.
+    // Begin gradual swap only after diving into the forest and rounding into cabin view.
+    const heightK = smoothstep(6.0, 3.0, camH);
+    if (heightK <= 0) return 0;
+    const cabinDist = Math.hypot(eye.x - (introState.cabinX ?? 0), eye.z - (introState.cabinZ ?? 0));
+    const approachK = smoothstep(44, 15, cabinDist);
+    return heightK * approachK;
+  }
+  // Normal exploration & yard views: full HQ near the ground; smoothly return to
+  // the painterly low-poly forest canopy when zooming high into bird's-eye view.
+  return smoothstep(25, 13, camH);
+}
 
 // Chunking packs bark and crowns independently. Match the original planting
 // transform across chunks, never the slot number or whichever LOD geometry is active.
-export function createSpruceSwap(scene, liveParts, variants, onChanged) {
+export function createSpruceSwap(
+  scene,
+  liveParts,
+  variants,
+  onChanged,
+  fadeUniforms = makeDefaultFadeUniforms(THREE),
+  getIntroState = null,
+) {
   const liveMaterials = new Map(liveParts.map(part => [part.material, part]));
-  for (const mesh of scene.children) if (mesh.name === 'forest' && mesh.geometry?.userData.hqSimpleConifer) {
-    liveMaterials.set(mesh.material, { material: mesh.material, geometry: mesh.geometry, trunk: false });
-  }
   const sources = scene.children.filter(mesh =>
     mesh.name === 'forest' && mesh.isInstancedMesh && liveMaterials.has(mesh.material));
   // walkCull uses these canonical rows when entering/leaving dense fog. Seed
@@ -20,12 +124,39 @@ export function createSpruceSwap(scene, liveParts, variants, onChanged) {
     mesh.userData.all ??= {
       m: mesh.instanceMatrix.array.slice(0, mesh.count * 16),
       c: mesh.instanceColor?.array.slice(0, mesh.count * 3),
-      n: mesh.count
+      n: mesh.count,
     };
   }
+
+  // Clone and patch live forest & nearTrunk materials with complementary screen-door
+  // dither, leaving landmark trunks (d2_blaze, d3_spruce) and dead trees untouched.
+  const patchedMaterials = new Map();
+  let patchSeq = 0;
+  function getPatchedMaterial(origMat) {
+    if (!patchedMaterials.has(origMat)) {
+      const patched = patchLowPolyMaterial(origMat, fadeUniforms, patchSeq++);
+      patchedMaterials.set(origMat, patched);
+      const part = liveMaterials.get(origMat);
+      if (part) liveMaterials.set(patched, part);
+    }
+    return patchedMaterials.get(origMat);
+  }
+  for (const mesh of sources) mesh.material = getPatchedMaterial(mesh.material);
+  for (const mesh of scene.children) {
+    if (mesh.name === 'nearTrunk' && mesh.isInstancedMesh && liveMaterials.has(mesh.material)) {
+      mesh.material = getPatchedMaterial(mesh.material);
+    }
+  }
+
+  const clumpStems = extractClumpStems(liveParts);
+
   const meshes = variants.map(variant => {
     function makeMesh(part, name) {
-      const mesh = new THREE.InstancedMesh(part.geometry, part.material, LIMIT);
+      const geo = part.geometry.clone();
+      const roots = new THREE.InstancedBufferAttribute(new Float32Array(LIMIT * 2), 2);
+      roots.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aHqRoot', roots);
+      const mesh = new THREE.InstancedMesh(geo, part.material, LIMIT);
       mesh.name = name;
       mesh.count = 0;
       mesh.receiveShadow = true;
@@ -35,17 +166,25 @@ export function createSpruceSwap(scene, liveParts, variants, onChanged) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (part.depthMaterial) mesh.customDepthMaterial = part.depthMaterial;
       scene.add(mesh);
-      return mesh;
+      return { mesh, roots };
     }
-    const trunk = makeMesh(variant.trunk, 'nearTrunk');
-    const crown = makeMesh(variant.crown, 'hqSpruceBoughs');
-    crown.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LIMIT * 3), 3);
-    crown.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    return { trunk, crown };
+    const trunkObj = makeMesh(variant.trunk, 'nearTrunk');
+    const crownObj = makeMesh(variant.crown, 'hqSpruceBoughs');
+    crownObj.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LIMIT * 3), 3);
+    crownObj.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    return {
+      trunk: trunkObj.mesh,
+      trunkRoots: trunkObj.roots,
+      crown: crownObj.mesh,
+      crownRoots: crownObj.roots,
+    };
   });
 
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const local = new THREE.Matrix4(), world = new THREE.Matrix4(), base = new THREE.Vector3();
+  const stemOffset = new THREE.Matrix4(), jitterMat = new THREE.Matrix4();
+  const jitterQuat = new THREE.Quaternion(), jitterEuler = new THREE.Euler(), jitterScale = new THREE.Vector3();
+  const jitterPos = new THREE.Vector3();
   const lastEye = new THREE.Vector3(Infinity, 0, Infinity);
   const lastOrigin = new THREE.Matrix4();
   const view = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
@@ -57,6 +196,8 @@ export function createSpruceSwap(scene, liveParts, variants, onChanged) {
   let visibleOverflow = 0;
   let selected = new Map(), hidden = [], repacked = true;
   let sourceVersion = sources[0]?.instanceMatrix.version;
+  let lastGlobalBlend = -1;
+  let lastBlendMode = -1; // 0 = off, 1 = fading, 2 = full
 
   function restore() {
     for (const { mesh, slot, matrix } of hidden) {
@@ -71,24 +212,45 @@ export function createSpruceSwap(scene, liveParts, variants, onChanged) {
     // The retained matrices also represent the hidden rows while we find the
     // next selection. Only restore/resubmit batches when membership changes.
     const candidates = new Map();
+    const maxR2 = MAX_SWAP_RADIUS * MAX_SWAP_RADIUS;
     function consider(mesh, slot, matrix) {
       world.multiplyMatrices(mesh.matrixWorld, matrix);
       base.setFromMatrixPosition(world);
-      const distance = (base.x - eye.x) ** 2 + (base.z - eye.z) ** 2;
-      if (distance > RADIUS * RADIUS) return;
+      const distanceSq = (base.x - eye.x) ** 2 + (base.z - eye.z) ** 2;
+      if (distanceSq > maxR2) return;
       const key = base.x + ',' + base.y + ',' + base.z;
       let tree = candidates.get(key);
       if (!tree) {
         const m = matrix.elements;
-        const hash = Math.imul(Math.round(m[12] * 32), 73856093) ^ Math.imul(Math.round(m[14] * 32), 19349663);
-        const variant = (hash >>> 0) % variants.length;
+        const ix = Math.round(m[12] * 32), iz = Math.round(m[14] * 32);
+        const variant = hashUint(ix, iz, 1) % variants.length;
         const box = treeBounds[variant].clone().applyMatrix4(world);
-        tree = { key, distance, box, visible: false, variant, world: world.clone(), parts: [], crown: null };
+        tree = {
+          key,
+          distanceSq,
+          distance: Math.sqrt(distanceSq),
+          ix,
+          iz,
+          rootX: base.x,
+          rootZ: base.z,
+          box,
+          visible: false,
+          variant,
+          world: world.clone(),
+          parts: [],
+          crown: null,
+          stems: null,
+        };
         candidates.set(key, tree);
       }
       const part = { mesh, slot, matrix: matrix.clone() };
       tree.parts.push(part);
-      if (!liveMaterials.get(mesh.material).trunk && mesh.instanceColor) tree.crown = part;
+      const info = liveMaterials.get(mesh.material);
+      if (info && !info.trunk && mesh.instanceColor) {
+        tree.crown = part;
+        const axes = info.geometry?.userData?.axes;
+        if (axes && clumpStems.has(axes)) tree.stems = clumpStems.get(axes);
+      }
     }
     for (const mesh of sources) {
       if (!mesh.visible) continue;
@@ -106,6 +268,38 @@ export function createSpruceSwap(scene, liveParts, variants, onChanged) {
     return Array.from(candidates.values()).filter(tree => tree.crown);
   }
 
+  function emitInstance(variantIdx, mat4, rootX, rootZ, tint) {
+    const slot = meshes[variantIdx];
+    const idx = slot.crown.count;
+    if (idx >= LIMIT) return false;
+    slot.trunk.setMatrixAt(idx, mat4);
+    slot.trunkRoots.setXY(idx, rootX, rootZ);
+    slot.trunk.count = idx + 1;
+    slot.crown.setColorAt(idx, tint);
+    slot.crown.setMatrixAt(idx, mat4);
+    slot.crownRoots.setXY(idx, rootX, rootZ);
+    slot.crown.count = idx + 1;
+    return true;
+  }
+
+  function applyTreeVariation(outMat, baseWorld, ix, iz, stemIdx) {
+    const salt = stemIdx * 17;
+    // Subtle organic trunk lean (±2.3 deg) and non-uniform aspect jitter, keeping
+    // the base anchor exact so tree roots never drift off terrain or collision spots.
+    const leanX = (hash01(ix, iz, 11 + salt) - 0.5) * 0.08;
+    const leanZ = (hash01(ix, iz, 23 + salt) - 0.5) * 0.08;
+    const yawDelta = stemIdx ? hash01(ix, iz, 31 + salt) * Math.PI * 2 : 0;
+    const sx = 0.93 + 0.14 * hash01(ix, iz, 41 + salt);
+    const sy = 0.93 + 0.15 * hash01(ix, iz, 53 + salt);
+    const sz = 0.93 + 0.14 * hash01(ix, iz, 67 + salt);
+    jitterEuler.set(leanX, yawDelta, leanZ, 'YXZ');
+    jitterQuat.setFromEuler(jitterEuler);
+    jitterScale.set(sx, sy, sz);
+    jitterMat.compose(jitterPos.set(0, 0, 0), jitterQuat, jitterScale);
+    outMat.multiplyMatrices(baseWorld, jitterMat);
+    return outMat;
+  }
+
   function update(eye, camera, force = false) {
     if (!sources.length) return false;
     const origin = sources[0];
@@ -117,57 +311,129 @@ export function createSpruceSwap(scene, liveParts, variants, onChanged) {
     }
     origin.updateWorldMatrix(true, false);
     const shifted = !lastOrigin.equals(origin.matrixWorld);
+
+    // Always keep GPU fade uniforms synced smoothly every frame (6 floats).
+    const introState = getIntroState ? getIntroState() : null;
+    const globalBlend = computeGlobalBlend(eye, introState);
+    fadeUniforms.uHqEye.value.set(eye.x, eye.z);
+    fadeUniforms.uHqShift.value.set(-origin.matrixWorld.elements[12], -origin.matrixWorld.elements[14]);
+    fadeUniforms.uHqBand.value.set(R_INNER, R_OUTER, globalBlend, JITTER);
+    lastGlobalBlend = globalBlend;
+
+    const blendMode = globalBlend <= 0.001 ? 0 : globalBlend >= 0.999 ? 2 : 1;
+    const modeChanged = blendMode !== lastBlendMode;
+
+    // Fast path when HQ trees are completely off (e.g. intro aerial fly-over or high bird's-eye).
+    if (blendMode === 0) {
+      if (!modeChanged && !repacked && !shifted && !selected.size) return false;
+      lastBlendMode = 0;
+      repacked = false;
+      restore();
+      selected = new Map();
+      eligible = [];
+      visibleOverflow = 0;
+      for (const slot of meshes) {
+        slot.trunk.count = slot.crown.count = 0;
+        slot.trunk.instanceMatrix.needsUpdate = true;
+        slot.crown.instanceMatrix.needsUpdate = true;
+      }
+      lastEye.copy(eye);
+      lastOrigin.copy(origin.matrixWorld);
+      sourceVersion = origin.instanceMatrix.version;
+      onChanged();
+      return true;
+    }
+
     if (camera) camera.getWorldQuaternion(rotation);
     const moved = lastEye.distanceToSquared(eye) >= (force ? 1e-10 : 2.25);
     const reframed = camera && (!camera.projectionMatrix.equals(lastProjection) ||
       rotation.angleTo(lastRotation) > (force ? 1e-6 : 0.045));
-    if (!repacked && !shifted && !reframed && !moved) return false;
+    if (!repacked && !shifted && !modeChanged && !reframed && !moved) return false;
     if (camera) {
       lastProjection.copy(camera.projectionMatrix);
       lastRotation.copy(rotation);
       view.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     }
-    if (repacked || shifted || moved) {
+    if (repacked || shifted || modeChanged || moved) {
       eligible = nearby(eye);
       lastEye.copy(eye);
       lastOrigin.copy(origin.matrixWorld);
     }
     for (const tree of eligible) tree.visible = !!camera && view.intersectsBox(tree.box);
 
-    const nearest = eligible.sort((a, b) => Number(b.visible) - Number(a.visible) || a.distance - b.distance).slice(0, LIMIT);
+    const nearest = eligible
+      .sort((a, b) => Number(b.visible) - Number(a.visible) || a.distanceSq - b.distanceSq)
+      .slice(0, LIMIT);
     visibleOverflow = eligible.slice(LIMIT).filter(tree => tree.visible).length;
-    if (!repacked && !shifted && nearest.length === selected.size &&
-        nearest.every(tree => selected.has(tree.key))) return false;
+
+    const nextHideKey = tree => blendMode === 2 && tree.distance <= FULL_HQ_CUTOFF;
+    if (!repacked && !shifted && !modeChanged && nearest.length === selected.size &&
+        nearest.every(tree => {
+          const prev = selected.get(tree.key);
+          return prev && prev.hidden === nextHideKey(tree);
+        })) {
+      return false;
+    }
+
+    lastBlendMode = blendMode;
     repacked = false;
     restore();
-    selected = new Map(nearest.map(tree => [tree.key, tree]));
-    for (const { trunk, crown } of meshes) trunk.count = crown.count = 0;
+    selected = new Map();
+    for (const slot of meshes) slot.trunk.count = slot.crown.count = 0;
+
     const tint = new THREE.Color();
+    const instMat = new THREE.Matrix4();
+    const stemWorld = new THREE.Matrix4();
     for (const tree of nearest) {
-      const { trunk, crown } = meshes[tree.variant];
-      trunk.setMatrixAt(trunk.count++, tree.world);
       tree.crown.mesh.getColorAt(tree.crown.slot, tint);
-      crown.setColorAt(crown.count, tint);
-      crown.setMatrixAt(crown.count++, tree.world);
-      for (const part of tree.parts) {
-        part.mesh.setMatrixAt(part.slot, zero);
-        part.mesh.instanceMatrix.needsUpdate = true;
-        hidden.push(part);
+      if (tree.stems && tree.stems.length > 1) {
+        for (let s = 0; s < tree.stems.length; s++) {
+          const stem = tree.stems[s];
+          stemOffset.makeTranslation(stem.x, 0, stem.z).scale(jitterScale.set(stem.wScale, stem.hScale, stem.wScale));
+          stemWorld.multiplyMatrices(tree.world, stemOffset);
+          applyTreeVariation(instMat, stemWorld, tree.ix, tree.iz, s + 1);
+          const vIdx = hashUint(tree.ix, tree.iz, 7 + s * 19) % variants.length;
+          emitInstance(vIdx, instMat, tree.rootX, tree.rootZ, tint);
+        }
+      } else {
+        applyTreeVariation(instMat, tree.world, tree.ix, tree.iz, 0);
+        emitInstance(tree.variant, instMat, tree.rootX, tree.rootZ, tint);
+      }
+
+      const hideLowPoly = nextHideKey(tree);
+      tree.hidden = hideLowPoly;
+      selected.set(tree.key, tree);
+      if (hideLowPoly) {
+        for (const part of tree.parts) {
+          part.mesh.setMatrixAt(part.slot, zero);
+          part.mesh.instanceMatrix.needsUpdate = true;
+          hidden.push(part);
+        }
       }
     }
-    for (const { trunk, crown } of meshes) {
-      for (const mesh of [trunk, crown]) {
+
+    for (const slot of meshes) {
+      for (const mesh of [slot.trunk, slot.crown]) {
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
       }
-      crown.instanceColor.needsUpdate = true;
+      slot.trunkRoots.needsUpdate = true;
+      slot.crownRoots.needsUpdate = true;
+      slot.crown.instanceColor.needsUpdate = true;
     }
     sourceVersion = origin.instanceMatrix.version;
     onChanged();
     return true;
   }
 
-  return { update, meshes, get count() { return selected.size; }, get visibleOverflow() { return visibleOverflow; } };
+  return {
+    update,
+    meshes,
+    fadeUniforms,
+    get count() { return selected.size; },
+    get visibleOverflow() { return visibleOverflow; },
+    get introBlend() { return lastGlobalBlend < 0 ? 0 : lastGlobalBlend; },
+  };
 }
 
 function setFogFoliage(crowns) {
@@ -213,11 +479,15 @@ function dressLandmark(group, crownAsset, registerDepth, liveParts) {
     (o.userData.markTrunk === false || liveParts?.some(part => !part.trunk && part.material === o.material)));
   if (!sources.length || sources[0].children.some(o => o.name === 'hqLandmarkCrown')) return;
   const source = sources[0];
-  const crown = new THREE.InstancedMesh(crownAsset.geometry, crownAsset.material, source.count);
+  const crown = new THREE.InstancedMesh(
+    crownAsset.geometry,
+    crownAsset.landmarkMaterial || crownAsset.material,
+    source.count,
+  );
   crown.name = 'hqLandmarkCrown';
   crown.instanceMatrix = source.instanceMatrix;
   crown.instanceColor = source.instanceColor;
-  crown.customDepthMaterial = crownAsset.depthMaterial;
+  crown.customDepthMaterial = crownAsset.landmarkDepthMaterial || crownAsset.depthMaterial;
   crown.receiveShadow = source.receiveShadow;
   crown.layers.set(5);
   crown.layers.enable(FOG_LAYER);
@@ -237,140 +507,60 @@ function dressLandmark(group, crownAsset, registerDepth, liveParts) {
   }
   registerDepth(crown);
 }
-// Opaque folded sprays retain their jagged outline in the single-material fog
-// depth pass. The source material still supplies the original tint and snow.
-function distantCrowns(parts) {
-  const axes = parts[0].geometry.userData.axes || [[0, 0]];
-  const stands = axes.map(([x, z]) => ({ x, z, radius: 0, lo: Infinity, hi: -Infinity }));
-  for (const { geometry } of parts) {
-    const positions = geometry.attributes.position;
-    for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-      let nearest, d = Infinity;
-      for (const stand of stands) {
-        const r = (x - stand.x) ** 2 + (z - stand.z) ** 2;
-        if (r < d) { nearest = stand; d = r; }
-      }
-      nearest.radius = Math.max(nearest.radius, Math.sqrt(d));
-      nearest.lo = Math.min(nearest.lo, y);
-      nearest.hi = Math.max(nearest.hi, y);
-    }
-  }
 
-  const buffers = parts.map(() => ({ p: [], rim: [] }));
-  let seed = 19481;
-  function random() { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 4294967296; }
-  const normal = new THREE.Vector3(), delta = new THREE.Vector3();
-  for (const stand of stands) {
-    const height = stand.hi - stand.lo;
-    if (!(height > 0 && stand.radius > 0)) continue;
-    // Each original clump axis keeps a separate crown. Autumn's two color
-    // materials divide these sprays between them, without duplicating a canopy.
-    const tiers = 9;
-    for (let tier = 0; tier < tiers; tier++) {
-      const phase = 2.40 * tier + 0.62 * random();
-      for (let arm = 0; arm < 4; arm++) {
-        const t = (tier + 0.30 + 0.35 * random()) / tiers;
-        const a = phase + (arm + 0.35 * random()) * Math.PI * 0.5;
-        const len = stand.radius * (0.82 + 0.18 * random()) * Math.pow(1 - t, 0.72);
-        const spread = 0.34 + 0.13 * random();
-        const y = stand.lo + (0.075 + t * 0.86) * height;
-        function point(r, across, h) {
-          return new THREE.Vector3(stand.x + len * (r * Math.cos(a) - across * Math.sin(a)), y + h * height,
-            stand.z + len * (r * Math.sin(a) + across * Math.cos(a)));
-        }
-        const middle = tier === tiers - 1;
-        const top = point(0.04, 0, middle ? (stand.hi - y) / height : 0.09 + 0.035 * random());
-        const left = point(0.48, -spread, -0.03);
-        const right = point(0.38, spread, -0.013);
-        const tip = point(1, 0.10 * (random() - 0.5), -0.05 - 0.04 * random());
-        const out = buffers[(tier + arm) % buffers.length];
-        function face(b, c, d, opposite) {
-          normal.subVectors(c, b).cross(delta.subVectors(d, b));
-          const vertices = normal.dot(delta.subVectors(opposite, b)) > 0 ? [b,d,c] : [b,c,d];
-          for (const v of vertices) {
-            out.p.push(v.x, v.y, v.z);
-            out.rim.push(Math.min(1, Math.hypot(v.x - stand.x, v.z - stand.z) / len));
-          }
-        }
-        face(top,left,right,tip); face(top,right,tip,left);
-        face(top,tip,left,right); face(left,tip,right,top);
-      }
-    }
-  }
-  return buffers.map(({ p, rim }) => {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    geometry.setAttribute('aRim', new THREE.Float32BufferAttribute(rim, 1));
-    geometry.userData.hqDistantSpruce = true;
-    geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
-    return geometry;
-  });
-}
-
-function installDistantCrowns(scene, liveParts, farLod) {
-  const crowns = liveParts.filter(part => !part.trunk);
-  for (const mesh of scene.children) if (mesh.name === 'forest' && mesh.geometry?.userData.hqSimpleConifer &&
-      !crowns.some(part => part.material === mesh.material)) crowns.push({ geometry: mesh.geometry, material: mesh.material });
-  const families = new Map(), byMaterial = new Map();
-  for (const part of crowns) {
-    const family = part.geometry.userData.axes || part.geometry;
-    if (!families.has(family)) families.set(family, []);
-    families.get(family).push(part);
-  }
-  for (const parts of families.values()) {
-    const silhouettes = distantCrowns(parts);
-    parts.forEach((part, i) => byMaterial.set(part.material, silhouettes[i]));
-  }
-  for (const mesh of scene.children) if (mesh.name === 'forest' && byMaterial.has(mesh.material)) {
-    mesh.geometry = byMaterial.get(mesh.material);
-    mesh.computeBoundingSphere();
-  }
-  // farLod swaps the geometry reference when an offscreen chunk changes range.
-  for (const lod of farLod) if (byMaterial.has(lod.im.material)) {
-    lod.hi = lod.lo = byMaterial.get(lod.im.material);
-    lod.c = lod.im.boundingSphere.center;
-    lod.r = lod.im.boundingSphere.radius;
-  }
-}
-
-// Capture-only audit of actual submitted geometry, including late scene props.
-function legacyCrownsInView(scene, camera, crownMaterials) {
+// Audit that no unreplaced legacy pine crowns remain inside the full-HQ near-field
+// zone when HQ trees are active. Distant trees beyond the near-field and intro
+// aerial trees intentionally remain original low-poly.
+function legacyCrownsInView(scene, camera, crownMaterials, fadeUniforms) {
+  if (fadeUniforms && fadeUniforms.uHqBand.value.z < 0.999) return 0;
   camera.updateWorldMatrix(true, false);
   scene.updateMatrixWorld();
   const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()
     .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const m = new THREE.Matrix4(), sphere = new THREE.Sphere();
+  const m = new THREE.Matrix4(), sphere = new THREE.Sphere(), pos = new THREE.Vector3();
+  const maxD2 = FULL_HQ_CUTOFF * FULL_HQ_CUTOFF;
   let count = 0;
   scene.traverseVisible(mesh => {
-    if (!mesh.isInstancedMesh || !mesh.material.visible || !camera.layers.test(mesh.layers) ||
-        mesh.geometry.userData.hqDistantSpruce) return;
-    if (!crownMaterials.has(mesh.material) && mesh.userData.markTrunk !== false &&
-        !mesh.geometry.userData.hqSimpleConifer) return;
+    if (!mesh.isInstancedMesh || !mesh.material.visible || !camera.layers.test(mesh.layers)) return;
+    if (!crownMaterials.has(mesh.material) && mesh.userData.markTrunk !== false) return;
     if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-    for (let i=0;i<mesh.count;i++) {
-      mesh.getMatrixAt(i,m);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
       if (m.elements[5] === 0) continue;
       m.premultiply(mesh.matrixWorld);
+      pos.setFromMatrixPosition(m);
+      const dx = pos.x - camera.position.x, dz = pos.z - camera.position.z;
+      if (dx * dx + dz * dz > maxD2) continue;
       if (view.intersectsSphere(sphere.copy(mesh.geometry.boundingSphere).applyMatrix4(m))) count++;
     }
   });
   return count;
 }
 
-export function installHQTrees(scene, liveParts, snow, onChanged, farLod = []) {
-  const swap = createSpruceSwap(scene, liveParts, makeSpruceAssets(THREE, snow), onChanged);
-  installDistantCrowns(scene, liveParts, farLod);
+export function installHQTrees(scene, liveParts, snow, onChanged, getIntroState = null) {
+  const fadeUniforms = makeDefaultFadeUniforms(THREE);
+  const variants = makeSpruceAssets(THREE, snow, fadeUniforms);
+  const swap = createSpruceSwap(scene, liveParts, variants, onChanged, fadeUniforms, getIntroState);
   const registerDepth = setFogFoliage(swap.meshes.map(pair => pair.crown));
-  const crown = swap.meshes[0].crown;
-  const landmarkAsset = { geometry: crown.geometry, material: crown.material, depthMaterial: crown.customDepthMaterial };
+  // Use the weathered/old-growth archetype (#1) for iconic landmark spruces so they feel stately.
+  const landmarkAsset = variants[1]?.crown || variants[0].crown;
+  swap.landmarkMaterial = landmarkAsset.landmarkMaterial || landmarkAsset.material;
   swap.addLandmark = group => dressLandmark(group, landmarkAsset, registerDepth, liveParts);
-  const crownMaterials = new Set(liveParts.filter(part=>!part.trunk).map(part=>part.material));
-  swap.legacyCrownsInView = camera => legacyCrownsInView(scene,camera,crownMaterials);
-  // Scene props also contain a small stand of independently planted saplings.
+
+  const crownMaterials = new Set();
+  for (const part of liveParts) if (!part.trunk) crownMaterials.add(part.material);
+  for (const mesh of scene.children) {
+    if (mesh.name === 'forest' && mesh.isInstancedMesh && mesh.instanceColor) {
+      // Include the cloned+patched live crown materials in the near-field audit.
+      if (liveParts.some(p => !p.trunk && p.geometry === mesh.geometry) || mesh.material.customProgramCacheKey?.()?.includes('hqLowFade')) {
+        crownMaterials.add(mesh.material);
+      }
+    }
+  }
+  swap.legacyCrownsInView = camera => legacyCrownsInView(scene, camera, crownMaterials, fadeUniforms);
+
   for (const group of scene.children) {
-    if (['d2_blaze','d3_spruce','d2_scene'].includes(group.name)) swap.addLandmark(group);
+    if (['d2_blaze', 'd3_spruce', 'd2_scene'].includes(group.name)) swap.addLandmark(group);
   }
   return swap;
 }

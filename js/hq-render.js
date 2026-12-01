@@ -179,19 +179,21 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       vec3 o=camWorld[3].xyz, ray=mat3(camWorld)*(hit.xyz/hit.w);
       float farT=length(ray); ray/=max(0.0001,farT);
       vec3 offset=o-uPorchPos;
-      const float radius=2.55;
+      const float radius=2.35;
       float mid=-dot(offset,ray), h=radius*radius-dot(offset+mid*ray,offset+mid*ray);
-      if(h>0.0 && uPorchPower>0.0) {
+      if(h>0.0 && uPorchPower>0.0 && amount>0.0005) {
         float a=max(0.0,mid-sqrt(h)), b=min(farT,mid+sqrt(h));
         if(b>a) {
-          float stepT=(b-a)/8.0, sum=0.0;
-          for(int i=0;i<8;i++) {
-            vec3 p=o+(a+(float(i)+0.5)*stepT)*ray, d=p-uPorchPos;
-            float d2=dot(d,d), edge=1.0-smoothstep(0.25,1.0,d2/(radius*radius));
-            // The emitter sits outside the entry wall. The open doorway sees
-            // this air through its depth buffer, a closed door terminates the ray.
-            float exterior=smoothstep(-0.20,-0.10,p.z-uPorchPos.z);
-            if(exterior>0.0) sum+=exterior*edge*exp(-0.34*d2)*porchVisibility(d,0.025)/(0.32+d2);
+          float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+          float stepT=(b-a)/12.0, sum=0.0;
+          for(int i=0;i<12;i++) {
+            vec3 p=o+(a+(float(i)+jitter)*stepT)*ray, d=p-uPorchPos;
+            float d2=dot(d,d), edge=1.0-smoothstep(0.08,1.0,d2/(radius*radius));
+            edge*=edge;
+            // Keep interior wall leaks suppressed without slicing open air past the wall corner.
+            float wallSpan=1.0-smoothstep(1.95,2.35,abs(p.x));
+            float exterior=mix(1.0,smoothstep(-0.36,0.06,p.z-uPorchPos.z),wallSpan);
+            if(exterior>0.0) sum+=exterior*edge*exp(-0.46*d2)*porchVisibility(d,0.025)/(0.30+d2);
           }
           c+=vec3(1.0,0.46,0.16)*amount*uPorchPower*sum*stepT;
         }
@@ -216,7 +218,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       for(int i=0;i<${centers.length};i++){
         if(i>=count)break;
         vec4 lamp=centers[i]; bool fire=lamp.w<0.;
-        float radius=fire?.35:.79;
+        float radius=fire?.28:.32;
+        float proximity=1.;
         vec3 d=lamp.xyz-o;
         float mid=dot(d,ray);
         vec3 closest=d-mid*ray;
@@ -238,12 +241,35 @@ function makePost(sceneTarget, porch, layers = new Map()) {
           }
           if(abs(ray.z)<.0001){if(o.z< -1.19)continue;}
           else {float t=(-1.19-o.z)/ray.z; if(ray.z>0.)a=max(a,t);else b=min(b,t);}
+        }else{
+          bool downstairs=lamp.y<2.2;
+          float capY=downstairs?min(lamp.y-.01,2.12):lamp.y-.01;
+          float baseY=downstairs?lamp.y-radius:2.25;
+          if(abs(ray.y)<1e-5){
+            if(o.y<baseY || o.y>capY)continue;
+          }else{
+            float tBase=(baseY-o.y)/ray.y, tCap=(capY-o.y)/ray.y;
+            a=max(a,ray.y>0.?tBase:tCap);
+            b=min(b,ray.y>0.?tCap:tBase);
+          }
+          proximity=smoothstep(.35,1.15,length(d));
         }
         if(b<=a)continue;
+        float clipSoft=1.;
+        if(fire){
+          float midZ=o.z+.5*(a+b)*ray.z;
+          clipSoft=smoothstep(-1.19,-1.12,midZ);
+        }else{
+          bool downstairs=lamp.y<2.2;
+          float capY=downstairs?min(lamp.y-.01,2.12):lamp.y-.01;
+          float baseY=downstairs?lamp.y-radius:2.25;
+          float midY=o.y+.5*(a+b)*ray.y;
+          clipSoft=smoothstep(0.,.06,capY-midY)*smoothstep(0.,.06,midY-baseY);
+        }
         a-=mid; b-=mid;
         float density=(b-a)*(h2-(a*a+a*b+b*b)/3.)/(radius*radius);
-        c+=weight*abs(lamp.w)*density*(h2/(radius*radius))
-          *(fire?vec3(.128,.054,.017):vec3(.084,.048,.020));
+        c+=weight*abs(lamp.w)*density*(h2/(radius*radius))*clipSoft
+          *(fire?vec3(.128,.054,.017):proximity*vec3(.016,.009,.0035));
       }
       gl_FragColor=vec4(c,1.);
     }`, {src:source,tDepth:{value:sceneTarget.depthTexture},invProj:{value:camera.projectionMatrixInverse},
@@ -254,7 +280,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       if(extract>0.5){
         float l=max(c.r,max(c.g,c.b));
         float threshold=1.0-0.38*wetLook*smoothstep(0.04,0.40,c.r-c.b);
-        threshold=mix(threshold,1.90,camIn);
+        threshold=mix(threshold,2.15,camIn);
         float k=clamp(l-threshold+0.45,0.0,0.9);
         c*=max(l-threshold,k*k/1.8)/max(l,1e-5);
       }
@@ -301,7 +327,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     const local = volfog.on && volfog.tier < 2 && tier < 2 && (warm ||
       (outdoors && porch.uPorchPower.value > 0.01 && density > 0.01 && camera.position.distanceToSquared(porch.uPorchPos.value) < 625));
     if (local) {
-      mist.uniforms.amount.value = (0.018 + 0.066 * rainyNight) * density;
+      mist.uniforms.amount.value = (0.0015 + 0.088 * rainyNight) * density;
       // Fogged is available as scratch when the forest fog did not run.
       const rt = input === fogged ? scattered : fogged;
       rt.setSize(size.x,size.y);
@@ -344,7 +370,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       blit(expand,bright,up[i]);
       bright = up[i];
     }
-    output.uniforms.strength.value = count ? 0.055 + 0.345 * rainyNight + (volfog.on ? .24 : .18) * camIn : 0;
+    output.uniforms.strength.value = count ? 0.055 + 0.345 * rainyNight + (volfog.on ? .10 : .08) * camIn : 0;
     output.uniforms.bloom.value = bright.texture;
     output.uniforms.wetLook.value = rainyNight;
     output.uniforms.phase.value = Math.floor(now * 0.024) % 128;
@@ -422,18 +448,23 @@ async function createHQ(options) {
   let trees;
   function setTrees(swap) {
     trees = swap;
+    const mats = new Set();
     for (const { trunk, crown } of trees.meshes) {
-      for (const mat of [trunk.material, crown.material]) {
-        mat.envMap = probe.texture;
-        mat.envMapIntensity = scene.environmentIntensity;
-        mat.needsUpdate = true;
-        exterior.add(mat);
-      }
+      mats.add(trunk.material);
+      mats.add(crown.material);
+    }
+    if (trees.landmarkMaterial) mats.add(trees.landmarkMaterial);
+    for (const mat of mats) {
+      mat.envMap = probe.texture;
+      mat.envMapIntensity = scene.environmentIntensity;
+      mat.needsUpdate = true;
+      exterior.add(mat);
     }
     stats.environmentMaterials = exterior.size;
     trees.update(camera.position, camera);
     stats.spruceCount = trees.count;
     stats.spruceVisibleOverflow = trees.visibleOverflow;
+    stats.spruceIntroBlend = Number((trees.introBlend ?? 1).toFixed(3));
   }
   function tick(dt) {
     if (document.hidden || dt <= 0 || dt > 0.25) { slow = 0; return false; }
@@ -445,11 +476,12 @@ async function createHQ(options) {
     else return false;
     return true;
   }
-  function draw(outdoors, groundY, sunD, now, { capture = false, warm = false, disableBloom = false } = {}) {
+  function draw(outdoors, groundY, sunD, now, { capture = false, warm = false, disableBloom = false, casterMotion = false } = {}) {
     if (trees && (outdoors || warm)) {
       trees.update(camera.position, camera, capture || warm);
       stats.spruceCount = trees.count;
       stats.spruceVisibleOverflow = trees.visibleOverflow;
+      stats.spruceIntroBlend = Number((trees.introBlend ?? 1).toFixed(3));
       if (capture) stats.legacySpruceCrownsInView = trees.legacyCrownsInView(camera);
     }
     renderer.getDrawingBufferSize(size);
@@ -467,7 +499,7 @@ async function createHQ(options) {
       .multiplyScalar(1.5*skyU.uSunUp.value);
     const tier = capture || warm ? 0 : stats.tier;
     porch.update(performance.now(), tier, warm, capture);
-    interior.update(performance.now(), tier, capture, warm);
+    interior.update(performance.now(), tier, capture, warm, casterMotion);
     Object.assign(stats, interior.stats);
     mirror.draw(size, now, outdoors, tier, capture || warm, warm);
     stats.mirrorActive = !!mirror.uniforms.uMirrorReady.value;

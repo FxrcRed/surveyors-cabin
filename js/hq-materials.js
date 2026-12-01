@@ -103,6 +103,7 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         float exterior = 1.0 - inK;
         float exposure = ${roof ? 'smoothstep(0.08, 0.58, inNy)' : '0.28 + 0.62 * spray + 0.10 * (1.0 - smoothstep(0.0, 0.80, soilH))'};
         float film = uShellWet * exposure * exterior;
+        float weathering = mix(0.42, 1.0, max(uShellWet, uRainNight));
         // Both scans run along V. The cabin unwrap runs along U on the logs,
         // along V on door boards and down the slope on shingles.
         vec2 grainUV = ${role === 'log' ? 'vec2(-vMapUv.y, vMapUv.x)' : 'vMapUv'} * ${roof ? '0.85' : '0.70'};
@@ -123,12 +124,14 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         vec3 broadN = grainNormal(-vViewPosition, normal, macroUV, broadDetail, ${roof ? '1.65' : end ? '0.52' : '0.90'});
         vec3 fineN = grainNormal(-vViewPosition, normal, grainUV, detail, ${roof ? '2.25' : end ? '0.72' : '1.45'});
         vec3 weatheredN = normalize(fineN + broadN - normal * min(dot(broadN, normal), dot(fineN, normal)));
-        normal = normalize(mix(normal, weatheredN, exterior));
+        normal = normalize(mix(normal, weatheredN, exterior * mix(0.60, 1.0, weathering)));
         ${role === 'log' || end ? 'normal = normalize(mix(normal, fineN, 0.87 * inK)); roughnessFactor = mix(roughnessFactor, 0.30 + 0.24 * groove, inK); diffuseColor.rgb *= 1.0 + inK * clamp((grain - broadGrain) * 0.32, -0.09, 0.09);' : ''}
         float timberTone = clamp(0.98 + 2.0 * (grain - 0.13) + 1.7 * (broadGrain - 0.13), 0.66, 1.52);
+        // On dry wood keep the source albedo in the scan's deepest grooves.
+        timberTone = mix(max(1.0, timberTone), timberTone, weathering);
         diffuseColor.rgb *= mix(1.0, timberTone, exterior * ${end ? '0.55' : '1.0'});
         float stain = ${roof ? '0.24 * coarsePore' : '(0.10 + 0.32 * (1.0 - smoothstep(0.12, 1.15, soilH))) * coarsePore'};
-        diffuseColor.rgb *= 1.0 - exterior * stain * vec3(0.80, 0.70, 0.87);
+        diffuseColor.rgb *= 1.0 - exterior * weathering * stain * vec3(0.80, 0.70, 0.87);
         roughnessFactor = mix(roughnessFactor, 0.38 + 0.48 * groove, exterior * 0.64);
         roughnessFactor = mix(roughnessFactor, mix(${roof ? '0.20, 0.57' : end ? '0.16, 0.56' : '0.085, 0.49'}, groove), film);
         #include <lights_physical_fragment>
@@ -148,10 +151,10 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         float skyFilm = uRainNight * film * cloudFace;
         reflectedLight.indirectDiffuse += skyFilm * material.diffuseColor * vec3(0.19, 0.22, 0.25);
         reflectedLight.indirectSpecular += skyFilm * cloudLobe * (1.0 - groove) * vec3(0.018, 0.023, 0.030);` : ''}
-        reflectedLight.indirectDiffuse *= 1.0 - exterior * crevice * (0.24 + 0.20 * coarsePore);
+        reflectedLight.indirectDiffuse *= 1.0 - exterior * weathering * crevice * (0.24 + 0.20 * coarsePore);
         float seam = ${role === 'log' ? 'smoothstep(0.48, 0.92, abs(inNy))' : '0.0'};
         float contact = (1.0 - smoothstep(0.0, 0.33, soilH)) * (1.0 - inK);
-        reflectedLight.indirectDiffuse *= 1.0 - 0.12 * seam * (1.0 - inK) - 0.22 * contact;`);
+        reflectedLight.indirectDiffuse *= 1.0 - weathering * (0.12 * seam * exterior + 0.22 * contact);`);
   });
 }
 
@@ -228,19 +231,29 @@ uniform float uMirrorReady, uYardY, uRainNight;
         float shore = h - waterLevel;
         float aa = 0.045 + 0.022 * loam.x + min(fwidth(shore) * 0.65, 0.035);
         pud = mix(pud, (1.0 - smoothstep(-aa, aa, shore)) * smoothstep(0.03, 0.14, uWet), yard);
-        float mudMix = yard * ${cobbles ? '0.14' : '0.86'};
-        vec3 mudColor = textureGrad(uMudColor, mudUV, mudDx, mudDy).rgb * (0.82 + 0.34 * macro);
+        // The door opens at x=0 on the south wall. Keep dry wear close to its sill.
+        vec2 stepOffset = (vYardWorld.xz - vec2(0.,2.35)) * vec2(1.15,.80);
+        float wear = 1.0 - smoothstep(.32,1.38,length(stepOffset) + .32*(loam.x-.5));
+        float mudMix = yard * mix(${cobbles ? '.08' : '.30'} * wear, ${cobbles ? '.14' : '.86'}, uWet);
+        // Rotate and rescale the same scan. Transform its slopes back to yard axes.
+        vec2 altUV = turn * mudUV * .57 + vec2(.31,.73);
+        vec2 altDx = turn * mudDx * .57, altDy = turn * mudDy * .57;
+        float altMix = mix(.18,.62,smoothstep(.22,.78,macro));
+        vec3 mudColor = mix(textureGrad(uMudColor, mudUV, mudDx, mudDy).rgb,
+          textureGrad(uMudColor, altUV, altDx, altDy).rgb, altMix) * (0.82 + 0.34 * macro);
         float cavity = mix(0.79, 1.0, smoothstep(0.25, 0.58, h));
         float wetRim = (1.0 - smoothstep(0.0, 0.055, shore)) * (1.0 - pud) * uWet;
         diffuseColor.rgb = mix(diffuseColor.rgb, mudColor * cavity * (1.0 - 0.46 * uWet), mudMix);
         diffuseColor.rgb *= 1.0 - 0.33 * wetRim * mudMix;
-        float grit = textureGrad(uMudRough, mudUV, mudDx, mudDy).r;
+        float grit = mix(textureGrad(uMudRough, mudUV, mudDx, mudDy).r,
+          textureGrad(uMudRough, altUV, altDx, altDy).r, altMix);
         roughnessFactor = mix(roughnessFactor, mix(0.55 + 0.40 * grit, 0.27 + 0.25 * grit + 0.05 * (loam.x - 0.5) + 0.025 * (sand.x - 0.5), uWet), mudMix);
         vec3 rip3 =`)
       .replace('normal = normalize(normal + ripN', `
         float apron = yard * (1.0 - sn);
-        vec3 texN = textureGrad(uMudNormal, mudUV, mudDx, mudDy).xyz * 2.0 - 1.0;
-        vec2 slope = 0.55 * texN.xy + 0.30 * (loam.yz * fineTurn) + 0.15 * (sand.yz * turn);
+        vec2 texSlope = mix(textureGrad(uMudNormal, mudUV, mudDx, mudDy).xy * 2.0 - 1.0,
+          (textureGrad(uMudNormal, altUV, altDx, altDy).xy * 2.0 - 1.0) * turn, altMix);
+        vec2 slope = 0.55 * texSlope + 0.30 * (loam.yz * fineTurn) + 0.15 * (sand.yz * turn);
         vec3 rockN = normalize(mat3(viewMatrix) * vec3(0.055 * slope.x, 1.0, 0.055 * slope.y));
         normal = normalize(mix(normal, rockN, mudMix * (1.0 - sn) * (1.0 - pud)));
         vec2 wave = cnd(turn * vCovP * 1.85 + vec2(0.15, -0.09) * uCovT).yz * turn;
@@ -361,6 +374,37 @@ function installMaterials({ model, outdoor, receivers, cover, fit, groundY, atla
   for (const root of outdoor) root?.traverse(o => {
     if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(outdoorMaterial) : outdoorMaterial(o.material);
   });
+  // Decouple interior fixtures that share exterior GLB materials (e.g. loft_ladder
+  // sharing roof_ridge_mat2, washstand sharing rusty_metal_sheet / mat_doghouse_dark)
+  // before exterior shell, rain-rim, and porch-direct hooks mutate them in place.
+  const decoupled = new Map();
+  function decoupleMat(m, newName) {
+    if (!m?.isMeshStandardMaterial) return m;
+    const cacheKey = m.uuid + ':' + newName;
+    let copy = decoupled.get(cacheKey);
+    if (!copy) {
+      copy = m.clone();
+      copy.name = newName;
+      copy.onBeforeCompile = m.onBeforeCompile;
+      const progKey = m.customProgramCacheKey();
+      copy.customProgramCacheKey = () => progKey;
+      decoupled.set(cacheKey, copy);
+    }
+    return copy;
+  }
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    const layer = o.parent?.name || '';
+    const remap = (m) => {
+      if (!m?.isMeshStandardMaterial) return m;
+      if (layer === 'loft_ladder' && /^roof_(shingle_|ridge_)/.test(m.name)) return decoupleMat(m, 'loft_ladder_wood');
+      if (/^entry_washstand/.test(layer) && m.name.startsWith('rusty_metal_sheet')) return decoupleMat(m, 'washstand_painted_metal');
+      if (layer && !/^(doghouse_|roof|door_|entry_porch|base_floor|log_)/.test(layer) && m.name === 'mat_doghouse_dark') return decoupleMat(m, 'interior_dark_trim');
+      if (layer && !/^(take_skillet|take_pot|wall_pot_rail|stove_kettle)/.test(layer) && m.name === 'wall_cast_iron') return decoupleMat(m, 'hardware_cast_iron');
+      return m;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(remap) : remap(o.material);
+  });
   const patched = new Set();
   model.traverse(o => {
     if (!o.isMesh) return;
@@ -415,7 +459,7 @@ function installInteriorMaterials(model, uniforms, wood) {
       const brass = n === 'stove_reservoir_brass';
       const stoveIron = n.startsWith('rusty_metal_sheet');
       const iron = /^(wall_cast_iron|pan_iron_greyblack|stove_kettle_steel_grey3|rusty_metal_sheet)/.test(n);
-      const hardware = /^(kitchen_galvanized|pendant_charcoal_matte)/.test(n);
+      const hardware = /^(kitchen_galvanized|pendant_charcoal_matte|washstand_painted_metal|hardware_cast_iron)/.test(n);
       const sinkFinish = /^(living_cabinet_oak_partitiontone|kitchen_enamel_|dry_sink_zinc)/.test(n);
       const shade = n === 'pendant_enamel_white';
       const enamel = /^(kitchen_enamel_|pendant_enamel_white)/.test(n);
@@ -426,7 +470,10 @@ function installInteriorMaterials(model, uniforms, wood) {
         m.sheenColor.setRGB(.63, .54, .43);
         m.sheenRoughness = .76;
       }
-      const boards = /^(platform_wood_planks|log_slab_|dining_stool_|loft_desk_oak|interior_cabinet_wood)/.test(n);
+      const boards = /^platform_wood_planks/.test(n);
+      const furnitureWood = /^(dining_stool_|loft_desk_oak|interior_cabinet_wood)/.test(n);
+      const matteWood = n.startsWith('dining_stool_');
+      const stumpEnd = n.startsWith('log_slab_end_');
       const stone = n === 'floor_interior_grey_stone_warm';
       const flame = /^stove_fire_(core|mid|outer)$/.test(n);
       // Let the bright inner tongue show through the low-density outer gas.
@@ -438,15 +485,17 @@ function installInteriorMaterials(model, uniforms, wood) {
       const wallLog = n.startsWith('log_wall_');
       const firewood = n.startsWith('firewood_side_');
       const rough = n.startsWith('kitchen_galvanized') ? .40 : n.startsWith('pendant_charcoal') ? .65
-        : n.startsWith('rusty_metal_sheet') ? .54 : enamel ? .16 : .34;
-      const role = iron || hardware || enamel ? 'finish'+rough : boards?'board':mergedCloth?'merged-linen':cloth?'linen':stone?'stone':flame?n:'receiver';
-      extend(m,'interior-'+role+(shade?'-shade':'')+(sinkFinish?'-sink':'')+(splitWood?'-split':'')+(wallLog?'-wall':'')+(brass?'-brass':'')+(stoveIron?'-soot':'')+(firewood?'-fuel':'')+(m.userData.glow||/^stove_embers/.test(n)?'-emitter':''),sh=>{
+        : n === 'hardware_cast_iron' ? .54 : n === 'washstand_painted_metal' ? .58 : n.startsWith('rusty_metal_sheet') ? .72
+        : shade ? .18 : enamel ? .26 : .34;
+      const role = iron || hardware || enamel ? 'finish'+rough : boards?'board':furnitureWood?(matteWood?'wood-matte':'wood-satin'):stumpEnd?'stump-end':mergedCloth?'merged-linen':cloth?'linen':stone?'stone':flame?n:'receiver';
+      const glowEmitter = m.userData.glow && !m.userData.lampGlass;
+      extend(m,'interior-'+role+(shade?'-shade':'')+(sinkFinish?'-sink':'')+(splitWood?'-split':'')+(wallLog?'-wall':'')+(brass?'-brass':'')+(stoveIron?'-soot':'')+(firewood?'-fuel':'')+(n==='ceiling_light_bulb'?'-bulb':/^stove_embers/.test(n)?'-embers':glowEmitter?'-emitter':''),sh=>{
         Object.assign(sh.uniforms,uniforms);
         let f = interiorLookup+'\n'+sh.fragmentShader;
         f=f.replace('rL = lightW( pointLight.position );',`rL = lightW( pointLight.position );
           if(distance(rL,uStoveSlot.xyz)<.025) {
             directLight.color*=fireboxAperture(rP)*interiorVisibility(rP,uStoveSlot);
-            ${stoveIron?'directLight.color*=.43;':''}
+            ${stoveIron?'directLight.color*=.28;':''}
             ${firewood?'if(rP.y>.42 && rP.z< -1.18) directLight.color*=.036;':''}
           } else if(uRoomSlot.w>=0. && distance(rL,uRoomSlot.xyz)<.025) {
             directLight.color*=interiorVisibility(rP,uRoomSlot);
@@ -454,7 +503,7 @@ function installInteriorMaterials(model, uniforms, wood) {
           if(rL.y>1.80 && max(abs(rL.x),abs(rL.z))<1.8)
             directLight.color*=mix(vec3(1.),vec3(1.16,.83,.55),inK);
           ${wallLog?'if(rL.y>1.8 && max(abs(rL.x),abs(rL.z))<1.8) directLight.color*=1.-.34*inK*uCamIn;':''}`);
-        // Replace the daytime room-wide sky fill with light admitted at the entry.
+        // Add directional entry light to the room's indirect sky bounce.
         // Both sun and diffuse sky cross the thickness of the south wall.
         // roomPass traces the next partition from just inside the jamb.
         f=f.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
@@ -471,7 +520,7 @@ function installInteriorMaterials(model, uniforms, wood) {
           .replace('getDirectionalLightInfo( directionalLight, directLight );',
             `getDirectionalLightInfo( directionalLight, directLight );
             if(inK>0.) directLight.color*=mix(1.,entryTransmission(rP,inverseTransformDirection(directLight.direction,viewMatrix)),inK);`)
-          .replace('mix(1.0, uIndoor, inK)', 'mix(1.0, .014*(1.-smoothstep(.02,.18,uIndoor)), inK)')
+          .replace('mix(1.0, uIndoor, inK)', 'mix(1.0, max(.018, .48*uIndoor), inK)')
           .replace('int fk =', `if(inK>0. && uWallDoor.x>0. && rP.z<1.8){
             vec3 skyPoint=vec3(0.,1.75,2.65), ray=rP-skyPoint;
             float entry=entryTransmission(rP,-ray);
@@ -481,9 +530,9 @@ function installInteriorMaterials(model, uniforms, wood) {
           }
           int fk =`);
         // Lamp radiosity follows room transmission, including in daytime kitchens.
-        const dayBounce = sinkFinish ? 'vec3(.114,.091,.065)' : 'vec3(.034,.027,.018)';
+        const dayBounce = sinkFinish ? 'vec3(.114,.091,.065)' : 'vec3(.055,.044,.032)';
         f=f.replace('uFill * (inK * rU', `mix(uFill,
-          mix(vec3(.094,.054,.020),${dayBounce},smoothstep(.02,.18,uIndoor)),uCamIn) * (inK * rU`);
+          mix(vec3(.105,.070,.042),${dayBounce},smoothstep(.02,.18,uIndoor)),uCamIn) * (inK * max(.18,rU)`);
         if (wallLog) f=f.replace('int fk =', `reflectedLight.indirectDiffuse+=
           inK*uCamIn*rU*vec3(.032,.029,.027)*material.diffuseColor
             /(1.+2.*dot(rP-uStoveSlot.xyz,rP-uStoveSlot.xyz));
@@ -504,10 +553,33 @@ function installInteriorMaterials(model, uniforms, wood) {
             vec3 grainN=mat3(viewMatrix)*(abs(inNy)>.55?vec3(pores.x,0.,pores.y):vec3(pores.x,pores.y,pores.x));
             normal=normalize(normal+inK*1.05*(grainN-normal*dot(normal,grainN)));
             roughnessFactor=mix(roughnessFactor,.34+.19*pores.y,inK);`;
+        } else if(furnitureWood) {
+          detail=`roughnessFactor=mix(roughnessFactor,${matteWood?'.72':'.58'},inK);`;
+        } else if(stumpEnd) {
+          detail=`roughnessFactor=mix(roughnessFactor,.72,inK);`;
         } else if(iron||hardware||enamel||stone) {
-          detail=`float mottling=sin(vInP.x*63.+vInP.y*37.)*sin(vInP.z*41.-vInP.y*25.);
-            roughnessFactor=mix(roughnessFactor,${stone?'.81':rough.toFixed(2)}+${stoveIron?'.19':'.085'}*mottling,inK);
-            ${stoveIron?'diffuseColor.rgb*=1.+inK*(.21*mottling+.10*sin(137.*vInP.y+91.*vInP.x)*sin(119.*vInP.z-83.*vInP.x));':''}`;
+          f=`float patinaHash(vec3 cell) {
+            vec3 h=fract(cell*vec3(.1031,.1030,.0973));
+            h+=dot(h,h.yxz+33.33);
+            return fract((h.x+h.y)*h.z);
+          }
+          float patinaNoise(vec3 p) {
+            vec3 cell=floor(p), t=fract(p);
+            t=t*t*(3.-2.*t);
+            const vec2 e=vec2(0.,1.);
+            float low=mix(mix(patinaHash(cell),patinaHash(cell+e.yxx),t.x),
+                          mix(patinaHash(cell+e.xyx),patinaHash(cell+e.yyx),t.x),t.y);
+            float high=mix(mix(patinaHash(cell+e.xxy),patinaHash(cell+e.yxy),t.x),
+                           mix(patinaHash(cell+e.xyy),patinaHash(cell+e.yyy),t.x),t.y);
+            float footprint=max(length(dFdx(p)),length(dFdy(p)));
+            return (2.*mix(low,high,t.z)-1.)*(1.-smoothstep(.45,1.2,footprint));
+          }
+          `+f;
+          detail=`vec3 patinaP=vInP*${stoveIron?'28.':'16.'};
+            const mat3 rotatePatina=mat3(.80,.60,0., -.48,.64,.60, .36,-.48,.80);
+            float mottling=.68*patinaNoise(patinaP)+.32*patinaNoise(rotatePatina*patinaP*2.37+7.1);
+            roughnessFactor=mix(roughnessFactor,${stone?'.81':rough.toFixed(2)}+${stoveIron?'.11':'.085'}*mottling,inK);
+            ${iron?`diffuseColor.rgb*=1.+${stoveIron?'.13':'.26'}*inK*mottling;`:''}`;
         } else if(cloth) {
           if (mergedCloth) {
             sh.vertexShader='attribute float clothRole; varying float vClothRole;\n'+sh.vertexShader
@@ -527,7 +599,7 @@ function installInteriorMaterials(model, uniforms, wood) {
             roughnessFactor=mix(roughnessFactor,${mergedCloth?'.87-.15*vClothRole':'.85'},inK);`;
         }
         f=f.replace('#include <lights_physical_fragment>',detail+'\n#include <lights_physical_fragment>'+
-          (iron||enamel||boards?`\nmaterial.specularColor=mix(material.specularColor,max(material.specularColor,vec3(${iron?'.038':'.042'})),inK);`:''));
+          (iron||enamel||boards||(furnitureWood&&!matteWood)?`\nmaterial.specularColor=mix(material.specularColor,max(material.specularColor,vec3(${iron?'.038':boards||enamel?'.042':'.030'})),inK);`:''));
         const fill='reflectedLight.indirectSpecular *= inF;';
         if(enamel||cloth) f=f.replace(fill,`float roomLit=uFillR[int(roomId(rP))/3][int(roomId(rP))%3];
           reflectedLight.indirectSpecular *= max(inF, inK*roomLit*.30);`+
@@ -539,7 +611,7 @@ function installInteriorMaterials(model, uniforms, wood) {
           // opening. Confine this secondary return to metal close to that patch.
           f='uniform float uStovePower;\n'+f;
           f=f.replace('int fk =', `{ vec3 bounceDelta=vec3(1.39,.18,-.91)-rP;
-            float bouncePower=inK*min(uStovePower,3.)/(1.+7.*dot(bounceDelta,bounceDelta));
+            float bouncePower=${stoveIron?'.45*':''}inK*min(uStovePower,3.)/(1.+7.*dot(bounceDelta,bounceDelta));
             vec3 bounceDir=normalize(mat3(viewMatrix)*bounceDelta+vec3(1e-5));
             float wrap=max(0.,dot(normal,bounceDir));
             float rim=pow(1.-max(0.,dot(normal,geometryViewDir)),2.);
@@ -596,9 +668,10 @@ function installInteriorMaterials(model, uniforms, wood) {
           f=f.replace('#include <opaque_fragment>',
             'outgoingLight+=vec3(2.7,1.3,.68)*diffuseColor.rgb*min(2.,uStovePower)*(.68+.32*sin(106.*rP.x)*sin(94.*rP.z));\n#include <opaque_fragment>');
         }
-        const emitter = flame || m.userData.glow || /^stove_embers/.test(n);
+        const emitter = flame || glowEmitter || /^stove_embers/.test(n);
+        const emitterGain = n === 'ceiling_light_bulb' ? '0.85' : '3.5';
         if (emitter) f=f.replace('#include <opaque_fragment>',
-          'outgoingLight+=3.5*totalEmissiveRadiance*inK;\n#include <opaque_fragment>');
+          `outgoingLight+=${emitterGain}*totalEmissiveRadiance*inK;\n#include <opaque_fragment>`);
         else f=f.replace('#include <opaque_fragment>', `float litGrade=inK*uCamIn*clamp(uFillR[fk / 3][fk - fk / 3 * 3],0.,1.);
           outgoingLight*=mix(vec3(1.),vec3(.83,.76,.54),litGrade);
           float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));

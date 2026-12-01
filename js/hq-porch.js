@@ -112,7 +112,7 @@ export function makePorch({ layers, people }, rainNight) {
     uniforms.uDoorSpill.value = wallU.x * Math.min(2.8, 0.50 * power + (entry && shown(entry) ? entry.intensity * 0.62 : 0));
     uniforms.uPorchShadow.value = tier < 3 && (power > 0 || warm) ? 1 : 0;
     if (!uniforms.uPorchShadow.value || (!warm && !capture && now < next)) return;
-    next = now + [85, 150, 300][tier];
+    next = now + [0, 150, 300][tier];
     dirty ||= !eye.position.equals(pos);
     for (const actor of actors) {
       actor.posing = false;

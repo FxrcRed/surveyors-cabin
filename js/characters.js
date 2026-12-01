@@ -237,7 +237,8 @@ function riseTasks(p, n = p.seat) { // 起身：（拉开椅子）→ 站起来 
 }
 function fpRise(p) { // 第一人称起身：站起来后再往前迈半步。沙发坐垫网格伸到 z 0.03，Sitting_Exit 做完脚还在坐垫投影里（z 0.21），身体那几圈碰撞射线从坐垫里面往外打、四面都挡，人就关在沙发里出不去（2026-10-27 用户试玩）
   const S = SEATS[p.seat], t = riseTasks(p);
-  if (S && !S.pull && S.pelvis) t.push(['walk', S.pelvis[0] + Math.sin(S.yaw) * 0.55, S.pelvis[1] + Math.cos(S.yaw) * 0.55]);
+  const step = p.seat === 'loft_rocking_chair' ? 0.75 : 0.55;
+  if (S && !S.pull && S.pelvis) t.push(['walk', S.pelvis[0] + Math.sin(S.yaw) * step, S.pelvis[1] + Math.cos(S.yaw) * step]);
   return t;
 }
 function goTasks(p, x, z, toNode) { // 从现在的位置沿 NAV 走到某个节点（同一层）
@@ -481,7 +482,7 @@ function runTask(p, dt) {
       if (by === 'player' && waitForPlayer) T.clearTime = 0;
       else if (T.clearTime != null) T.clearTime += dt;
       const wait = (T.clearTime != null && T.clearTime < 0.35) ||
-        (!!by && ((T.wait || 0) < (by === 'player' ? 6 : 1.5) || (by === 'player' && (playerBusy() || p.tasks.wander))));
+        (!!by && ((T.wait || 0) < (by === 'player' ? (p.tasks.wander ? 2.0 : 6) : 1.5) || (by === 'player' && playerBusy())));
       if (wait !== !!T.held) { T.held = wait; p.play(wait ? MOODS.stand.idle : 'Walk_Loop', 0.3); }
       if (wait) T.wait = (T.wait || 0) + dt;
       const v = wait ? 0 : Math.min(dist, WALK_SPEED * r.scale.x * dt * (Math.abs(da) < 1 ? 1 : 0.3)); // 还没转过来先慢走
@@ -497,10 +498,20 @@ function runTask(p, dt) {
   if (k === 'unseat') p.ride = null;
 }
 let shadowT = 0;
-function updatePeople(dt) {
+function updatePeople(dt, fullQualityShadows = false) {
   let busy = false;
-  for (const [id, p] of people) { restorePoint(p); unLook(p); unDesk(p); unCarry(p); p.mixer.update(dt); stepPerson(id, p, dt); deskFix(p); carryFix(p); updateLook(p, dt); updatePoint(p, dt); busy ||= p.tasks.length > 0; }
-  if (busy && (shadowT -= dt) < 0) { shadowT = 0.25; shared.shadowDirty = true; } // 人在走/做事：阴影图 0.25 秒重画一次（每帧重画太贵），原地待机的小动作不重画
+  for (const [id, p] of people) {
+    const task = p.tasks[0];
+    restorePoint(p); unLook(p); unDesk(p); unCarry(p);
+    p.mixer.update(dt); stepPerson(id, p, dt);
+    deskFix(p); carryFix(p); updateLook(p, dt); updatePoint(p, dt);
+    busy ||= fullQualityShadows ? !!(p.root.visible && task && !task.held && task[0] !== 'idle') : p.tasks.length > 0;
+  }
+  if (busy && (shadowT -= dt) < 0) {
+    shadowT = fullQualityShadows ? 0.03 : 0.25;
+    shared.shadowDirty = true;
+  }
+  return busy;
 }
 function stepPerson(id, p, dt) {
   if (p.tasks.length) { runTask(p, dt); return; }

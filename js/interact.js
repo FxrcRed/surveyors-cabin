@@ -9,7 +9,7 @@ import { shared, share } from './state.js';
 // 门的「开」= Rhino 里建模的样子（大门朝外开、卫生间折叠门收起、炉门半开），点了才关上。
 // 合页位置是从 glb 量出来的（米），Rhino 里挪了门要跟着改 DOORS。
 // 合并前先把卫生间两扇门板、炉门从所在图层里拆出来，各成一个图层，才能单独转动；灯泡/灯罩的材质每盏灯克隆一份，才能单独发光。
-const GLOW = /bulb|lamp_glass|lantern_glass|flame/;
+const GLOW = /bulb|lamp_glass|lantern_glass|seeded_glass|flame/;
 const isLamp = (n) => n === 'entry_porch_lamp' || n === 'wall_lamp' || n === 'entry_lantern' || n.startsWith('ceiling_light_') || n.startsWith('hall_pendant_');
 // 软物件在 Blender 里单独做（../blender/scripts/towel_glb.py 等），加载时换掉 Rhino 导出的原物件；挂在原图层下，点选/卡片照旧。材质按名字借 cabin 里的
 const SOFT_PROPS = { loft_hanging_towel: 'props/loft_towel.glb', bed_quilt: 'props/bed_quilt.glb', bed_quilt_fold: 'props/bed_quilt_fold.glb' };
@@ -120,8 +120,14 @@ function splitParts(root) {
     if (!isLamp(layer.name)) continue;
     const clones = new Map();
     layer.traverse((o) => {
-      if (!o.isMesh || !(GLOW.test(o.name) || GLOW.test(o.parent.name))) return;
-      if (!clones.has(o.material)) { const m = o.material.clone(); m.userData.glow = true; clones.set(o.material, m); }
+      const mName = o.material?.name || '';
+      if (!o.isMesh || !(GLOW.test(o.name) || GLOW.test(o.parent.name) || GLOW.test(mName))) return;
+      if (!clones.has(o.material)) {
+        const m = o.material.clone();
+        m.userData.glow = true;
+        if (/(lamp|lantern|seeded)_glass/.test(o.name) || /(lamp|lantern|seeded)_glass/.test(o.parent.name) || /_glass$/.test(m.name || '')) m.userData.lampGlass = true;
+        clones.set(o.material, m);
+      }
       o.material = clones.get(o.material);
     });
   }
@@ -239,9 +245,26 @@ function setupToggles() {
     light.position.set(...l.pos); // 一直 visible，只调强度：可见灯数变了会让所有材质重编译着色器（开灯卡顿）
     g.add(light); trackLight(light); addHalo(light, g, name); // 挂在灯的图层下：揭开屋顶藏灯时光也一起灭
     const mats = g.children.filter((m) => m.isMesh && m.material.userData.glow).map((m) => m.material);
-    const el = ELECTRIC.test(name), t = { on: false, k: 0, parts: [(k) => {
+    const flames = g.children.filter((m) => m.isMesh && /flame/.test(m.material.name || ''));
+    for (const fm of flames) fm.visible = false;
+    const el = ELECTRIC.test(name), porchLamp = name === 'entry_porch_lamp', t = { on: false, k: 0, parts: [(k) => {
       const e = k * (el ? POWER.k : 1); light.intensity = l.power * e;
-      for (const m of mats) if (m.emissive) { m.emissive.copy(GLOW_COLOR); m.emissiveIntensity = 2.5 * e; }
+      for (const fm of flames) fm.visible = e > 0.01;
+      for (const m of mats) if (m.emissive) {
+        if (m.userData.lampGlass) {
+          m.emissive.copy(GLOW_COLOR);
+          m.emissiveIntensity = (porchLamp ? 0.65 : /seeded_glass/.test(m.name || '') ? 0.12 : 0.16) * e;
+        } else if (/flame_core/.test(m.name || '')) {
+          m.emissive.setHex(0xffe6a8);
+          m.emissiveIntensity = 1.9 * e;
+        } else if (/flame_outer/.test(m.name || '')) {
+          m.emissive.setHex(0xff8c2b);
+          m.emissiveIntensity = 1.35 * e;
+        } else {
+          m.emissive.copy(GLOW_COLOR);
+          m.emissiveIntensity = 2.5 * e;
+        }
+      }
     }] };
     toggles.set(name, t); if (el) POWER.lamps.push(t);
   }
@@ -366,8 +389,9 @@ function setupIron() {
 // —— 家具脚下的接触阴影（r2 美术 #8）：点光源不投影，凳子、炉子、水桶像浮在地板上。贴地 6mm 一圈暗，乘到地板上；一个 InstancedMesh、一次绘制 ——
 // 只挑放在地上不动的：会动的（门、抽屉、被拉开的书桌椅、摇椅）、能拿起的、挂在炉子侧面的水箱（底下是柴堆）不放；床、沙发、书桌、餐桌、茶几底下 roomUnder 已经压暗了
 const CONTACT = ['dining_stool_1', 'dining_stool_2', 'entry_bench_stool', 'dry_sink', 'entry_sawdust_bucket', 'entry_toilet', 'entry_umbrella_stand', 'entry_washstand',
-  'living_bookcase', 'living_cabinet', 'loft_cabinet', 'loft_bedside_table', 'sink_slop_pail', 'sink_water_bucket', 'stove_iron_body', 'entry_boots'];
-const contact = { im: null, hosts: [], M: [], C: [], at: 0, shown: [], floor: false };
+  'living_cabinet', 'loft_cabinet', 'loft_bedside_table', 'sink_slop_pail', 'stove_iron_body', 'entry_boots'];
+const ROUND_CONTACT = ['sink_water_bucket'];
+const contact = { im: null, hosts: [], M: [], C: [], at: 0, shown: [], floor: false, round: [] };
 // An HQ support batch replaces the broad footprint only after finding real feet.
 export function replaceContactHost(host) {
   const i = contact.hosts.indexOf(host);
@@ -376,20 +400,26 @@ export function replaceContactHost(host) {
   contact.im.setMatrixAt(i, contact.M[i]);
   contact.im.instanceMatrix.needsUpdate = true;
 }
-function setupContact() {
-  const hosts = CONTACT.map((n) => shared.layers.get(n)).filter(Boolean); if (!hosts.length) return;
-  let mdl = hosts[0]; while (mdl.parent && mdl.parent !== scene) mdl = mdl.parent; // 挂在小屋模型下：雾外藏小屋时一起藏，hideOutdoors 也认它是屋里的
+function makeContactTex(round) {
   const N = 64, c = document.createElement('canvas'); c.width = c.height = N;
   const x = c.getContext('2d'), img = x.createImageData(N, N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { // 圆角方形（家具脚下多是方的），中间压到 0.5，往外软软地过渡到 1（乘 1 = 不变）
-    const u = Math.abs((i + 0.5) / (N / 2) - 1), v = Math.abs((j + 0.5) / (N / 2) - 1), r = Math.pow(u ** 4 + v ** 4, 0.25), g = Math.round(255 * (1 - 0.5 * (1 - sstep(0.4, 1, r))));
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = Math.abs((i + 0.5) / (N / 2) - 1), v = Math.abs((j + 0.5) / (N / 2) - 1);
+    const r = round ? Math.hypot(u, v) : Math.pow(u ** 4 + v ** 4, 0.25);
+    const g = Math.round(255 * (1 - (round ? 0.42 : 0.5) * (1 - sstep(round ? 0.25 : 0.4, 1, r))));
     img.data.set([g, g, g, 255], (j * N + i) * 4);
   }
   x.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; // 解码再编码回去 = 贴图上的数就是乘到屏幕上的倍数
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, fog: false,
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function setupContact() {
+  const hosts = CONTACT.map((n) => shared.layers.get(n)).filter(Boolean); if (!hosts.length) return;
+  let mdl = hosts[0]; while (mdl.parent && mdl.parent !== scene) mdl = mdl.parent; // 挂在小屋模型下：雾外藏小屋时一起藏，hideOutdoors 也认它是屋里的
+  const planeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ map: makeContactTex(false), transparent: true, depthWrite: false, toneMapped: false, fog: false,
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor }); // 结果 = 屏幕颜色 × 贴图
-  const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, hosts.length);
+  const im = new THREE.InstancedMesh(planeGeo, mat, hosts.length);
   const B = new THREE.Box3(), S = new THREE.Vector3(), C = new THREE.Vector3(), inv = new THREE.Matrix4().copy(mdl.matrixWorld).invert();
   hosts.forEach((g, i) => {
     B.setFromObject(g); B.getSize(S); B.getCenter(C);
@@ -399,6 +429,33 @@ function setupContact() {
   contact.inv = inv;
   im.raycast = () => {}; im.name = 'contact_shadow'; im.userData.indoor = 1; mdl.add(im); im.computeBoundingSphere();
   contact.im = im; contact.hosts = hosts;
+  const rHosts = ROUND_CONTACT.map((n) => shared.layers.get(n)).filter(Boolean);
+  if (rHosts.length) {
+    const rMat = new THREE.MeshBasicMaterial({ map: makeContactTex(true), transparent: true, depthWrite: false, toneMapped: false, fog: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor });
+    const v = new THREE.Vector3(), LB = new THREE.Box3();
+    for (const g of rHosts) {
+      g.updateWorldMatrix(true, true);
+      B.setFromObject(g); LB.makeEmpty();
+      g.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh) return;
+        const pos = o.geometry.attributes.position;
+        for (let k = 0; k < pos.count; k++) {
+          v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld);
+          if (v.y <= B.min.y + 0.025) LB.expandByPoint(v);
+        }
+      });
+      if (LB.isEmpty()) LB.copy(B);
+      LB.getSize(S); LB.getCenter(C);
+      const mesh = new THREE.Mesh(planeGeo, rMat);
+      const d = Math.max(S.x, S.z) + 0.035;
+      mesh.scale.set(d, 1, d);
+      mesh.position.set(C.x, B.min.y + 0.003, C.z).applyMatrix4(inv);
+      mesh.raycast = () => {}; mesh.name = 'contact_shadow_round'; mesh.userData.indoor = 1;
+      mdl.add(mesh);
+      contact.round.push({ host: g, mesh, c: C.clone().setY(B.min.y) });
+    }
+  }
 }
 const _c0 = new THREE.Matrix4().makeScale(0, 0, 0), _down = new THREE.Vector3(0, -1, 0);
 function contactTick() { // 4 次/秒：家具图层藏了（揭屋顶藏阁楼、✕ 屋藏东西），它脚下那圈也藏
@@ -409,9 +466,13 @@ function contactTick() { // 4 次/秒：家具图层藏了（揭屋顶藏阁楼�
     contact.hosts.forEach((g, i) => { const C = contact.C[i]; rc.set(v.set(C.x, C.y + 0.25, C.z), _down);
       for (const x of rc.intersectObjects(solid, false)) { let o = x.object; while (o && o !== g) o = o.parent;
         if (!o && x.point.y < C.y + 0.03) { M.copy(contact.M[i]).premultiply(contact.inv.clone().invert()); M.elements[13] = x.point.y + 0.006; contact.M[i].copy(M.premultiply(contact.inv)); contact.im.setMatrixAt(i, contact.M[i]); break; } } }); // 高过家具底的是它拆出去的门板之类，跳过
+    for (const item of contact.round) { const C = item.c; rc.set(v.set(C.x, C.y + 0.25, C.z), _down);
+      for (const x of rc.intersectObjects(solid, false)) { let o = x.object; while (o && o !== item.host) o = o.parent;
+        if (!o && x.point.y < C.y + 0.03) { item.mesh.position.set(C.x, x.point.y + 0.003, C.z).applyMatrix4(contact.inv); break; } } }
     contact.im.computeBoundingSphere(); contact.shown.fill(true); } // 下面按藏没藏重新摆一遍
   contact.hosts.forEach((g, i) => { let o = g; while (o && o.visible) o = o.parent; const on = !o;
     if (on !== contact.shown[i]) { contact.shown[i] = on; contact.im.setMatrixAt(i, on ? contact.M[i] : _c0); dirty = true; } });
+  for (const item of contact.round) { let o = item.host; while (o && o.visible) o = o.parent; item.mesh.visible = !o; }
   if (dirty) contact.im.instanceMatrix.needsUpdate = true;
 }
 // —— 提灯火苗：glb 里只有蜡烛和灯芯，没有火苗 → 在灯芯上加一个小发光水滴；开灯时长出来、轻轻跳（关灯缩到看不见，不切 visible）——
@@ -421,8 +482,8 @@ function setupLanternFlame() {
   const g = shared.layers.get('entry_lantern'), t = toggles.get('entry_lantern');
   if (!g || !t) return;
   const pts = []; // 水滴形轮廓：下圆上尖，高 2.6cm
-  for (let i = 0; i <= 12; i++) { const u = i / 12; pts.push(new THREE.Vector2(0.0065 * Math.sin(Math.PI * Math.pow(u, 0.7)) * (1 - 0.3 * u), u * 0.026)); }
-  const flame = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), new THREE.MeshBasicMaterial({ color: 0xffc46e, toneMapped: false }));
+  for (let i = 0; i <= 12; i++) { const u = i / 12; pts.push(new THREE.Vector2(0.0078 * Math.sin(Math.PI * Math.pow(u, 0.7)) * (1 - 0.3 * u), u * 0.032)); }
+  const flame = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), new THREE.MeshBasicMaterial({ color: 0xffe8a3, toneMapped: false }));
   flame.position.copy(g.worldToLocal(new THREE.Vector3(...LANTERN_WICK))).y -= 0.003;
   flame.scale.setScalar(1e-3);
   g.add(flame);

@@ -18,8 +18,11 @@ float fireboxAperture(vec3 p) {
   if(all(greaterThan(p,vec3(1.13,.13,-1.62))) && all(lessThan(p,vec3(1.67,.87,-1.19)))) return 1.;
   if(d.z<=0. || p.z< -1.19) return 0.;
   vec2 aperture=uStoveSlot.xy+d.xy*((-1.19-uStoveSlot.z)/d.z);
-  return smoothstep(1.28,1.31,aperture.x)*(1.-smoothstep(1.59,1.62,aperture.x))
-        *smoothstep(.42,.45,aperture.y)*(1.-smoothstep(.78,.81,aperture.y));
+  float distOut=max(0.,p.z-(-1.19));
+  float pen=.02+.085*distOut;
+  vec2 rim=smoothstep(vec2(1.295,.435)-pen,vec2(1.295,.435)+pen,aperture)
+    *(1.-smoothstep(vec2(1.605,.795)-pen,vec2(1.605,.795)+pen,aperture));
+  return rim.x*rim.y;
 }
 float interiorVisibility(vec3 p, vec4 slot) {
   vec3 d=p-slot.xyz, a=abs(d);
@@ -50,11 +53,43 @@ function shown(o, cameraHidden = null) {
   return o === scene;
 }
 
-// The loader merges each layer by material. Recover the four support regions
-// from actual low vertices, so the patches follow splayed legs and rotated beds.
+function makeLinearContactMat() {
+  const N = 64, data = new Uint8Array(N * N * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = (i + 0.5) / (N / 2) - 1, v = (j + 0.5) / (N / 2) - 1;
+    const r = Math.min(1, Math.hypot(u, v));
+    const t = Math.max(0, 1 - r);
+    // Smooth radial contact AO in linear space (~0.62 center -> 1.0 outer edge).
+    const g = Math.round(255 * (1 - 0.38 * t * t * (3 - 2 * t)));
+    const p = (j * N + i) * 4;
+    data[p] = data[p + 1] = data[p + 2] = g; data[p + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, depthWrite: false, toneMapped: false, fog: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor
+  });
+}
+
+// The loader merges each layer by material. Recover the support regions
+// from actual low vertices via spatial clustering, so three-legged stools never
+// split a centered leg across quadrants and patches follow splayed legs cleanly.
 function makeContacts(model, layers) {
   const legacy=model.getObjectByName('contact_shadow');
   if (!legacy) return ()=>{};
+  // Legacy contact shadows use an sRGB canvas texture; switch to linear space
+  // when rendering into the HQ linear HDR buffer so shadows do not crush black.
+  for (const cname of ['contact_shadow', 'contact_shadow_round']) {
+    const obj = model.getObjectByName(cname);
+    if (obj?.material?.map && obj.material.map.colorSpace === THREE.SRGBColorSpace) {
+      obj.material.map.colorSpace = THREE.NoColorSpace;
+      obj.material.map.needsUpdate = true;
+    }
+  }
   const floor=[];
   // Multi-primitive deck boards become separate runtime layers during merge.
   // The stone subfloor sits five centimetres below the kitchen planks.
@@ -69,26 +104,45 @@ function makeContacts(model, layers) {
     if(!host)continue;
     const bounds=new THREE.Box3().setFromObject(host);
     bounds.getCenter(mid);
-    const quadrants=Array.from({length:4},()=>new THREE.Box3());
+    const lowPts=[];
     host.traverse(o=>{
       if(!o.isMesh || o.isInstancedMesh)return;
       const pos=o.geometry.attributes.position;
       for(let i=0;i<pos.count;i++){
         v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
-        if(v.y<=bounds.min.y+.025)quadrants[Number(v.x>mid.x)+2*Number(v.z>mid.z)].expandByPoint(v);
+        if(v.y<=bounds.min.y+.025) lowPts.push(v.clone());
       }
     });
-    const parts=quadrants.filter(b=>!b.isEmpty());
-    if(parts.length<2)continue;
+    if(!lowPts.length)continue;
+    // Cluster nearby low vertices into distinct feet (merging overlapping rings,
+    // including closely spaced bed headboard rails and draped bedding folds).
+    const clusters=[];
+    for(const pt of lowPts){
+      let target=null;
+      for(const c of clusters){
+        if(pt.x>=c.min.x-.13 && pt.x<=c.max.x+.13 && pt.z>=c.min.z-.13 && pt.z<=c.max.z+.13){
+          if(!target){ target=c; c.expandByPoint(pt); }
+          else { target.union(c); c.makeEmpty(); }
+        }
+      }
+      if(!target) clusters.push(new THREE.Box3().expandByPoint(pt));
+    }
+    const parts=clusters.filter(b=>!b.isEmpty());
+    if(!parts.length)continue;
     const support = { host, replaced: false };
+    // Solid continuous bases (e.g. tree-stump coffee table) form one cluster: emit a
+    // single elliptical soft linear AO patch instead of overlapping quadrants.
+    const singleBase = parts.length === 1;
     for(const b of parts){
       const point=host.worldToLocal(b.getCenter(new THREE.Vector3()).setY(bounds.min.y));
-      feet.push({support,point,width:Math.min(.42,b.max.x-b.min.x+.09),length:Math.min(.42,b.max.z-b.min.z+.09),
+      const width = singleBase ? b.max.x-b.min.x+.18 : Math.min(.42,b.max.x-b.min.x+.13);
+      const length = singleBase ? b.max.z-b.min.z+.18 : Math.min(.42,b.max.z-b.min.z+.13);
+      feet.push({support,point,width,length,
         last:new THREE.Matrix4(),visible:null});
     }
   }
   if(!feet.length)return ()=>{};
-  const batch=new THREE.InstancedMesh(legacy.geometry,legacy.material,feet.length);
+  const batch=new THREE.InstancedMesh(legacy.geometry,makeLinearContactMat(),feet.length);
   batch.name='hq_support_contacts';batch.raycast=()=>{};batch.frustumCulled=false;
   model.add(batch);
   const ray=new THREE.Raycaster(), down=new THREE.Vector3(0,-1,0);
@@ -110,7 +164,7 @@ function makeContacts(model, layers) {
       const hit=visible&&ray.intersectObjects(floor,false).find(h=>shown(h.object) && h.object.material.visible);
       matrix.makeScale(0,0,0);
       if(hit && hit.distance>=.055) {
-        matrix.makeScale(foot.width,1,foot.length).setPosition(v.x,hit.point.y+.006,v.z).premultiply(inverse);
+        matrix.makeScale(foot.width,1,foot.length).setPosition(v.x,hit.point.y+.002,v.z).premultiply(inverse);
         if (!support.replaced) {
           replaceContactHost(host);
           support.replaced = true;
@@ -209,7 +263,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren }) {
       slot.uniform.value.w = -1;
     }
   }
-  function prepare(slot,light,now,force) {
+  function prepare(slot,light,now,force,fullQuality) {
     light.getWorldPosition(location);
     const relocated = slot.light !== light || !slot.pos.equals(location);
     let changed = slot.dirty || relocated;
@@ -240,9 +294,9 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren }) {
     }
     if(!changed)return false;
     slot.dirty = false;
-    // Keep the room's previous complete shadow during a furniture refresh.
-    // A changed emitter or stove enclosure must fall back immediately.
-    const previousRow = !relocated && slot === slots[1] ? slot.uniform.value.w : -1;
+    // Recheck next frame during motion. An unchanged check restores the idle interval.
+    if (fullQuality) slot.next = 0;
+    const previousRow = !relocated && (fullQuality || slot === slots[1]) ? slot.uniform.value.w : -1;
     slot.uniform.value.set(location.x, location.y, location.z, previousRow);
     job = { slot, face: 0, row: slot.row ^ 1 };
     origin.value.copy(location);
@@ -263,7 +317,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren }) {
       job = null;
     }
   }
-  function update(now,tier,force=false,warm=false) {
+  function update(now,tier,force=false,warm=false,casterMotion=false) {
     const p=camera.position;
     uniforms.uStovePower.value=fire && shown(fire)?fire.intensity:0;
     const inside=Math.max(Math.abs(p.x),Math.abs(p.z))<1.95 && p.y<4.4-.72*Math.abs(p.x);
@@ -283,13 +337,12 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren }) {
       uniforms.uInteriorFace.value = size;
     }
     key=tier<2?chooseKey():null;
-    if (fireDoor && fireDoor.k !== lastDoor) {
+    const doorMoved = fireDoor && fireDoor.k !== lastDoor;
+    if (doorMoved) {
       lastDoor = fireDoor.k;
-      doorSettlesAt = now + 80;
+      if (tier !== 0) doorSettlesAt = now + 80;
     }
-    // Moving iron invalidates all six stove faces immediately. The analytic
-    // aperture remains live throughout the hinge motion.
-    const stoveActive = fire && (fire.intensity > 0 || warm) && (force || warm || now >= doorSettlesAt);
+    const stoveActive = fire && (fire.intensity > 0 || warm) && (tier === 0 || force || warm || now >= doorSettlesAt);
     const lights=[stoveActive ? fire : null,key?.light];
     if ((force || warm) && job) {
       // A capture after a camera cut must start from the current caster pose.
@@ -305,9 +358,17 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren }) {
     const previous = renderer.getRenderTarget(), pending = renderer.shadowMap.needsUpdate;
     try {
       renderer.shadowMap.needsUpdate = false;
-      const budget = force || warm ? 12 : 1;
-      for (let i = 0; i < budget; i++) {
-        if (!job && !slots.some((slot, n) => lights[n] && prepare(slot, lights[n], now, force || warm))) break;
+      // Visit each emitter once. A moving stove and room lamp can both publish
+      // this frame without one repeatedly taking the other's face budget.
+      const fullQuality = tier === 0;
+      const checkNow = force || warm || (fullQuality && (doorMoved || casterMotion));
+      if (fullQuality || force || warm) {
+        for (const [n, slot] of slots.entries()) {
+          if (lights[n] && prepare(slot, lights[n], now, checkNow, fullQuality)) {
+            while (job) face(size);
+          }
+        }
+      } else if (job || slots.some((slot,n) => lights[n] && prepare(slot,lights[n],now,false,false))) {
         face(size);
       }
     } finally {

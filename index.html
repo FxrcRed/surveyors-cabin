@@ -1214,8 +1214,20 @@ let WOOD = null; // 共用的几种：树皮（圆柱侧面，纹沿长度）、
 function woodMats() {
   if (WOOD) return WOOD;
   const tex = (n) => cabinMap(n) || new THREE.Texture(), rt = rockTexture();
+  const snow = new THREE.MeshStandardMaterial({ color: 0xe6eaee, roughness: 0.9 });
+  snow.customProgramCacheKey = () => 'prop-snow-melt';
+  snow.onBeforeCompile = (sh) => {
+    sh.uniforms.uSnow = cover.uSnow;
+    sh.vertexShader = 'varying vec3 vSnowW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvSnowW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform float uSnow; varying vec3 vSnowW;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { float melt = smoothstep(0.06, 0.72, uSnow);
+        vec2 sq = vSnowW.xz * 6.5 + vSnowW.y * 4.0, si = floor(sq), sf = fract(sq); sf = sf * sf * (3.0 - 2.0 * sf);
+        #define SH(c) fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453)
+        float sn = mix(mix(SH(si), SH(si + vec2(1.0, 0.0)), sf.x), mix(SH(si + vec2(0.0, 1.0)), SH(si + 1.0), sf.x), sf.y);
+        if (melt <= 0.001 || melt < sn * 0.92 + 0.04) discard; }`);
+  };
   return (WOOD = { bark: propMat(tex('log_slab_bark_pine_v5'), { rep: [2, 2] }), end: propMat(tex('log_slab_end_v4'), { snow: 0.85 }), pale: propMat(tex('firewood_side_w2.jpg'), { rep: [1, 1], rot: true, color: 0xf0e2c8 }),
-    planks: propMat(tex('partition_weathered_planks'), { rep: [0.3, 1], color: 0xf2ece6 }), rock: propMat(rt, { tri: 0.7, flat: true }), soil: propMat(rt, { tri: 1.3, color: 0x6a5444, snow: 0.6 }), soot: propMat(rt, { tri: 1.5, flat: true, color: 0x6a645e }), root: propMat(tex('log_slab_bark_pine_v5'), { rep: [2, 1], snow: 0.3 }), snow: new THREE.MeshStandardMaterial({ color: 0xe6eaee, roughness: 0.9 }) });
+    planks: propMat(tex('partition_weathered_planks'), { rep: [0.3, 1], color: 0xf2ece6 }), rock: propMat(rt, { tri: 0.7, flat: true }), soil: propMat(rt, { tri: 1.3, color: 0x6a5444, snow: 0.6 }), soot: propMat(rt, { tri: 1.5, flat: true, color: 0x6a645e }), root: propMat(tex('log_slab_bark_pine_v5'), { rep: [2, 1], snow: 0.3 }), snow });
 }
 function rockTexture() { // 石头：灰褐底、几层深浅斑块、地衣斑（灰绿、锈黄），可平铺（同 grassTexture 的 tile 写法），256px
   const n = 256, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), R = rng(5);
@@ -1649,11 +1661,43 @@ function makeBrook() {
   { // ① 岸：列 = 河床、水线、岸坡、雪檐、落回地面，再往外一段平地盖到地面压下去的范围外（groundSpan + 1.2m）。
     // 雪檐以内（河床 + 岸坡）用土的材质（朝上积雪），看得出一道沟；以外用地面材质，和地面接上看不出边
     const i0 = P.findIndex((p) => p[4] > 0), i1 = P.findLastIndex((p) => p[4] > 0), rows = [[], [], []], eRow = [];
-    for (let i = Math.max(0, i0 - 1); i <= Math.min(n - 1, i1 + 1); i++) {
-      const [x, z, s, w, , tx, tz] = P[i], E = w + BROOK_BANK + groundSpan(Math.hypot(x, z)) + 1.2;
-      const oo = [-1, 1].map((e) => { const lip = w + 0.12 + 0.38 * (0.5 + 0.3 * Math.sin(s * 0.31 + e * 2.3) + 0.2 * Math.sin(s * 0.83 + e * 5.1)); // 土和地面的分界：两岸各自随沿线忽宽忽窄（11-04 复测 ENV2：原来两岸一样宽，晴天像水渠）
+    const a0 = Math.max(0, i0 - 1), a1 = Math.min(n - 1, i1 + 1), mRows = a1 - a0 + 1;
+    // Per-side outer skirt widths clamped by local bend curvature so downstream bends never self-intersect / flip.
+    const eSide = [-1, 1].map((side) => {
+      const arr = [];
+      for (let idx = 0; idx < mRows; idx++) {
+        const [x, z, , w] = P[a0 + idx];
+        const gsp = Math.min(12, groundSpan(Math.hypot(x, z)));
+        arr.push(w + BROOK_BANK + 2.05 * gsp + 1.3);
+      }
+      for (let idx = 0; idx < mRows - 1; idx++) {
+        const p0 = P[a0 + idx], p1 = P[a0 + idx + 1];
+        const dx = p1[0] - p0[0], dz = p1[1] - p0[1], ds = Math.hypot(dx, dz);
+        if (ds < 1e-4) continue;
+        const fx = dx / ds, fz = dz / ds;
+        const dnX = side * (p1[6] - p0[6]), dnZ = -side * (p1[5] - p0[5]);
+        const rate = dnX * fx + dnZ * fz;
+        if (rate < -1e-4) {
+          const lim = Math.max(Math.max(p0[3], p1[3]) + BROOK_BANK + 0.35, 0.72 * ds / (-rate));
+          if (arr[idx] > lim) arr[idx] = lim;
+          if (arr[idx + 1] > lim) arr[idx + 1] = lim;
+        }
+      }
+      for (let pass = 0; pass < 3; pass++) {
+        const prev = arr.slice();
+        for (let idx = 1; idx < mRows - 1; idx++) {
+          const minE = P[a0 + idx][3] + BROOK_BANK + 0.35;
+          arr[idx] = Math.max(minE, Math.min(arr[idx], (prev[idx - 1] + prev[idx] + prev[idx + 1]) / 3));
+        }
+      }
+      return arr;
+    });
+    for (let idx = 0; idx < mRows; idx++) {
+      const i = a0 + idx;
+      const [x, z, s, w, , tx, tz] = P[i];
+      const oo = [-1, 1].map((e, si) => { const E = eSide[si][idx], lip = w + 0.12 + 0.38 * (0.5 + 0.3 * Math.sin(s * 0.31 + e * 2.3) + 0.2 * Math.sin(s * 0.83 + e * 5.1)); // 土和地面的分界：两岸各自随沿线忽宽忽窄（11-04 复测 ENV2：原来两岸一样宽，晴天像水渠）
         // 11-10 ENV2 第二轮：裸土只留在水线上方的陡坡（0.12–0.5m），外面直接是地面材质（落叶、苔、雪，按世界坐标取样接缝看不出）——真实林间小溪的落叶层盖到坡口，原来 0.4–0.8m 宽的褐土带两岸平行，还像水渠
-        return [0, w - 0.45, w - 0.2, w, w + 0.04, w + 0.08, lip, lip + (w + 0.6 - lip) / 2, w + 0.6, w + 0.85, ...[0, 1, 2, 3, 4, 5].map((j) => w + BROOK_BANK + (E - w - BROOK_BANK) * j / 5)].map((d, j) => Math.max(d, j * 0.02)); }); // 外圈 5 列：下游 E 到 20m 宽，两列直线插值会低到起伏的地面下面；lip 外两列跟着岸坡变平
+        return [0, w - 0.45, w - 0.2, w, w + 0.04, w + 0.08, lip, lip + (w + 0.6 - lip) / 2, w + 0.6, w + 0.85, ...[0, 1, 2, 3, 4, 5].map((j) => w + BROOK_BANK + (E - w - BROOK_BANK) * j / 5)].map((d, j) => Math.max(d, j * 0.02)); }); // 外圈 5 列：下游 E 受局部曲率钳制，不折叠；lip 外两列跟着岸坡变平
       // +4mm：盖在压低的地面上面、卵石路（+9mm）下面——下游岸带宽到卵石路边了（11-04 复测 ENV4，原来 +12mm 把路盖住）
       const at = (d) => { const px = x + tz * d, pz = z - tx * d; return [px, gy + terrainH(px, pz) + 0.004, pz]; }, [oL, oR] = oo, mid = [...oL.slice(1, 7).reverse().map((d) => -d), ...oR.slice(0, 7)];
       rows[0].push(oL.slice(6).reverse().map((d) => at(-d))); // 行按不带小弯的切向横切：截面略斜（≤ 25°），但外圈几米宽的一段在内弯处不会折叠
@@ -2466,7 +2510,12 @@ loader.load('cabin.glb', async (gltf) => {
               nearTrunks(performance.now());
               volfog.sunDirty = true;
               hq.invalidate();
-            }, FAR_LOD);
+            }, () => ({
+              active: !!intro,
+              groundY: ground.position.y,
+              cabinX: home?.target.x ?? 0,
+              cabinZ: home?.target.z ?? 0,
+            }));
             hq.setTrees(spruce);
             hq.addLandmark = spruce.addLandmark;
           } catch (error) { console.warn('Desktop spruce unavailable', error); }
@@ -4147,18 +4196,23 @@ function makeBasin() {
 function basinSet() { if (basin.ice) { const frozen = game.day === 1 && !x3.on; basin.ice.visible = frozen; basin.water.visible = !frozen; basin.chips.visible = x3.on; } }
 setInterval(() => { watchSet(); basinSet(); }, 1000);
 // 第 3 天早上门槛上的化雪（design v3「脚印只出不进、门槛有化雪」）：门槛木头上一摊湿印 + 几粒没化完的雪，门里地垫靠门那边也湿一块
+let d3Melt = null;
 function makeMelt() {
   if (scene.getObjectByName('d3_melt')) return;
-  const tex = (W, H, seed, crumbs) => {
+  const tex = (W, H, seed, wet, crumbs) => {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); let s = seed; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (let i = 0; i < 26; i++) { const px = W * (0.15 + 0.7 * R()), py = H * (0.2 + 0.6 * R()), r = H * (0.18 + 0.3 * R()), gr = x.createRadialGradient(px, py, 0, px, py, r);
+    if (wet) for (let i = 0; i < 26; i++) { const px = W * (0.15 + 0.7 * R()), py = H * (0.2 + 0.6 * R()), r = H * (0.18 + 0.3 * R()), gr = x.createRadialGradient(px, py, 0, px, py, r);
       gr.addColorStop(0, 'rgba(18,13,8,.55)'); gr.addColorStop(0.7, 'rgba(18,13,8,.35)'); gr.addColorStop(1, 'rgba(18,13,8,0)'); x.fillStyle = gr; x.beginPath(); x.ellipse(px, py, r * 1.6, r, 0, 0, 7); x.fill(); }
     for (let i = 0; i < crumbs; i++) { const px = W * (0.2 + 0.6 * R()), py = H * (0.25 + 0.5 * R()), r = H * (0.05 + 0.08 * R()); x.fillStyle = `rgba(235,240,245,${0.75 + 0.2 * R()})`; x.beginPath(); x.ellipse(px, py, r * 1.3, r, R() * 3, 0, 7); x.fill(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
-  const g = new THREE.Group(); g.name = 'd3_melt';
-  for (const [w, d, y, z, seed, crumbs] of [[0.84, 0.085, 0.2065, 1.825, 7, 9], [0.7, 0.3, 0.1215, 1.62, 11, 0]]) { // 门槛顶面（y 0.205，z 1.78–1.87）、地垫
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: tex(512, Math.round(512 * d / w * 2), seed, crumbs), transparent: true, depthWrite: false, roughness: 0.15, polygonOffset: true, polygonOffsetFactor: -2 }));
-    m.rotation.x = -Math.PI / 2; m.position.set(0.04, y, z); m.renderOrder = 2; g.add(m); }
+  const g = d3Melt = new THREE.Group(); g.name = 'd3_melt';
+  for (const [w, d, y, z, seed, wet, crumbs, role] of [
+    [0.84, 0.085, 0.2065, 1.825, 7, true, 0, 'wet'],
+    [0.84, 0.085, 0.2072, 1.825, 19, false, 9, 'snow'],
+    [0.7, 0.3, 0.1215, 1.62, 11, true, 0, 'wet'],
+  ]) { // 门槛顶面（y 0.205，z 1.78–1.87）湿印与雪粒拆开响应融雪、地垫湿印
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: tex(512, Math.round(512 * d / w * 2), seed, wet, crumbs), transparent: true, depthWrite: false, roughness: role === 'snow' ? 0.85 : 0.15, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.rotation.x = -Math.PI / 2; m.position.set(0.04, y, z); m.renderOrder = 2; m.userData.meltRole = role; g.add(m); }
   scene.add(g);
 }
 function gameInit() { // 模型和开关都建好后调（loadPeople 之前）：冷炉子、炉膛里的信、时刻、Journal、任务提示
@@ -5557,7 +5611,7 @@ function xPorch(k) { // ✕ 那间（挪世界后）：门廊灯大白天也亮�
   const g = layers.get('entry_porch_lamp'), t = toggles.get('entry_porch_lamp'); if (!g || !t) return;
   x3.porch ||= { light: g.children.find((o) => o.isPointLight), mats: g.children.filter((m) => m.isMesh && m.material.userData.glow).map((m) => m.material) };
   const p = LAMPS.entry_porch_lamp.power * t.k; if (x3.porch.light) x3.porch.light.intensity = p * (1 + 2 * k); // 灯一直 visible，只改强度
-  for (const m of x3.porch.mats) if (m.emissive) m.emissiveIntensity = p * (1 + 2 * k);
+  for (const m of x3.porch.mats) if (m.emissive) m.emissiveIntensity = p * (1 + 2 * k) * (m.userData.lampGlass ? 0.65 : 1);
   sun.intensity *= 1 - 0.5 * k; hemi.intensity *= 1 - 0.2 * k;
 }
 function updateDay3(dt) {
@@ -6231,9 +6285,9 @@ document.body.append(fpHud);
 const fpHint = fpHud.querySelector('.hint');
 function helpDone() { fpHud.classList.add('seen'); if (!game.helpSeen) { game.helpSeen = true; saveGame(); } }
 // 不挡路的：墙上的挂件（贴着墙，墙本身会挡）、门帘、挂着的大衣、卫生纸架、毛巾架、地毯、正端在手里的东西
-const FP_SOFT = /^(wall_|take_|sink_water_bucket_dipper$|entry_(tp_holder|towel_rack|cleaning_tools|noren|coat$|coat_rail_keys|lantern|doormat)|loft_hanging_towel|dining_stool_1$|.*_rug$)/; // dining_stool_1：和梯子夹出玄关进屋唯一的口，只剩 0.2m 能过（11-01 评审：玄关走不出去）
+const FP_SOFT = /^(wall_|take_|sink_water_bucket_dipper$|entry_(tp_holder|towel_rack|cleaning_tools|noren|coat$|coat_rail_keys|lantern|doormat)|loft_hanging_towel|dining_stool_[12]$|loft_chair$|desk_drawer$|loft_rocking_chair$|.*_rug$)/; // 轻便凳椅、书桌抽屉与阁楼摇椅纳入软碰撞：防止书桌椅↔茶几(0.217m)、阁楼摇椅西侧死角(0.201m/0.226m)与炉门↔餐凳夹死玩家
 function fpSolid() { // 碰撞用的网格：显示着的、不是自己的胶囊
-  return meshes.filter((m) => m !== fp.p.hit && !m.userData.pad && isShown(m) && !FP_SOFT.test(m.parent.name) && !(held && m.parent === held.g));
+  return meshes.filter((m) => { const qp = people.get(m.parent?.name); return m !== fp.p.hit && !(qp && m === qp.hit && qp.mode !== 'sit') && !m.userData.pad && isShown(m) && !FP_SOFT.test(m.parent.name) && !(held && m.parent === held.g); });
 }
 const _fpS = new THREE.Sphere();
 function fpNearMesh(r) { // 每帧的碰撞射线（fpPush、fpProbe）只对身边的网格打：屋外原来每条都过整栋屋 348 块（11-05 评审 #7）；fp.solid / fp.floors 全量留给寻路、触屏点地面、丢东西
@@ -6263,7 +6317,7 @@ const TAKE_INFO = {
   take_spatula: ['Pots & Plates', 'Kitchen', 'For turning flapjacks in the skillet.'],
 };
 const REACH = 1.0; // 相机到物件包围盒最近点（米）：伸手 + 探身的距离；原 1.8 用户说像隔空取物
-const GRIP = { wall_snowshoes: { at: 0.06 } }; // end: 握粗的一头；at: 握点离那头的长度比例；up: 1 = 中间那根主轴朝手的 +Z（默认最薄的那根）
+const GRIP = { wall_snowshoes: { at: 0.06 }, take_knife_1: { end: 'wide', at: 0.24 }, take_spoon_1: { at: 0.16 } }; // end: 握粗的一头；at: 握点离那头的长度比例；up: 1 = 中间那根主轴朝手的 +Z（默认最薄的那根）
 // 手（2026-10-20 按用户给的参考图改，像 FPS 里拿刀）：e = 手肘在手的哪边（相机坐标：右下、略靠后，前臂斜着往上伸进画面），
 // back = 手背朝哪（hand.glb 局部 +X 是手背、-X 是手心；朝镜头右侧 → 看到的是手背和指节，不是手心）；
 // tilt = 东西在拳心里斜着握、往前臂延长的方向转（手腕是死的，握持轴和前臂垂直；转 1.45 rad 后刀身大致竖直朝上）
@@ -6271,18 +6325,27 @@ function handRot(e, back) { const z = new THREE.Vector3(...e).normalize(), x = n
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z)); }
 const HAND = { pos: new THREE.Vector3(0.18, -0.16, -0.42), rot: handRot([0.3, -0.85, 0.4], [0.5, 0.1, 0.85]), tilt: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.45) };
 // Carry the long wall props across the lower field of view. Model +Z follows their length.
-function wallCarryPose(anchor, direction, top) {
+function wallCarryPose(anchor, direction, top, grip = null) {
   const z = new THREE.Vector3(...direction).normalize(), y = new THREE.Vector3(...top);
   y.addScaledVector(z, -z.dot(y)).normalize();
   const prop = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z));
   const wrist = new THREE.Vector3(0.55, -0.65, 0.65);
   wrist.addScaledVector(z, -z.dot(wrist)).normalize();
   const fist = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(z, wrist), z, wrist));
-  return { anchor: new THREE.Vector3(...anchor), prop, fist };
+  return { anchor: new THREE.Vector3(...anchor), prop, fist, grip: grip ? new THREE.Vector3(...grip) : null };
+}
+// Carry a hanging bail prop upright by its top wire arch (model +X follows the bail, +Y is upright).
+function bailCarryPose(anchor, grip = null) {
+  const fist = handRot([0.82, -0.32, 0.46], [0.22, 0.90, 0.16]);
+  const mx = new THREE.Vector3(0, 1, 0).applyQuaternion(fist).setY(0).normalize();
+  const my = new THREE.Vector3(0, 1, 0), mz = new THREE.Vector3().crossVectors(mx, my);
+  const prop = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(mx, my, mz));
+  return { anchor: new THREE.Vector3(...anchor), prop, fist, grip: grip ? new THREE.Vector3(...grip) : null };
 }
 const WALL_CARRY = {
-  wall_shotgun: wallCarryPose([1.67, 1.824, 1.30], [-0.83, -0.16, -0.53], [0, 1, 0]),
-  wall_axe: wallCarryPose([1.686, 1.55, 1.14], [-0.38, 0.83, -0.41], [0.85, 0.25, 0.1]),
+  wall_shotgun: wallCarryPose([1.67, 1.824, 1.30], [-0.83, -0.16, -0.53], [0, 1, 0], [0.018, 0, -0.008]),
+  wall_axe: wallCarryPose([1.686, 1.547, 1.14], [-0.38, 0.83, -0.41], [0.85, 0.25, 0.1], [0.012, 0, 0.015]),
+  take_pot: bailCarryPose([0.978, 1.740, -1.61], [0.006, 0, -0.004]),
 };
 let hand = null, handK = 0; // hand.glb（loadPeople 里加载）；handK 0 = 手垂在画面外，1 = 端在右下
 let held = null; // { name, g, info, mode: 'up'|'hold'|'back'|'drop', t, from, to, turn, inspect }
@@ -6352,7 +6415,7 @@ function holdPose(h) { // 握在手里 ↔ 拿到眼前翻看（k = inspect）
   const hp = handPose(WALL_CARRY[h.name] ? handK : 1), info = h.info;
   const pose = WALL_CARRY[h.name];
   const Q = pose ? camera.quaternion.clone().multiply(pose.prop) : hp.q.clone().multiply(HAND.tilt).multiply(info.rg);
-  const X = hp.p.clone().sub(_hv.copy(pose?.anchor || info.gp).sub(info.c0).applyQuaternion(Q));
+  const X = hp.p.clone(); if (pose?.grip) X.add(_hv.copy(pose.grip).applyQuaternion(hp.q)); X.sub(_hv.copy(pose?.anchor || info.gp).sub(info.c0).applyQuaternion(Q));
   const k = h.inspect; if (k < 0.001) return { X, Q };
   const d = THREE.MathUtils.clamp(info.R * 1.6, 0.3, 0.8);
   const Xi = new THREE.Vector3(0, 0, -d).applyQuaternion(camera.quaternion).add(camera.position);
@@ -6378,7 +6441,7 @@ function dropPose(h) { // 往前丢：前方约 0.7m（前面有墙就近一点�
   fpRay.set(camera.position, fwd); fpRay.far = 0.95;
   const w = fpRay.intersectObjects(fp.solid, false)[0]; let d = w ? Math.max(0.2, w.distance - 0.25) : 0.7, at, hs;
   for (;;) { // 落点正下方先打到人（隐形点选胶囊）：往自己这边收 0.2m 再找，别落在人身上悬空、也别穿进坐着的人怀里（动画检查 #2）
-    at = camera.position.clone().addScaledVector(fwd, d); fpRay.set(at, _fpDn); fpRay.far = 3; hs = fpRay.intersectObjects(fp.floors, false);
+    at = camera.position.clone().addScaledVector(fwd, d); fpRay.set(at, _fpDn); fpRay.far = 3; hs = fpRay.intersectObjects(fp.floors.concat([...people.values()].filter((q) => !q.player && q.hit?.visible).map((q) => q.hit)), false);
     if (d <= 0.2 || !hs.length || !people.has(hs[0].object.parent?.name)) break;
     d = Math.max(0.2, d - 0.2);
   }
@@ -6588,13 +6651,13 @@ function updateGear(dt) {
   if (!coat) gearHand(piv);
 }
 const GEAR_T = { reach: 0.3, lift: 0.16, carry: 0.5 }; // 伸手、摘离钉子、收到身前（秒）
-const LANT_HAND = { drop: 0.09, up: 0.105, rot: handRot([0.85, -0.28, 0.45], [0.2, 0.92, 0.12]) }; // 拳心在提灯中心上方 up（提梁）；rot：同 HAND.rot 的 e / back，只是不跟着低头（提灯一直竖着） drop：电脑 fov 72° 平视时灯的包围盒在画面里 0cm 100%、9cm 58%、12cm 44%、14cm 约 35%；拳头和袖子还挡住灯顶，12cm 起只剩一条玻璃，取 9cm
+const LANT_HAND = { drop: 0.09, up: 0.116, rot: handRot([0.85, -0.28, 0.45], [0.2, 0.92, 0.12]) }; // 拳心在提灯中心上方 up（提梁）；rot：同 HAND.rot 的 e / back，只是不跟着低头（提灯一直竖着） drop：电脑 fov 72° 平视时灯的包围盒在画面里 0cm 100%、9cm 58%、12cm 44%、14cm 约 35%；拳头和袖子还挡住灯顶，12cm 起只剩一条玻璃，取 9cm
 gear.hand = LANT_HAND; // 调试：无头比较握点高低
 const _gv = new THREE.Vector3(), _gv2 = new THREE.Vector3(), _gp = new THREE.Vector3(), _gb = new THREE.Vector3(), _gh = new THREE.Vector3(), _hq2 = new THREE.Quaternion();
 function gearHand(X, coat) { // 握着提梁的手（原来提灯悬在右下角、下面没有手，动画检查 #7）；手不跟着灯晃，提梁在手指里转。coat：在取大衣（gear.k 管的是提灯沉没沉出画面）
   if (!hand || held || (!coat && gear.k <= 0.02)) return;
   hand.visible = true; hand.position.copy(X);
-  if (!coat) hand.position.y += 0.023; // Clearance between the lower knuckles and the metal hood.
+  if (!coat) hand.position.y += 0.002; // Seat the wire bail inside the curled finger loop with clearance above the metal hood.
   hand.quaternion.setFromAxisAngle(_hY, fp.yaw + Math.PI).multiply(LANT_HAND.rot);
 }
 function gearHandFrom(v) { return v.copy(handPose(0).p); } // 伸手的起点：画面右下沿外面
@@ -6826,6 +6889,15 @@ function fpProbe(x, y, z) { // 脚下地面（从台阶高度往下 0.72m 内找
   _fpO.set(x, y + FP.STEP, z); fpRay.set(_fpO, _fpDn); fpRay.far = FP.STEP + 0.5;
   const f = fpRay.intersectObjects(fp.nearFloors, false)[0];
   let floor = f ? f.point.y : null;
+  if (floor === null) { // 跨过木地板之间几毫米的拼缝（如阁楼 loft_deck 每 0.144m 的缝），仅当两侧都有等高踏面才桥接，避免越过阁楼悬空边沿
+    for (const [ox, oz] of [[0.035, 0], [0, 0.035]]) {
+      _fpO.set(x - ox, y + FP.STEP, z - oz); fpRay.set(_fpO, _fpDn); fpRay.far = FP.STEP + 0.5;
+      const a = fpRay.intersectObjects(fp.nearFloors, false)[0]; if (!a) continue;
+      _fpO.set(x + ox, y + FP.STEP, z + oz); fpRay.set(_fpO, _fpDn); fpRay.far = FP.STEP + 0.5;
+      const b = fpRay.intersectObjects(fp.nearFloors, false)[0];
+      if (b && Math.abs(a.point.y - b.point.y) < 0.05) { floor = (a.point.y + b.point.y) * 0.5; break; }
+    }
+  }
   // The coarse mesh is lowered beneath the stream bank. A step-height probe
   // from below its snow cap can only see that backing mesh.
   if ((!f || f.object === ground) && BROOK.bed && (Math.abs(x) > 3 || Math.abs(z) > 3)) {
@@ -6849,13 +6921,18 @@ function fpPush(r, s, upper) { // 身体周围有东西就往外推（小腿、�
     if (hit) { r.position.x -= _fpD.x * (FP.R - hit.distance); r.position.z -= _fpD.z * (FP.R - hit.distance); }
   }
 }
-function fpKeepOff(r, s) { // 身体离站着的人至少 0.6m：她的胶囊半径 0.24、身体 0.17，贴上时镜头（往前探约 12cm）离她脸不到 0.2m，满屏是脸（11-07 新6）；沿墙能挪才挪（fpTryMove）
+function fpKeepOff(r, s, pushX = 0, pushZ = 0, dt = 0.016) { // 身体离站着的人保持 ~0.56m 防穿脸（11-07 新6）；窄道/角落顶着往前走 0.35s 内平滑缩圈允许侧身挤过，避免卡死
+  const pushL = Math.hypot(pushX, pushZ); let nearBlocking = false;
+  for (const q of people.values()) { if (q.player || q.mode === 'sit' || !q.root.visible) continue; const o = q.root.position, dx = r.position.x - o.x, dz = r.position.z - o.z, d = Math.hypot(dx, dz); if (d < 0.75 && Math.abs(o.y - r.position.y) < 1 && pushL > 1e-4 && (pushX * -dx + pushZ * -dz) > -0.45 * pushL * Math.max(d, 0.05)) nearBlocking = true; }
+  fp.squeeze = nearBlocking ? Math.min(1, (fp.squeeze || 0) + dt / 0.35) : Math.max(0, (fp.squeeze || 0) - dt * 2.5);
+  const keepR = 0.56 * (1 - fp.squeeze); if (keepR < 0.05) return;
   for (const q of people.values()) {
     if (q.player || q.mode === 'sit' || !q.root.visible) continue; const o = q.root.position, dx = r.position.x - o.x, dz = r.position.z - o.z, d = Math.hypot(dx, dz);
-    if (!(d < 0.6 && d > 1e-4 && Math.abs(o.y - r.position.y) < 1)) continue;
+    if (!(d < keepR && d > 1e-4 && Math.abs(o.y - r.position.y) < 1)) continue;
     let ux = dx / d, uz = dz / d; const T = q.tasks[0], hx = T && T[0] === 'walk' && !T.held ? T[1] - o.x : 0, hz = T && T[0] === 'walk' && !T.held ? T[2] - o.z : 0, hl = Math.hypot(hx, hz);
-    if (hl > 0.05) { const sd = dx * -hz + dz * hx >= 0 ? 1 : -1; ux = -hz / hl * sd; uz = hx / hl * sd; } // 她在走：往她行进方向的侧面让开（原来被她顺着路推进隔壁房间）；靠墙让不开再照原样被推
-    fpTryMove(r, ux * (0.6 - d), uz * (0.6 - d), s);
+    if (hl > 0.05) { const sd = dx * -hz + dz * hx >= 0 ? 1 : -1; ux = -hz / hl * sd; uz = hx / hl * sd; } else if (pushL > 1e-4) { const sd = dx * -pushZ + dz * pushX >= 0 ? 1 : -1; ux = -pushZ / pushL * sd; uz = pushX / pushL * sd; }
+    const step = Math.min(keepR - d, Math.max(0.02, 1.4 * dt)); if (!fpTryMove(r, ux * step, uz * step, s)) fpTryMove(r, (dx / d) * step, (dz / d) * step, s);
+
   }
 }
 function fpTrees(o) { // 树是 InstancedMesh、不进碰撞网格：按树干位置往外推（原来能直接走进树里，镜头埋在树干里一片黑）
@@ -6872,7 +6949,7 @@ function fpTryMove(r, dx, dz, s) { // 整步走不了就试只走 x、只走 z�
     const q = fpProbe(r.position.x + mx, r.position.y, r.position.z + mz);
     if (terrainSlope(r.position.x + mx, r.position.z + mz) > STEEP) continue; // 洼地的陡壁
     if (brookWet(r.position.x + mx, r.position.z + mz)) continue; // 溪里不下水（过踪迹那几米浅，踩着踏石过）
-    if (q.floor === null || q.ceil - q.floor < 0.95 * s / 0.94) continue;
+    if (q.floor === null) continue; const minH = 0.95 * s / 0.94, nextH = q.ceil - q.floor; if (nextH < minH) { const c = fpProbe(r.position.x, r.position.y, r.position.z), curH = c.floor === null ? minH : c.ceil - c.floor; if (!(curH < minH && nextH > curH + 0.004)) continue; }
     r.position.x += mx; r.position.z += mz; return true;
   }
   return false;
@@ -6959,7 +7036,10 @@ function pitMat(W, H, dist) {
   const pm = d2Canvas(W, H, paint((i, j) => { const a = A[j * W + i] * 255; return [a, a, a]; }));
   const tm = d2Canvas(W, H, paint((i, j) => { const s = 255 * (1 - 0.42 * Math.max(0, D[j * W + i])); return [s, s, s]; }));
   const nm = d2Canvas(W, H, paint((i, j) => { const dx = -(at(i + 1, j) - at(i - 1, j)) * 5, dy = (at(i, j + 1) - at(i, j - 1)) * 5, l = Math.hypot(dx, dy, 1); return [(-dx / l * 0.5 + 0.5) * 255, (-dy / l * 0.5 + 0.5) * 255, (1 / l * 0.5 + 0.5) * 255]; })); nm.colorSpace = THREE.NoColorSpace;
-  return new THREE.MeshStandardMaterial({ color: '#d4deec', map: tm, alphaMap: pm, normalMap: nm, transparent: true, opacity: 0.95, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  const mat = new THREE.MeshStandardMaterial({ color: '#d4deec', map: tm, alphaMap: pm, normalMap: nm, transparent: true, opacity: 0.95, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  mat.onBeforeCompile = (sh) => { sh.uniforms.uPrintSnow = cover.uSnow; sh.fragmentShader = 'uniform float uPrintSnow;\n' + sh.fragmentShader.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= smoothstep(0.18, 0.52, uPrintSnow);'); };
+  mat.customProgramCacheKey = () => 'snow-pit';
+  return mat;
 }
 // 雪地脚印池（玩家、稽查、书记员共用；第 2 天「只出不进」那串 d2_prints 用同一套几何和材质，大小一致才能比）：固定 400 个循环复用（2026-10-31 起第 1 天下雪时两人走路也留）
 function printPool() {
@@ -6967,15 +7047,17 @@ function printPool() {
   const boot = (x, y) => { const a = Math.hypot(x / 0.62, (y + 0.28) / 0.6) - 1, b = Math.hypot(x / 0.5, (y - 0.54) / 0.36) - 1, k = 0.6, h = Math.min(1, Math.max(0, 0.5 + 0.5 * (b - a) / k)); return b * (1 - h) + a * h - k * h * (1 - h); };
   const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.34).rotateX(-Math.PI / 2), pitMat(48, 96, boot), 400);
   const storyMaterial = im.material.clone(), storyGeometry = im.geometry.clone();
+  storyMaterial.onBeforeCompile = im.material.onBeforeCompile; storyMaterial.customProgramCacheKey = im.material.customProgramCacheKey;
   const born = new THREE.InstancedBufferAttribute(new Float32Array(400), 1);
   im.geometry.setAttribute('snowBorn', born);
   const snowAge = { value: 0 };
   im.material.onBeforeCompile = shader => {
-    shader.uniforms.snowAge = snowAge;
+    shader.uniforms.snowAge = snowAge; shader.uniforms.uPrintSnow = cover.uSnow;
     shader.vertexShader = 'attribute float snowBorn; uniform float snowAge; varying float printAlpha;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nprintAlpha = 1.0-smoothstep(2.0,75.0,snowAge-snowBorn);');
-    shader.fragmentShader = 'varying float printAlpha;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= printAlpha;');
+    shader.fragmentShader = 'varying float printAlpha; uniform float uPrintSnow;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= printAlpha * smoothstep(0.18, 0.52, uPrintSnow);');
   };
+  im.material.customProgramCacheKey = () => 'snow-pit-pool';
   im.count = 0; im.frustumCulled = false; im.name = 'fp_prints'; im.renderOrder = 2; scene.add(im); OUTDOOR.push(im);
   return (d2.pool = { im, born, snowAge, storyMaterial, storyGeometry, i: 0, n: 0, o: new THREE.Object3D() });
 }
@@ -7024,16 +7106,17 @@ function updateFP(dt) {
         else _fpV.set(Math.sin(fp.yaw) * f - Math.cos(fp.yaw) * st, 0, Math.cos(fp.yaw) * f + Math.sin(fp.yaw) * st).normalize().multiplyScalar(sp * dt);
         moving = fpTryMove(r, _fpV.x, _fpV.z, s); spK = sp / (WALK_SPEED * s);
       }
-      still = !moving && !fp.settling && !!fp.last && r.position.distanceToSquared(fp.last) < 1e-10 && fp.ceil != null && !fpBusy(r.position); // 人和东西都没动：上一帧推挤、贴地的结果原样有效，51 条射线全省（11-05 评审 #7）
+      still = !moving && !fp.settling && !(fp.squeeze > 0) && !!fp.last && r.position.distanceToSquared(fp.last) < 1e-10 && fp.ceil != null && !fpBusy(r.position); // 人和东西都没动：上一帧推挤、贴地的结果原样有效，51 条射线全省（11-05 评审 #7）
       if (!still) { const q0 = fpProbe(r.position.x, r.position.y, r.position.z);
       fpPush(r, s, Math.max(0.42 * s, Math.min(1.1 * s, q0.ceil - r.position.y - 0.3)));
-      fpTrees(r.position); fpShrubs(r.position); fpKeepOff(r, s); }
+      fpTrees(r.position); fpShrubs(r.position); fpKeepOff(r, s, f || st || go ? _fpV.x : 0, f || st || go ? _fpV.z : 0, dt); }
       const md = Math.hypot(r.position.x - ox, r.position.z - oz); if (moving && md < 0.3 * sp * dt) moving = false; // 顶着墙、门按 W：没真走动就不放走路动画、不起伏、不出声
       fp.md = moving ? md : 0; fp.sp = sp;
+      if (moving && p.root.visible && hq?.stats.tier === 0) shadowDirty = true;
       if (moving) { const jog = run && !fp.crouch; p.play(jog ? 'Jog_Fwd_Loop' : 'Walk_Loop', 0.25); p.cur.timeScale = jog ? 1 : (f < 0 ? -1 : 1) * spK * p.walkTS; } // 倒着走 = 走路动画倒放
       else { p.play(MOODS.stand.idle, 0.3); p.cur.timeScale = 1; }
-      const w = people.get('person_woman'); // 书记员站着闲着、玩家走到 0.9m 内：提前去下一处，别堵过道和书桌（11-01 评审）
-      if (w && !w.player && w.mode !== 'sit' && !w.tasks.length && w.roam > 0 && w.roam < 1e8 && Math.abs(w.root.position.y - r.position.y) < 1 && Math.hypot(w.root.position.x - r.position.x, w.root.position.z - r.position.z) < 0.9) w.roam = 0;
+      for (const q of people.values()) if (!q.player && q.mode !== 'sit' && !q.tasks.length && q.roam > 0 && q.roam < 1e8 && Math.abs(q.root.position.y - r.position.y) < 1 && Math.hypot(q.root.position.x - r.position.x, q.root.position.z - r.position.z) < 0.9) q.roam = 0; // 站着闲着的男/女 NPC、玩家走到 0.9m 内：提前去下一处，别堵过道、梯子口和书桌
+
       if (!still) { const q = fpProbe(r.position.x, r.position.y, r.position.z);
       if (q.floor !== null) r.position.y += (q.floor - r.position.y) * Math.min(1, dt * 12);
       fp.settling = q.floor !== null && Math.abs(q.floor - r.position.y) > 0.002; }
@@ -7891,12 +7974,12 @@ function logPoll() {
   if (rn !== logSeen.inside) { const was = logSeen.inside; logSeen.inside = rn; if (was !== undefined && !!was !== !!rn) LOG.ev('door', rn ? '进屋' : '出屋'); if (rn) LOG.ev('room', rn); }
 }
 // Promo capture calls this same entry synchronously after resizing the drawing buffer.
-function renderFrame(now = performance.now(), sunD = null, capture = false, disableBloom = false) {
+function renderFrame(now = performance.now(), sunD = null, capture = false, disableBloom = false, casterMotion = false) {
   if (!sceneReady) return;
   if (capture) updatePrecip(0);
   const outside = camera.layers.isEnabled(OUT_LAYER);
   const dir = sunD || sun.position.clone().sub(sun.target.position).normalize();
-  const tris = hq ? hq.draw(outside, ground.position.y, dir, now, { capture, disableBloom })
+  const tris = hq ? hq.draw(outside, ground.position.y, dir, now, { capture, disableBloom, casterMotion })
     : volDraw(outside, ground.position.y, dir, now);
   if (fpsEl && !capture) fpsTick(now, tris, volfog.mainCalls);
   if (held || (hand && hand.visible) || (gear.lantern && fp)) drawHeld();
@@ -7914,10 +7997,23 @@ renderer.setAnimationLoop(() => {
   if (sceneReady) hideOutdoors(now);
   audioTick(dt, !!VOICE.a && !VOICE.a.paused, !!(intro || morn || SL.auto) || document.body.classList.contains('endshot'));
   updateBirds(dt);
-  if (d2.pool) d2.pool.snowAge.value += dt * Math.max(0, wx.cur.snow || 0);
-  gearCarry(); updatePeople(dt); tickDeskPaper(dt); gearOrbit(dt); lampSnow(); updateBreath(dt); // 人动完再把提灯挂到手上
+  if (d2.pool) {
+    d2.pool.snowAge.value += dt * Math.max(0, wx.cur.snow || 0);
+    if (cover.uSnow.value < 0.05 && d2.pool.im.count > 0) { d2.pool.im.count = d2.pool.n = d2.pool.i = 0; }
+    d2.pool.im.visible = cover.uSnow.value > 0.12 && d2.pool.im.count > 0;
+  }
+  const fullQualityShadows = hq?.stats.tier === 0;
+  gearCarry();
+  const actorMoving = updatePeople(dt, fullQualityShadows);
+  tickDeskPaper(dt); gearOrbit(dt); lampSnow(); updateBreath(dt);
   if (WATER.mat) WATER.mat.userData.u.uT.value = now / 1000;
   if (BROOK.wheel) { updateWheel(dt); BROOK.snow.value = sstep(0.3, 0.85, cover.uSnow.value); } // 水轮慢转（约 7 秒一圈），底下的叶片顺流走；土岸积雪跟地面差不多同时出现
+  if (WOOD?.snow) WOOD.snow.visible = !sceneReady || cover.uSnow.value > 0.06;
+  if (d3Melt) {
+    const snK = sstep(0.08, 0.45, cover.uSnow.value), wetK = Math.max(sstep(0.05, 0.35, cover.uSnow.value), cover.uWet.value * 0.85);
+    d3Melt.visible = !x3.on && !x3.shifted && (snK > 0.01 || wetK > 0.01);
+    if (d3Melt.visible) for (const m of d3Melt.children) { const k = m.userData.meltRole === 'snow' ? snK : wetK; m.material.opacity = k; m.visible = k > 0.01; }
+  }
   if (WATER.ice) { const I = WATER.ice, k1 = wx.name === 'Blizzard' ? 1 : 0; // 浮冰：暴雪时约 4 秒长出来，转晴时缩回去；看不到就不算
     I.k = I.t ? I.k + THREE.MathUtils.clamp(k1 - I.k, -0.004, 0.004) * Math.min(4, (now - I.t) / 16.7) : k1; I.t = now; // 开局就是暴雪：直接满冰
     for (const im of I.ims) im.visible = I.k > 0.01;
@@ -7993,11 +8089,13 @@ renderer.setAnimationLoop(() => {
   const roofSig = (roofWx.sides ? roofWx.sides.reduce((a, S) => a + S.d * 7 + S.s, 0) : 0) + (roofWx.ridge ? roofWx.ridge.t * 13 : 0); // 屋脊雪塌掉时 d 不变，也要重画
   // 下雪时积雪一直在长，roofSig 每帧都变：积雪引起的重画最多 0.5 秒一次（原来每帧重画，单帧 303ms vs 12ms，2026-10-30）
   const porchAction = SL.w === 'in' && fp && SL.liveT < 22 && Math.abs(camera.position.z-2)<9;
-  if ((porchAction && now-shadowAt>90) || shadowDirty || sunD.dot(shadowSun) < 0.99999 || (Math.abs(roofSig - shadowRoof) > 0.002 && now - shadowAt > 500)) {
+  const casterMotion = shadowDirty;
+  const porchMoving = porchAction && (fullQualityShadows ? actorMoving || (!fp.paused && fp.mv) : now-shadowAt>90);
+  if (porchMoving || shadowDirty || sunD.dot(shadowSun) < (fullQualityShadows ? 0.9999998 : 0.99999) || (Math.abs(roofSig - shadowRoof) > 0.002 && now - shadowAt > 500)) {
     renderer.shadowMap.needsUpdate = true; shadowSun.copy(sunD); shadowRoof = roofSig; shadowDirty = false; shadowAt = now; volfog.sunDirty = true;
   }
   if (sceneReady) { innerCull(now); updateHalos(INNER.GONE); } // 灯的光晕要用 innerCull 这一帧藏了哪些（js/interact.js）
-  renderFrame(now, sunD);
+  renderFrame(now, sunD, false, false, casterMotion);
   if (window.cabin?.afterFrame?.()) lastT = performance.now();
   updateTitleColor();
 });

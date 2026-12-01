@@ -47,21 +47,22 @@ export function brookCutD(d, w, k) { // 离中心线 d 米处比原地形低多�
 function brookCut(x, z) { const q = brookAt(x, z); return q.d > 9 ? 0 : brookCutD(q.d, q.w, q.k); }
 // 地面网格比溪的截面粗得多（近处 3m 一圈）：溪两边一带的地面顶点再往下压（最多 0.8m），由 index.html 铺的细网格（同地面材质）盖住；
 // 压的范围 = 岸外再加一个格子的对角线长（网格间距按世界半径算，手机 64 段最稀），之外 1m 渐回
-export function groundSpan(R) { const ring = R < 45 ? 3 : R < 110 ? 5 : R < 200 ? 10 : 150; return Math.hypot(ring, 2 * Math.PI * R / 64); }
+export function groundSpan(R) { const ring = R < 24 ? 1.5 : R < 45 ? 3 : R < 110 ? 5 : R < 200 ? 10 : 150; return Math.hypot(ring, 2 * Math.PI * R / 64); }
 function under(x, z) {
   if (!BK.n) return 0;
   const q = brookAt(x + terrain.ox, z + terrain.oz, 20); if (q.k <= 0) return 0;
-  const e = q.w + BROOK_BANK + groundSpan(Math.hypot(x, z));
+  const gsp = Math.min(12, groundSpan(Math.hypot(x, z)));
+  const e = q.w + BROOK_BANK + 0.40 * gsp;
   const u = Math.min(0.8, 0.7 * q.k + 0.15); // 挖得浅的地方（过踪迹、下游渐出）少压一点，挖深为 0 的贴地段不压
-  return q.d < e ? u : q.d < e + 1 ? u * (e + 1 - q.d) : 0;
+  return q.d < e ? u : q.d < e + 0.5 ? u * (e + 0.5 - q.d) / 0.5 : 0;
 }
 // 坡度（m/m）：中心差分，步长 0.6m
 export function terrainSlope(x, z) {
   const e = 0.6; return Math.hypot(terrainH(x + e, z) - terrainH(x - e, z), terrainH(x, z + e) - terrainH(x, z - e)) / (2 * e);
 }
-// 极坐标地面网格：近处 3m 一圈、45–110m 5m 一圈、再外 10m 一圈、再外面几大圈到 700m。顶点 y 先给 0，plantForest 里 applyTerrain 再抬。
+// 极坐标地面网格：近处 1.5m 一圈（24m 外 3m、45–110m 5m、再外 10m、再外面几大圈到 700m）。顶点 y 先给 0，plantForest 里 applyTerrain 再抬。
 export function makeGroundGeometry(THREE, seg) {
-  const radii = [0]; for (let r = 3; r <= 45; r += 3) radii.push(r); for (let r = 50; r <= 110; r += 5) radii.push(r); for (let r = 120; r <= 200; r += 10) radii.push(r); radii.push(300, 450, 700);
+  const radii = [0]; for (let r = 1.5; r <= 24; r += 1.5) radii.push(r); for (let r = 27; r <= 45; r += 3) radii.push(r); for (let r = 50; r <= 110; r += 5) radii.push(r); for (let r = 120; r <= 200; r += 10) radii.push(r); radii.push(300, 450, 700);
   const n = radii.length, pos = new Float32Array((1 + (n - 1) * seg) * 3), uv = new Float32Array((1 + (n - 1) * seg) * 2), idx = [];
   const at = (i, j) => i === 0 ? 0 : 1 + (i - 1) * seg + (j % seg);
   for (let i = 1; i < n; i++) for (let j = 0; j < seg; j++) {
