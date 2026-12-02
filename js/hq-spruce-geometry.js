@@ -77,13 +77,13 @@ function needleTexture(T) {
   const S = 1024, H = 512;
   const image = canvas(S, S), ctx = image.getContext('2d', { willReadFrequently: true });
 
-  // Slightly brighter sage-neutral tones so per-tree instanceColor preserves the
-  // warm olive, muted moss and deep boreal hues of the original forest palette.
+  // Rich dark boreal pine inner needles transitioning to softer sage tips so sub-twigs
+  // show genuine depth and feathery open gaps rather than a solid uniform triangular card.
   const palettes = [
-    ['#68795f', '#77896a', '#869776', '#92a17f', '#a3ae8b', '#b2ba96'],
-    ['#617059', '#6f7e63', '#7f8c6e', '#8e9878', '#9ea484', '#adb18f'],
-    ['#6e8163', '#7e916f', '#8fa07c', '#9cab85', '#acb791', '#bbc39d'],
-    ['#66775d', '#758768', '#869776', '#96a583', '#a6b28f', '#b5be9b'],
+    ['#364833', '#495e43', '#5f7656', '#798e6b', '#93a47f', '#aeb994'],
+    ['#32422f', '#45583f', '#5a6f52', '#748766', '#8d9c7a', '#a7b28e'],
+    ['#3a4e36', '#4e6547', '#667e5b', '#809571', '#9aa984', '#b4bf9a'],
+    ['#354632', '#485d42', '#5e7555', '#788d6a', '#91a27e', '#abb793'],
   ];
 
   function drawSprayTile(ox, oy, styleIdx, seed) {
@@ -92,65 +92,70 @@ function needleTexture(T) {
     const weathered = styleIdx === 1;
     const young = styleIdx === 2;
     const spire = styleIdx === 3;
-    const bendAmp = weathered ? 17 : young ? 8 : 11;
-    const bendFreq = weathered ? 6.4 : 4.8;
-    const drift = weathered ? (random() < 0.5 ? -16 : 16) : 8;
+    const bendAmp = weathered ? 18 : young ? 10 : 13;
+    const bendFreq = weathered ? 6.2 : 4.8;
+    const drift = weathered ? (random() < 0.5 ? -18 : 18) : 9;
     const axis = t => ox + 256 + bendAmp * Math.sin(t * bendFreq + styleIdx) + t * drift;
 
     function shoot(x, y, dx, dy, scale) {
       const length = Math.hypot(dx, dy);
       if (length < 1) return;
       const ux = dx / length, uy = dy / length;
-      line(ctx, x, y, x + dx, y + dy, (weathered ? 2.5 : 2.0) * scale, weathered ? '#7b684b' : '#736247');
-      const step = (weathered ? 2.85 : young ? 2.15 : 2.4) * scale;
+      line(ctx, x, y, x + dx, y + dy, (weathered ? 2.6 : 2.1) * scale, weathered ? '#574632' : '#4f3f2d');
+      const step = (weathered ? 3.2 : young ? 2.5 : 2.8) * scale;
       const count = Math.ceil(length / step);
       for (let i = 0; i < count; i++) {
         for (const side of [-1, 1]) {
-          if (weathered && random() < 0.16) continue;
+          if (random() < (weathered ? 0.24 : 0.14)) continue;
           const t = (i + random()) / count;
-          const n = (5.2 + 6.4 * random()) * scale * (young ? 1.12 : spire ? 0.92 : 1.0) * (1.12 - 0.34 * t);
-          const ahead = n * (spire ? 0.58 + 0.42 * random() : 0.38 + 0.54 * random());
+          const n = (5.0 + 7.0 * random()) * scale * (young ? 1.10 : spire ? 0.90 : 1.0) * (1.08 - 0.36 * t);
+          const ahead = n * (spire ? 0.58 + 0.42 * random() : 0.36 + 0.56 * random());
           const px = x + t * dx, py = y + t * dy;
-          const shade = Math.min(5, Math.floor(t * 2.0 + random() * 4.1));
+          // Darker inner needles near the twig base, brighter tips along outer feathery edges
+          const shade = Math.min(5, Math.max(0, Math.floor(t * 3.2 + random() * 2.6)));
           line(ctx, px, py, px + ux * ahead - side * uy * n, py + uy * ahead + side * ux * n,
-            (1.3 + random() * 0.85) * scale, foliage[shade]);
+            (1.25 + random() * 0.85) * scale, foliage[shade]);
         }
       }
     }
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 6, oy + 6, H - 12, H - 12);
+    ctx.rect(ox + 8, oy + 8, H - 16, H - 16);
     ctx.clip();
 
-    // Central woody stem (bottom v=0 to tip v=1 -> oy+504 up to oy+16)
+    // Central woody stem (bottom v=0 to tip v=1 -> oy+502 up to oy+18)
     for (let i = 0; i < 24; i++) {
       const t = i / 24;
-      line(ctx, axis(t), oy + 502 - t * 484, axis(t + 1 / 24), oy + 502 - (t + 1 / 24) * 484,
-        (weathered ? 9.2 : 7.8) * (1 - t) + 1.3, '#6d5944');
+      line(ctx, axis(t), oy + 500 - t * 476, axis(t + 1 / 24), oy + 500 - (t + 1 / 24) * 476,
+        (weathered ? 8.8 : 7.4) * (1 - t) + 1.2, '#4c3c2b');
     }
 
-    const pairs = weathered ? 17 : young ? 23 : spire ? 20 : 21;
-    const maxW = spire ? 168 : young ? 214 : weathered ? 196 : 204;
+    // Irregular fingered sub-branches with organic gaps (never a straight-edged solid triangle!)
+    const pairs = weathered ? 14 : young ? 18 : spire ? 16 : 16;
+    const maxW = spire ? 154 : young ? 198 : weathered ? 186 : 192;
     for (const side of [-1, 1]) {
       for (let j = 0; j < pairs; j++) {
-        if (weathered && j > 2 && j < pairs - 3 && random() < 0.20) continue;
-        const t = (j + 0.22 + 0.64 * random()) / (pairs + 1);
-        const x = axis(t), y = oy + 494 - t * 468;
-        const width = maxW * Math.pow(1 - t, spire ? 0.78 : young ? 0.52 : 0.60) * (0.60 + 0.42 * random());
+        // Intentional gaps between lateral shoot clusters break up the card silhouette organically
+        if (j > 1 && j < pairs - 2 && random() < (weathered ? 0.28 : 0.16)) continue;
+        const t = (j + 0.18 + 0.68 * random()) / (pairs + 0.8);
+        const x = axis(t), y = oy + 490 - t * 458;
+        // Scalloped width envelope (sinusoidal lobe modulation breaks up linear triangle edges!)
+        const lobe = 0.62 + 0.38 * Math.sin(t * Math.PI * 3.8 + side * 1.4 + styleIdx);
+        const width = maxW * Math.pow(1 - t * 0.92, spire ? 0.82 : young ? 0.56 : 0.64) * lobe * (0.58 + 0.54 * random());
         const dx = side * width;
-        const dy = -width * (spire ? 0.48 + random() * 0.42 : 0.26 + random() * 0.46);
-        shoot(x, y, dx, dy, young ? 1.12 : 1.04);
-        const twigs = (young ? 4 : 3) + Math.floor(width / 22);
+        const dy = -width * (spire ? 0.46 + random() * 0.44 : 0.24 + random() * 0.52);
+        shoot(x, y, dx, dy, young ? 1.08 : 1.02);
+        const twigs = (young ? 3 : 2) + Math.floor(width / 28);
         for (let k = 1; k <= twigs; k++) {
-          const f = (k - 0.35 * random()) / (twigs + 0.6);
-          const len = (11 + 33 * (1 - f)) * (0.65 + 0.72 * random());
-          const angle = Math.atan2(dy, dx) + side * (k % 2 ? -0.92 : 0.62);
-          shoot(x + dx * f, y + dy * f, len * Math.cos(angle), len * Math.sin(angle), 0.92);
+          const f = (k - 0.32 * random()) / (twigs + 0.5);
+          const len = (14 + 34 * (1 - f)) * (0.62 + 0.76 * random());
+          const angle = Math.atan2(dy, dx) + side * (k % 2 ? -0.88 : 0.58);
+          shoot(x + dx * f, y + dy * f, len * Math.cos(angle), len * Math.sin(angle), 0.90);
         }
       }
     }
-    shoot(axis(0.90), oy + 62, (random() - 0.5) * 14, -46, spire ? 0.92 : 0.84);
+    shoot(axis(0.88), oy + 68, (random() - 0.5) * 18, -48, spire ? 0.90 : 0.84);
     ctx.restore();
   }
 
@@ -212,9 +217,9 @@ const ARCHETYPES = [
   // 0: Classic balanced northern spire
   { seed: 9057, tiers: 14, baseH: 0.24, span: 0.248, taper: 0.80, widthK: 0.98, liftBase: -0.38, archBase: 0.16,
     bendX: 0.009, bendZ: 0.006, bendFreq: 4.8, asym: 0.09, windA: 0.4, drop: 0.05, trunkR: 0.024, crownTop: 0.038, pool: [0, 2, 3] },
-  // 1: Old-growth sweeping skirt with heavy drooping lower boughs
-  { seed: 1019, tiers: 15, baseH: 0.22, span: 0.274, taper: 0.72, widthK: 1.05, liftBase: -0.48, archBase: 0.21,
-    bendX: 0.014, bendZ: -0.008, bendFreq: 3.9, asym: 0.15, windA: 1.8, drop: 0.12, trunkR: 0.026, crownTop: 0.048, pool: [0, 1, 0] },
+  // 1: Old-growth lush layered skirt (also used for landmark spruces — dense smaller boughs, zero giant flat cards)
+  { seed: 1019, tiers: 18, baseH: 0.21, span: 0.230, taper: 0.72, widthK: 0.86, liftBase: -0.42, archBase: 0.19,
+    bendX: 0.012, bendZ: -0.007, bendFreq: 3.9, asym: 0.12, windA: 1.8, drop: 0.05, trunkR: 0.026, crownTop: 0.044, pool: [0, 1, 2] },
   // 2: High-skirted interior forest giant (tall bare lower trunk)
   { seed: 3271, tiers: 12, baseH: 0.35, span: 0.256, taper: 0.74, widthK: 1.02, liftBase: -0.32, archBase: 0.15,
     bendX: -0.011, bendZ: 0.009, bendFreq: 5.2, asym: 0.11, windA: 2.9, drop: 0.10, trunkR: 0.025, crownTop: 0.042, pool: [0, 1, 3] },
@@ -257,30 +262,30 @@ function geometry(T, spec, shapeIdx) {
   }
   trunk.computeVertexNormals();
 
-  const pos = [], uv = [], colors = [], exposure = [], indices = [];
+  const pos = [], norm = [], uv = [], colors = [], exposure = [], indices = [];
   const tiers = spec.tiers;
   const topH = 0.935;
   for (let tier = 0; tier < tiers; tier++) {
     const frac = tier / (tiers - 1);
-    const h = spec.baseH + (topH - spec.baseH) * frac + 0.018 * (random() - 0.5);
-    const branches = 6 - Math.floor(2.2 * frac) + (random() < 0.35 ? 1 : 0);
+    const h = spec.baseH + (topH - spec.baseH) * frac + 0.016 * (random() - 0.5);
+    const branches = 7 - Math.floor(2.4 * frac) + (random() < 0.35 ? 1 : 0);
     const phase = 2.39996 * tier + 0.9 * random();
     const mature = 1 - T.MathUtils.smoothstep(h, 0.62, 0.88);
-    const spread = 1 + 0.30 * mature;
+    const spread = 1 + 0.24 * mature;
     for (let b = 0; b < branches; b++) {
       // Natural branch dropout creates silhouette notches instead of a sterile cone.
       if (tier > 0 && tier < tiers - 2 && random() < spec.drop) continue;
       const angle = phase + 2 * Math.PI * (b + 0.45 * (random() - 0.5)) / branches;
       const dx = Math.cos(angle), dz = Math.sin(angle);
       const windFactor = 1 + spec.asym * Math.cos(angle - spec.windA);
-      const baseY = h + 0.022 * (random() - 0.5);
+      const baseY = h + 0.020 * (random() - 0.5);
       const env = Math.pow(Math.max(0.02, 1 - h), spec.taper);
-      const len = spec.span * env * windFactor * (0.66 + 0.48 * random());
-      const width = len * (0.34 + 0.20 * random()) * spec.widthK;
-      const lift = spec.liftBase + 0.84 * h + 0.22 * (random() - 0.5);
-      const twist = (random() - 0.5) * 0.68;
-      const arch = spec.archBase + 0.20 * random();
-      const droop = 0.62 + 0.42 * random();
+      const len = spec.span * env * windFactor * (0.68 + 0.44 * random());
+      const width = len * (0.30 + 0.18 * random()) * spec.widthK;
+      const lift = spec.liftBase + 0.84 * h + 0.20 * (random() - 0.5);
+      const twist = (random() - 0.5) * 0.46;
+      const arch = spec.archBase + 0.18 * random();
+      const underTilt = (random() < 0.5 ? 1 : -1) * (0.28 + 0.24 * random());
       const tile = h > 0.76 ? 3 : spec.pool[Math.floor(random() * spec.pool.length)];
       const flipU = random() < 0.5;
       // Subtle per-bough organic tint so adjacent limbs read as separate foliage clusters.
@@ -288,25 +293,36 @@ function geometry(T, spec, shapeIdx) {
       const boughCool = 0.94 + 0.12 * random();
 
       for (let layer = 0; layer < 2; layer++) {
-        const segments = layer ? 1 : 3, start = pos.length / 3;
+        // Both layers use 3 arched segments tucked smoothly together so there is NEVER a straight
+        // vertical plane slicing a black intersecting seam line across snow-covered boughs!
+        const segments = 3, start = pos.length / 3;
+        const yLayerOff = layer ? -0.015 * len : 0.0;
+        const angleOff = layer ? (random() - 0.5) * 0.18 : 0.0;
+        const ldx = Math.cos(angle + angleOff), ldz = Math.sin(angle + angleOff);
         for (let j = 0; j <= segments; j++) {
           const t = j / segments;
-          const reach = layer ? 0.15 + 0.78 * t : t;
+          const reach = layer ? 0.12 + 0.82 * t : t;
           const radial = reach * len * spread;
-          const y = baseY + len * (lift * reach - arch * (1 + 0.14 * mature) * Math.sin(Math.PI * reach));
-          const tilt = twist + (layer ? droop : -0.14 + 0.28 * t);
+          const y = baseY + yLayerOff + len * (lift * reach - arch * (1 + 0.14 * mature) * Math.sin(Math.PI * reach));
+          const tilt = twist + (layer ? underTilt : -0.10 + 0.22 * t);
           for (const side of [-1, 1]) {
-            const w = width * spread * (layer ? 0.78 + 0.08 * mature : 1) * (0.80 + 0.22 * t) * side;
-            pos.push(
-              bendX(h) + dx * radial - dz * w * Math.cos(tilt),
-              Math.min(0.995, y + w * Math.sin(tilt)),
-              bendZ(h) + dz * radial + dx * w * Math.cos(tilt)
-            );
+            const tipTaper = 1.0 - 0.44 * Math.pow(t, 2.0);
+            const w = width * spread * (layer ? 0.74 + 0.06 * mature : 0.96) * (0.82 + 0.18 * Math.sin(t * Math.PI)) * tipTaper * side;
+            const px = bendX(h) + ldx * radial - ldz * w * Math.cos(tilt);
+            const py = Math.min(0.995, y + w * Math.sin(tilt));
+            const pz = bendZ(h) + ldz * radial + ldx * w * Math.cos(tilt);
+            pos.push(px, py, pz);
+            // Smooth hemispherical crown normal eliminates hard flat-plane shading jumps between cards!
+            const nx = ldx * 0.65 - ldz * 0.22 * side;
+            const ny = (layer ? 0.54 : 0.76) + 0.22 * reach;
+            const nz = ldz * 0.65 + ldx * 0.22 * side;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            norm.push(nx / nl, ny / nl, nz / nl);
             const [au, av] = atlasUV(tile, (side + 1) * 0.5, t, flipU);
             uv.push(au, av);
-            const ao = 0.54 + 0.40 * reach + 0.06 * h;
+            const ao = (layer ? 0.48 : 0.58) + 0.36 * reach + 0.06 * h;
             colors.push(ao * 0.98 * boughWarm, ao * (0.99 + 0.03 * reach), ao * 0.93 * boughCool);
-            exposure.push((layer ? 0.36 : 0.84) * (0.44 + 0.56 * reach));
+            exposure.push((layer ? 0.64 : 0.88) * (0.48 + 0.52 * reach));
           }
           if (j) {
             const a = start + 2 * (j - 1);
@@ -332,11 +348,15 @@ function geometry(T, spec, shapeIdx) {
       const wBase = w0 + (w1 - w0) * t;
       for (const side of [-1, 1]) {
         const w = wBase * side;
-        pos.push(bendX(h) + w * Math.cos(angle), h, bendZ(h) + w * Math.sin(angle));
+        const ca = Math.cos(angle), sa = Math.sin(angle);
+        pos.push(bendX(h) + w * ca, h, bendZ(h) + w * sa);
+        const nx = ca * side * 0.45, ny = 0.85, nz = sa * side * 0.45;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
         const [au, av] = atlasUV(3, (side + 1) * 0.5, t, flipU);
         uv.push(au, av);
         colors.push(0.86, 0.92, 0.84);
-        exposure.push(0.68 + 0.16 * t);
+        exposure.push(0.72 + 0.16 * t);
       }
     }
     indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -346,13 +366,13 @@ function geometry(T, spec, shapeIdx) {
   crown.setIndex(indices);
   for (const [name, data, stride] of [
     ['position', pos, 3],
+    ['normal', norm, 3],
     ['uv', uv, 2],
     ['color', colors, 3],
     ['spruceExposure', exposure, 1],
   ]) {
     crown.setAttribute(name, new T.Float32BufferAttribute(data, stride));
   }
-  crown.computeVertexNormals();
   crown.computeBoundingBox();
   crown.computeBoundingSphere();
   trunk.computeBoundingBox();
@@ -394,7 +414,13 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
     });
     attachSpruceFade(mat, fadeUniforms, fadeOn, fadeOn ? 'hq-spruce-crown' : 'hq-spruce-landmark-crown', (sh, rootExpr) => {
       sh.uniforms.uSpruceSnow = snow;
-      sh.vertexShader = 'attribute float spruceExposure; varying float vSpruceExposure; varying float vSpruceSnowVar;\n' + sh.vertexShader
+      sh.vertexShader = 'attribute float spruceExposure; varying float vSpruceExposure; varying float vSpruceSnowVar; varying vec3 vSpruceW;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec4 spW = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            spW = instanceMatrix * spW;
+          #endif
+          vSpruceW = (modelMatrix * spW).xyz;`)
         .replace('#include <color_vertex>', `#include <color_vertex>
           vSpruceExposure = spruceExposure;
           vec2 idXZ = floor((${rootExpr} + uHqShift) * 2.0 + 0.5) * 0.5;
@@ -407,10 +433,26 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
             float valShift = 0.91 + 0.20 * treeR2;
             vColor.rgb = color.rgb * mix(vec3(1.0), palette, 0.78) * tempShift * valShift;
           #endif`);
-      sh.fragmentShader = 'uniform float uSpruceSnow; varying float vSpruceExposure; varying float vSpruceSnowVar;\n' + sh.fragmentShader
+      sh.fragmentShader = 'uniform float uSpruceSnow; varying float vSpruceExposure; varying float vSpruceSnowVar; varying vec3 vSpruceW;\n' + sh.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
-          float snowCover = smoothstep(0.18, 0.80, uSpruceSnow * vSpruceSnowVar * (vSpruceExposure + sampledDiffuseColor.g));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.80, 0.85), snowCover * 0.92);`)
+          {
+            // Organic pillowy snow breakup across needle clusters so rich dark boreal pine greens
+            // always breathe underneath the snow instead of turning bough cards into flat white triangles!
+            float needlePercep = sqrt(max(sampledDiffuseColor.g, 0.0));
+            float wN1 = 0.5 + 0.5 * sin(vSpruceW.x * 2.7 + vSpruceW.z * 2.3) * cos(vSpruceW.y * 3.1 - vSpruceW.x * 1.9);
+            float wN2 = 0.5 + 0.5 * sin(vSpruceW.x * 7.4 - vSpruceW.y * 5.6 + vSpruceW.z * 6.2);
+            float pillowNoise = wN1 * 0.62 + wN2 * 0.38;
+            // Inner woody/dark needles stay green; only upper tips & pillow clusters hold thick snow
+            float tipMask = smoothstep(0.30, 0.72, needlePercep);
+            float snowDrive = uSpruceSnow * vSpruceSnowVar * (vSpruceExposure * 0.64 + tipMask * 0.44 + pillowNoise * 0.34 - 0.14);
+            float snowCover = smoothstep(0.42, 0.86, snowDrive);
+            // Deepen exposed evergreen pine undersides for authentic winter pine contrast
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.84, 0.72), uSpruceSnow * (1.0 - snowCover) * 0.55);
+            vec3 snowShadow = vec3(0.64, 0.74, 0.88);
+            vec3 snowLight = vec3(0.92, 0.95, 0.99);
+            vec3 snowTint = mix(snowShadow, snowLight, smoothstep(0.22, 0.84, vSpruceExposure * 0.60 + pillowNoise * 0.45));
+            diffuseColor.rgb = mix(diffuseColor.rgb, snowTint, snowCover * 0.90);
+          }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor *= mix(1.0, 0.78, sampledDiffuseColor.g);`);
     });

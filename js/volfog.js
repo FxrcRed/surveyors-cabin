@@ -136,12 +136,17 @@ export function volDraw(outdoors, groundY, sunD, now, force) {
 }
 
 // HDR owns the main target. When fog is inactive the caller presents its color.
-export function volDrawHDR(target, outdoors, groundY, sunD, now, force, destination) {
-  return drawSceneAndFog(outdoors, groundY, sunD, now, force, target, destination);
+export function volDrawHDR(target, outdoors, groundY, sunD, now, force, destination, rainNight = 0) {
+  return drawSceneAndFog(outdoors, groundY, sunD, now, force, target, destination, rainNight);
 }
 
-function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination = null) {
-  const far = scene.fog ? scene.fog.far : 1e9, k = volfog.on && volfog.tier < 2 && (outdoors || force) ? (force ? 1 : sstep(55, 110, far)) : 0; // 浓雾天、第 2 天林子里（雾远 26m）本来就看不远，不叠
+function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination = null, rainNight = 0) {
+  const far = scene.fog ? scene.fog.far : 1e9;
+  let k = 0;
+  if (volfog.on && volfog.tier < 2 && (outdoors || force)) {
+    k = force ? 1 : sstep(55, 110, far);
+    if (hdr) k = THREE.MathUtils.lerp(1, k, rainNight);
+  }
   volfog.active = k > 0;
   if (!volfog.active) { renderer.setRenderTarget(hdr); renderer.render(scene, camera); volfog.mainCalls = renderer.info.render.calls; return renderer.info.render.triangles; }
   if (!volfog.built) build(!!hdr);
@@ -156,6 +161,14 @@ function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination =
   volfog.mainCalls = renderer.info.render.calls;
   U.uSunDir.value.copy(sunD); U.uBase.value = groundY - 0.3; U.uT.value = now / 1000; U.uD.value = 0.05 * k; U.uW.value = 0.22 * k;
   U.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity * 1.4 * sstep(-0.02, 0.08, sunD.y)); U.uAmb.value.copy(hemi.color).multiplyScalar(hemi.intensity * 0.45);
+  if (hdr) {
+    const denseFog = 1 - sstep(24, 72, far);
+    const mist = (1 - sstep(70, 110, far)) * (1 - rainNight);
+    U.uMax.value = THREE.MathUtils.lerp(Math.min(100, Math.max(24, far * 1.25)), 100, rainNight);
+    U.uFall.value = THREE.MathUtils.lerp(0.11, 0.19 + 0.07 * denseFog, mist);
+    U.uD.value *= 1 + mist * (0.36 + 0.18 * denseFog);
+    if (scene.fog && mist > 0) U.uAmb.value.lerp(scene.fog.color, 0.36 * mist);
+  }
   const box = window.cabin && window.cabin.box; if (box && !box.isEmpty()) { U.uBoxMin.value.copy(box.min).subScalar(0.3); U.uBoxMax.value.copy(box.max).addScalar(0.3); }
   fogShadow(now);
   U.uInvP.value.copy(camera.projectionMatrixInverse); U.uCamW.value.copy(camera.matrixWorld); U.uCam.value.setFromMatrixPosition(camera.matrixWorld); clip.value.set(camera.near, camera.far);
