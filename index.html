@@ -47,9 +47,8 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   /* 标题中英都显示：英文主标题，下面一行中文（不随语言切换） */
   html #title h1 .en, html #title h1 .zh { display: block !important; }
   #title h1 .zh { margin-top: 2px; font-family: var(--zh); font-size: var(--fs-m); letter-spacing: 6px; }
-  html:has(#fpHud:not([hidden])) #by, body:not(.model) #by { display: none; } /* 第一人称：手里的提灯在右下角，署名让开（交互 r2 UX7）；剧情里不出，挪到「遗稿齐了」（11-11 Fable A7），看模型照旧 */
-  body:not(.model) :is(#skyL #wxBtn, #wxPanel) { display: none; } /* 剧情里天气牌只留时刻，天气名、图标留给看模型（11-11 Fable A7） */
-  #by { position: fixed; right: 12px; bottom: 8px; z-index: 5; font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-size: var(--fs-xs); letter-spacing: 1px; color: #fff; opacity: .6; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
+  html:has(#fpHud:not([hidden])) #by, body:not(.model) #by { display: none; } /* 署名仅在看模型与结局弹窗里露面，游玩时右下角彻底留白 */
+  #by { position: fixed; right: 12px; bottom: 10px; z-index: 5; font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-size: var(--fs-xs); letter-spacing: 1px; color: #fff; opacity: .6; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
   button, #card, #tip { letter-spacing: .3px; }
   button { font: inherit; font-size: var(--fs-s); padding: 8px 14px; border: 0; border-radius: 6px; background: rgba(255,255,255,.85); color: var(--ink); cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
   button:hover { background: #fff; }
@@ -80,7 +79,7 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   /* 卡片排版：英文只用 IM Fell English 一种（不用小型大写、不用斜体）、中文只用汇文明朝体；四级：标题 21 / 区域 12 / 正文 13.5 / 中文 13，段间距统一 10px，中文译文前一条短细线 */
   #card { padding: 12px 18px 14px; line-height: 1.65; box-sizing: border-box; background: rgba(16,14,12,.8); border: 1px solid rgba(244,239,230,.3); border-radius: 2px; } /* 深色底板（11-04 交互评审 UX4）：没底板时雪地里正文对比度最低 1.7:1 */
   #card.side { left: 50%; top: auto; bottom: max(16px, 4vh); transform: translateX(-50%); width: max-content; max-width: min(640px, calc(100vw - 32px)); max-height: none; overflow: visible; padding: 0; background: none; border: 0; border-radius: 0; pointer-events: none; text-align: center; text-wrap: balance; text-shadow: 0 0 2px rgba(0,0,0,.95), 0 1px 4px rgba(0,0,0,.9), 0 0 16px rgba(0,0,0,.7); -webkit-mask-image: none; mask-image: none; } /* 纸、书飞到眼前（js/props3d.js LAY）：纸居中当主角，卡片变成纸下面的字幕，不要框（11-11 Fable A2，同开场字幕 #subs）；点哪都是点遮罩，关法不变 */
-  body:has(#card.side:not([hidden])) :is(#quest, #prog, #fpHud .help, #skyL, #mmap, #langBtn) { opacity: 0; pointer-events: none; } /* 纸下面只留字幕：任务行、操作说明、左下时刻 / 遗稿、语言按钮先让开（手机上字幕宽到压住它们） */
+  body:has(#card.side:not([hidden])) :is(#quest, #prog, #fpHud .help, #skyL, #mmap, #topBar, #envPanel) { opacity: 0; pointer-events: none; } /* 纸下面只留字幕：任务行、操作说明、左下遗稿、右上工具条先让开 */
   #card.side :is(h2, .row, .x, p.story), #card.side.book p.zh { display: none; } #card.side p { margin: 0; } #card.side p.lead { font-size: var(--fs-xs); opacity: .72; } html[data-lang] #card.side p.zh { margin-top: 4px; padding-top: 0; border-top: 0; font-size: var(--fs-s); line-height: 1.75; } /* 只留说明行和译文：英文版纸上的字就是原文，书页上的字已是当前语言 */
   #card.side.watch { padding: 8px 15px; background: rgba(18,15,12,.86); border-radius: 3px; color: #fff7e5; z-index: 24; }
   #card.side.watch p.lead { opacity: 1; margin: 0; }
@@ -113,7 +112,7 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
     padding: 4px 14px; border-radius: 8px; background: rgba(43,38,32,.68); /* 白字压雪地读不出：垫一层半透明深色底（2026-10-30；11-05 评审⑨ .42→.68，雪地实测 2.78:1→5.4:1；.help .6→.7，4.4→5.7） */
     font-size: var(--fs-m); line-height: 1.7; color: #f4efe6; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 12px rgba(0,0,0,.6); opacity: 0; transition: opacity .35s; }
   #roomNote.on, #quest.on, #subs.on, #note.on { opacity: 1; transition: opacity .9s .35s; }
-  body:has(#subs.on) :is(#note, #roomNote, #quest, #prog), body:has(#note.on, #roomNote.on) #quest, body:has(#fpHud:not([hidden]):not(.live)) :is(#quest, #prog) { opacity: 0; transition: opacity .35s; }
+  body:has(#subs.on) :is(#note, #roomNote, #quest, #prog), body:has(#roomNote.on) #note, body:has(#note.on, #roomNote.on) #quest, body:has(#fpHud:not([hidden]):not(.live)) :is(#quest, #prog) { opacity: 0; transition: opacity .35s; }
   #roomNote .zh, #quest .zh { display: block; margin-top: 2px; font-size: var(--fs-s); }
   #quest.end { font-size: var(--fs-l); letter-spacing: 2px; }
   #quest.end .zh { font-size: var(--fs-m); }
@@ -146,39 +145,89 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   html[data-lang="zh"] #card h2 .cn { letter-spacing: 2px; }
   html[data-lang="zh"] #journal .page > :not(.zh):not(.jreset) { display: none; }
   html[data-lang="zh"] #journal div.zh { margin-top: 0; padding-top: 0; border-top: 0; }
-  /* 中英切换：右下角署名上方，字体字号同署名 */
-  #langBtn { position: fixed; right: 7px; bottom: 26px; z-index: 8; font: inherit; font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-size: var(--fs-xs); letter-spacing: 1px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7);
-    background: none; border: 0; border-radius: 4px; padding: 2px 5px; cursor: pointer; }
-  #viewBtn { position: fixed; right: 7px; top: 0; z-index: 8; font: inherit; font-size: var(--fs-xs); letter-spacing: .5px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); background: none; border: 0; padding: 0 5px; min-width: 44px; min-height: 44px; cursor: pointer; opacity: .75; } /* 点击区 44px 高（字号不变），和下面的「房间」按钮不重叠（新手 11-07 新9） */
-  /* 房间导览（触屏第一人称）：按钮在「看模型」下面（它藏着时顶上去），列表从按钮处展开；按钮和列表项点击区至少 44px 高（字号不变） */
-  #roomBtn { position: fixed; right: 7px; top: 46px; z-index: 8; font: inherit; font-size: var(--fs-xs); letter-spacing: .5px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); background: none; border: 0; padding: 0 5px; min-width: 44px; min-height: 44px; text-align: right; cursor: pointer; opacity: .75; }
-  #viewBtn[hidden] + #roomBtn { top: 3px; }
-  #skipHint { position: fixed; right: 12px; top: 12px; z-index: 8; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(43,38,32,.42); border: 1px solid rgba(255,255,255,.55); box-shadow: none; opacity: 0; pointer-events: none; transition: opacity .8s; cursor: pointer; } /* 开场飞行的「快进」图标：不写字、不常驻，等了一阵才淡入（A5，11-10） */
+  /* 右上角统一工具条：房间（触屏）、回到调查（看模型时）、环境（天气+时刻）、声音、菜单 */
+  #topBar { position: fixed; top: 12px; right: 12px; z-index: 26; display: flex; align-items: center; gap: 6px;
+    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px); transition: opacity .25s; }
+  #topBar button { font: inherit; font-size: var(--fs-xs); letter-spacing: .5px; color: #f4efe6; text-shadow: 0 1px 2px rgba(0,0,0,.7);
+    background: rgba(24,21,18,.68); border: 1px solid rgba(244,239,230,.22); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.22);
+    min-height: 36px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); transition: background-color .18s, border-color .18s, opacity .18s; }
+  #topBar button:hover { background: rgba(36,31,26,.86); border-color: rgba(244,239,230,.45); }
+  #topBar button[hidden] { display: none; }
+  @media (pointer: coarse) { #topBar button { min-height: 42px; min-width: 42px; padding: 0 11px; } }
+  #topBar #viewBtn { border-color: rgba(232,200,154,.55); color: #f5dfb9; }
+  #topBar #envBtn.custom { border-color: rgba(232,200,154,.65); }
+  #topBar #envBtn.custom::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #e8c89a; flex: none; }
+  #topBar #envBtn .sep { opacity: .45; }
+  #topBar #muteBtn { padding: 0; width: 36px; }
+  @media (pointer: coarse) { #topBar #muteBtn { width: 42px; } }
+  #topBar #muteBtn svg, #topBar #menuBtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  #topBar #muteBtn[aria-pressed="true"] { opacity: .72; }
+  #topBar #muteBtn .s-off { display: none; }
+  #topBar #muteBtn[aria-pressed="true"] .s-on { display: none; }
+  #topBar #muteBtn[aria-pressed="true"] .s-off { display: inline; }
+  #topBar #menuBtn .kbd { font-size: 11px; opacity: .55; padding: 1px 4px; border: 1px solid rgba(244,239,230,.28); border-radius: 3px; line-height: 1.1; }
+  @media (pointer: coarse), (max-width: 680px) { #topBar #menuBtn .kbd, #topBar #envBtn #wxName, #topBar #envBtn .sep { display: none; } }
+  #skipHint { position: fixed; right: 16px; bottom: 20px; z-index: 8; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(43,38,32,.42); border: 1px solid rgba(255,255,255,.55); box-shadow: none; opacity: 0; pointer-events: none; transition: opacity .8s; cursor: pointer; margin-bottom: env(safe-area-inset-bottom, 0px); margin-right: env(safe-area-inset-right, 0px); } /* 开场飞行的「快进」图标：放在右下，与右上工具条互不遮挡 */
   #skipHint.on { opacity: .85; pointer-events: auto; } #skipHint:hover { opacity: 1; }
-  #journal:focus, #dlg .box:focus { outline: none; }
+  #journal:focus, #dlg .box:focus, #menuOverlay .menuBox:focus { outline: none; }
   @keyframes cardIn { from { opacity: 0; scale: .97; } } @keyframes bgIn { from { opacity: 0; } }
   #card:not([hidden]) { animation: cardIn .2s cubic-bezier(.2,.7,.3,1); } #card.side:not([hidden]) { animation-name: bgIn; } #cardBg:not([hidden]) { animation: bgIn .25s ease-out; } /* 卡片、遮罩淡入（纸下的字幕只淡入不缩放）；scale 是独立属性，不和 transform: translate 打架 */
   @media (prefers-reduced-motion: reduce) { #card:not([hidden]), #cardBg:not([hidden]) { animation: none; } }
   @media (prefers-reduced-motion: reduce) { #skyL #jBtn.pulse { animation: none; background: rgba(255,255,255,.2); } #roomList.shut, #rooms button:hover { transform: none; } } /* 减少动态效果：遗稿按钮不呼吸、房间列表不缩放；淡入淡出照旧 */
   #skipHint svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  #roomList { position: fixed; right: 10px; top: 91px; z-index: 8; display: flex; flex-direction: column; align-items: flex-end; color: #f4efe6; text-shadow: 0 1px 3px rgba(0,0,0,.75), 0 0 8px rgba(0,0,0,.45);
+  #roomList { position: fixed; right: 12px; top: 58px; z-index: 25; display: flex; flex-direction: column; align-items: flex-end; padding: 4px 6px; border-radius: 8px;
+    background: rgba(18,16,14,.86); border: 1px solid rgba(244,239,230,.2); color: #f4efe6; text-shadow: 0 1px 3px rgba(0,0,0,.75);
+    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px);
     transform-origin: top right; transition: opacity .2s, transform .2s ease; }
-  #viewBtn[hidden] ~ #roomList { top: 48px; }
-  #roomList.shut { opacity: 0; transform: scale(.6); pointer-events: none; }
-  #roomList button { font: inherit; font-size: var(--fs-m); letter-spacing: 1px; color: inherit; text-shadow: inherit; background: none; border: 0; padding: 0 4px 0 12px; min-height: 44px; text-align: right; cursor: pointer; }
+  #roomList.shut { opacity: 0; transform: scale(.88); pointer-events: none; }
+  #roomList button { font: inherit; font-size: var(--fs-s); letter-spacing: 1px; color: inherit; text-shadow: inherit; background: none; border: 0; box-shadow: none; padding: 0 8px; min-height: 40px; text-align: right; cursor: pointer; }
   #roomList button .zh { display: block; font-size: var(--fs-xs); letter-spacing: 2px; opacity: .8; }
-  html[data-lang="zh"] #roomList button .zh { font-size: var(--fs-m); opacity: 1; }
+  html[data-lang="zh"] #roomList button .zh { font-size: var(--fs-s); opacity: 1; }
   #roomList button.on { color: #e8c89a; }
-  #langBtn:hover { background: rgba(255,255,255,.12); }
-  #langBtn { opacity: .6; } #langBtn:hover { opacity: 1; }
-  #langBtn b { font-weight: normal; }
-  html[data-lang="zh"] #langBtn .l-zh, html[data-lang="en"] #langBtn .l-en { display: none; } /* 只显示要切过去的那种：英文版显示 CN，中文版显示 EN */
+  /* 合并环境面板（天气 + 时刻与日光，第 1/2/3 天与看模型通用） */
+  #envPanel { position: fixed; top: 56px; right: 12px; z-index: 27; width: min(336px, calc(100vw - 24px)); max-height: calc(100dvh - 72px); overflow-y: auto; box-sizing: border-box;
+    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px);
+    padding: 14px 16px 16px; border-radius: 8px; background: rgba(18,16,14,.92); border: 1px solid rgba(244,239,230,.24); color: #f4efe6;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 12px 32px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 12px; }
+  #envPanel[hidden] { display: none; }
+  #envPanel .envHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(244,239,230,.14); }
+  #envPanel .envTitle { font-size: var(--fs-m); letter-spacing: 1px; }
+  #envPanel .envSec { display: flex; flex-direction: column; gap: 6px; }
+  #envPanel .envLbl { font-size: var(--fs-xs); opacity: .68; letter-spacing: .8px; }
+  #envPanel button, #envPanel select { font: inherit; font-size: var(--fs-xs); color: inherit; text-shadow: none; background: rgba(255,255,255,.04); box-shadow: none; border: 1px solid rgba(244,239,230,.28); border-radius: 6px; padding: 5px 8px; }
+  #envPanel button:hover { background: rgba(255,255,255,.14); }
+  #envPanel #envReset { padding: 4px 9px; opacity: .82; }
+  #envPanel #envReset.custom { border-color: #e8c89a; color: #f5dfb9; background: rgba(232,200,154,.18); opacity: 1; }
+  /* 系统 / 暂停菜单层（桌面 Esc 或点右上「菜单」） */
+  #menuOverlay { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; padding: 16px;
+    background: rgba(8,10,8,.56); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); color: #f4efe6; }
+  #menuOverlay[hidden] { display: none; }
+  #menuOverlay .menuBox { width: min(340px, 100%); max-height: calc(100dvh - 48px); overflow-y: auto; box-sizing: border-box;
+    padding: 20px 22px 16px; background: rgba(18,16,14,.94); border: 1px solid rgba(244,239,230,.28); border-radius: 4px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.5); text-align: center; }
+  #menuOverlay h2 { margin: 0; font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-weight: normal; font-size: var(--fs-l); letter-spacing: 2px; }
+  html[data-lang="zh"] #menuOverlay h2 { font-family: var(--zh); letter-spacing: 3px; }
+  #menuOverlay .menuPhase { margin: 4px 0 14px; font-size: var(--fs-xs); opacity: .68; letter-spacing: 1px; }
+  #menuOverlay .menuBtns { display: flex; flex-direction: column; gap: 8px; }
+  #menuOverlay .menuBtns button { width: 100%; font: inherit; font-size: var(--fs-s); color: inherit; text-shadow: none; background: rgba(255,255,255,.04); box-shadow: none;
+    border: 1px solid rgba(244,239,230,.28); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+  #menuOverlay .menuBtns button:hover { background: rgba(255,255,255,.14); border-color: rgba(244,239,230,.5); }
+  #menuOverlay .menuBtns button.primary { border-color: rgba(232,200,154,.65); background: rgba(232,200,154,.16); color: #f5dfb9; }
+  #menuOverlay .menuBtns button.primary:hover { background: rgba(232,200,154,.26); }
+  #menuOverlay .menuBtns button[hidden] { display: none; }
+  @media (pointer: coarse) { #menuOverlay .menuBtns button { min-height: 44px; } }
+  #menuHelp { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: rgba(255,255,255,.05); border: 1px solid rgba(244,239,230,.14);
+    font-size: var(--fs-xs); line-height: 1.65; text-align: left; opacity: .9; }
+  #menuHelp[hidden] { display: none; }
+  #menuOverlay .menuBy { margin-top: 14px; font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-size: 12px; letter-spacing: 1px; opacity: .5; }
   #journal .jreset { text-align: center; margin-top: 56px; }
   #cardBg { position: fixed; inset: 0; z-index: 21; background: rgba(8,10,8,.55); } /* 线索卡片的遮罩：挡住场景点击，只能点 × / Esc 关 */
   #cardBg[hidden] { display: none; }
   #veil { position: fixed; inset: 0; z-index: 1; background: #000; opacity: 0; pointer-events: none; } /* 出屋路线穿结构时压黑 */
   /* Journal：整页阅读，序章 / 测绘员 / 各房间 / 终章 */
-  #journal { position: fixed; inset: 0; z-index: 20; background: rgba(22,18,14,.86); overflow-y: auto; color: #efe7d8; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  #journal { position: fixed; inset: 0; z-index: 28; background: rgba(22,18,14,.86); overflow-y: auto; color: #efe7d8; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  body:has(#journal:not([hidden])) #topBar { opacity: 0; pointer-events: none; }
   #journal[hidden] { display: none; }
   #journal .page { max-width: 600px; margin: 0 auto; padding: 56px 16px 80px; font-size: var(--fs-m); line-height: 1.75; }
   #journal h2 { font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-weight: normal; font-size: var(--fs-xl); letter-spacing: 3px; text-align: center; margin: 0 0 4px; }
@@ -206,33 +255,33 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
     color: #f4efe6; text-shadow: 0 1px 3px rgba(0,0,0,.75), 0 0 8px rgba(0,0,0,.45); }
   #dlg[hidden] { display: none; }
   #dlg.end { align-items: flex-end; padding-bottom: max(7vh, 28px); background: linear-gradient(to top, rgba(8,10,8,.74), rgba(8,10,8,.28) 36%, rgba(8,10,8,0) 60%); } /* 结局文字：压在结局画面下三分之一，上面留给画面 */
-  body.endshot :is(#title, #sky, #skyL, #quest, #mmap, #prog, #by, #langBtn, #rooms, #roomNote, #viewBtn, #roomBtn) { opacity: 0 !important; pointer-events: none; } body.endshot #app { pointer-events: none; } /* 结局画面：界面全收起；画布不收点击（第一页字出来前点到小屋会开卡片、镜头飞过去） */
+  body.endshot :is(#title, #sky, #skyL, #quest, #mmap, #prog, #by, #topBar, #envPanel, #menuOverlay, #rooms, #roomNote, #roomList) { opacity: 0 !important; pointer-events: none; } body.endshot #app { pointer-events: none; } /* 结局画面：界面全收起；画布不收点击 */
   #dlg .box { width: min(440px, 100%); padding: 12px 0 14px; line-height: 1.65; border-top: 1px solid rgba(244,239,230,.45); border-bottom: 1px solid rgba(244,239,230,.45); }
   #dlg .box { box-sizing: border-box; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
   #dlg:not(.end) .box { padding-inline: 18px; background: rgba(18,19,16,.94); }
   #dlg h2 { margin: 0; font-weight: normal; font-size: var(--fs-l); line-height: 1.25; letter-spacing: .3px; }
   html[data-lang="zh"] #dlg h2 { letter-spacing: 2px; }
   #dlg p { margin: 12px 0 0; font-size: var(--fs-s); white-space: pre-line; }
-  #mmap { position: fixed; left: 16px; bottom: 56px; z-index: 6; width: 124px; height: auto; pointer-events: none; border-radius: 4px; opacity: .88; box-shadow: 0 1px 4px rgba(0,0,0,.35); } /* 迷雾小地图 */
-  @media (max-width: 600px) { #mmap { left: 8px; bottom: 52px; width: 92px; } }
-  @media (max-width: 600px) { body:not(:has(#fpHud:not([hidden]))) #mmap { display: none; } } /* 手机鸟瞰：左下竖排的时间、天气、遗稿盖住小地图 65%（交互 r4 #1），鸟瞰本来就看得到全图，藏起来 */
-  @media (max-width: 600px) { body:has(#fpHud:not([hidden])) #skyL .btns { flex-direction: row; gap: 10px; } } /* 手机第一人称：时间、天气、遗稿横排在最底下一行，小地图在它上面露全（交互 r3 #1：竖排加深底盖住小地图 89%） */
-  body:has(#fpHud:not([hidden])) #mmap { width: 84px; } @media (max-width: 600px) { body:has(#fpHud:not([hidden])) #mmap { width: 72px; } } /* 第一人称缩小：原来压住左下角的标桩（评审④ v2 #11） */
+  #mmap { position: fixed; left: 16px; bottom: 56px; z-index: 6; width: 124px; height: auto; pointer-events: none; border-radius: 4px; opacity: .88; box-shadow: 0 1px 4px rgba(0,0,0,.35); transition: bottom .2s; } /* 迷雾小地图 */
+  body:has(#jBtn[hidden]), body:has(#jBtn.wait) { --mm-low: 1; }
+  body:has(#jBtn[hidden]) #mmap, body:has(#jBtn.wait) #mmap { bottom: 16px; }
+  @media (max-width: 600px) { #mmap { left: 8px; bottom: 52px; width: 92px; } body:has(#jBtn[hidden]) #mmap, body:has(#jBtn.wait) #mmap { bottom: 12px; } }
+  body:has(#fpHud:not([hidden])) #mmap { width: 84px; } @media (max-width: 600px) { body:has(#fpHud:not([hidden])) #mmap { width: 72px; } } /* 第一人称缩小：不压左下视野 */
   #dlg .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
   #dlg .by { margin-top: 14px; font-family: "IM Fell English SC", "IM Fell English", Georgia, serif; font-size: var(--fs-xs); letter-spacing: 1px; opacity: .6; } /* 「遗稿齐了」末尾的署名，同 #by */
   #dlg button { font: inherit; font-size: var(--fs-xs); color: inherit; text-shadow: inherit; background: none; box-shadow: none; border: 1px solid rgba(244,239,230,.45); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
   #dlg button:hover { background: rgba(255,255,255,.12); }
   @media (pointer: coarse) { #dlg button { min-height: 44px; } }
   #sky #backBtn { font-size: var(--fs-m); letter-spacing: 1px; border: 0; }
-  #skyL #jBtn, #skyL #skyBtn { border: 0; font-size: var(--fs-m); letter-spacing: 1px; }
+  #skyL #jBtn { border: 0; font-size: var(--fs-m); letter-spacing: 1px; }
   #card .row { display: flex; gap: 8px; }
   #fpHud { position: fixed; inset: 0; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); z-index: 5; pointer-events: none; }
-  :is(#by, #roomNote, #quest, #subs, #note, #prog, #langBtn, #mmap, #sky, #skyL) { margin-bottom: env(safe-area-inset-bottom, 0px); } :is(#mmap, #skyL) { margin-left: env(safe-area-inset-left, 0px); } :is(#by, #langBtn, #viewBtn, #roomBtn) { margin-right: env(safe-area-inset-right, 0px); } /* 刘海、Home 条（viewport-fit=cover）：贴边的条往里让出安全区；电脑、安卓 env 是 0 不变（r3 兼容 #7） */
+  :is(#by, #roomNote, #quest, #subs, #note, #prog, #mmap, #sky, #skyL) { margin-bottom: env(safe-area-inset-bottom, 0px); } :is(#mmap, #skyL) { margin-left: env(safe-area-inset-left, 0px); } #by { margin-right: env(safe-area-inset-right, 0px); } /* 刘海、Home 条（viewport-fit=cover）：贴边的条往里让出安全区 */
   #app, #fpHud, #roomNote, #quest, #subs, #note, #prog, #mmap { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } /* 长按不弹放大镜 / 复制菜单，双指不缩放整页；卡片、遗稿照常能滚 */
   #fpHud .dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(244,239,230,.85); box-shadow: 0 0 0 1px rgba(43,38,32,.5); }
   #fpHud .help { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: rgba(43,38,32,.7); color: #f4efe6; font-size: var(--fs-xs); text-align: center; white-space: nowrap; transition: opacity .6s; }
   #fpHud .help .zh { display: block; margin-top: 2px; font-size: var(--fs-xs); opacity: .9; }
-  body.signing :is(#fpHud, #quest, #note, #roomNote, #subs, #prog) { visibility: hidden; } /* r2 情节 #3 签字时画面上只留那页纸 */
+  body.signing :is(#fpHud, #quest, #note, #roomNote, #subs, #prog, #topBar, #envPanel, #menuOverlay) { visibility: hidden; } /* 签字时画面上只留那页纸 */
   #stick { position: fixed; left: 0; top: 0; width: 96px; height: 96px; border-radius: 50%; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .3s; background: rgba(43,38,32,.22); box-shadow: inset 0 0 0 1.5px rgba(244,239,230,.35); }
   #stick.on { opacity: 1; transition: opacity .12s; }
   #stick i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(244,239,230,.5); box-shadow: 0 0 0 1px rgba(43,38,32,.35); }
@@ -254,7 +303,7 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   #fpHud .resume { width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; } #fpHud .resume .keys { margin-top: 4px; opacity: .8; white-space: normal; } /* 第二行键位：窄窗口里折行，不撑出屏幕 */
   #fpHud:not(.live, .touch) .resume { opacity: 1; transition-delay: .4s; } /* 指针锁放开了（Esc、切窗口）：准星处提示点画面继续（UX1）；刚请求锁的一瞬间不闪 */
   #fpHud:not(.live, .touch) .help { opacity: 0; } /* 放锁时只留准星处那一句：操作说明开头也写着「点画面开始」，两句同时出（交互 r3 #4）；说明行还可能被旁白、提示条藏掉，不能反过来只留它 */
-  body:has(#card:not([hidden]), #dlg:not([hidden]), #journal:not([hidden])) #fpHud .resume { opacity: 0; transition-delay: 0s; } /* 弹层开着时先让给弹层 */
+  body:has(#card:not([hidden]), #dlg:not([hidden]), #journal:not([hidden]), #menuOverlay:not([hidden]), #envPanel:not([hidden])) #fpHud .resume { opacity: 0; transition-delay: 0s; } /* 弹层、菜单或环境面板开着时先让位 */
   body:has(#note.on) #tip.dup { display: none; }
   #tip:not([hidden]) { animation: tipIn .2s ease-out; } @keyframes tipIn { from { opacity: 0; } }
   @media (min-width: 601px) and (max-width: 1200px) { #fpHud .help { bottom: 128px; } body:has(#note.on, #roomNote.on) #fpHud .help { opacity: 0; } } /* 窄窗口：操作说明挪到任务行上面，别压在左下「遗稿」上（UX10，英文「§ Journal」右沿到 356px，让不开）；旁白、说明出来时先让开 */
@@ -288,42 +337,42 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   #rooms.fade { opacity: 0; pointer-events: none; }
   #rooms.bottom { position: static; transform: none; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 2px 10px; width: min(760px, calc(100vw - 32px)); }
   #rooms.bottom button { text-align: center; transform-origin: center; }
-  #skyPanel { width: min(320px, calc(100vw - 32px)); font-size: var(--fs-s); display: flex; flex-direction: column; gap: 10px; }
-  #skyPanel[hidden] { display: none; }
-  #skyPanel label { display: flex; flex-direction: column; gap: 4px; text-align: center; }
+  #skyPanel { width: 100%; font-size: var(--fs-xs); display: flex; flex-direction: column; gap: 9px; }
+  #skyPanel label { display: flex; flex-direction: column; gap: 4px; text-align: left; }
   #skyPanel input[type=range] { width: 100%; accent-color: #e8c89a; }
   #skyPresets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
-  #skyPresets button { padding: 4px 2px; font-size: var(--fs-xs); }
-  #skyPresets button.on { background: rgba(232,200,154,.3); border-color: #e8c89a; }
+  #skyPresets button { padding: 5px 2px; font-size: var(--fs-xs); }
+  #skyPresets button.on { background: rgba(232,200,154,.3); border-color: #e8c89a; color: #f5dfb9; }
   #skyPanel .row { display: flex; gap: 6px; }
   #skyPanel select { flex: 1; }
   #skyPanel select option { color: var(--ink); text-shadow: none; }
-  /* 天气：按钮和时间按钮并排，面板同款往上展开 */
-  #skyL .btns { display: flex; gap: 10px; align-items: baseline; border-radius: 6px; background: rgba(43,38,32,.7); } /* 提示条同款深底、再深一档（.6 压雪地只到 4.4:1）：第 2、3 天白字压雪地只有 1.3:1（UX2） */
-  #skyL .btns button { white-space: nowrap; }
+  /* 左下角：仅保留稽查随身「遗稿」按钮 */
+  #skyL .btns { display: flex; align-items: center; }
+  #skyL .btns button { white-space: nowrap; background: rgba(24,21,18,.72); border: 1px solid rgba(244,239,230,.22); border-radius: 6px; padding: 6px 12px; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  #skyL .btns button:hover { background: rgba(36,31,26,.88); border-color: rgba(244,239,230,.42); }
+  #skyL .btns button[hidden] { display: none; }
   #skyClock { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
-  #skyL #wxBtn { border: 0; font-size: var(--fs-m); letter-spacing: 1px; }
-  /* 天气图标：抽象细线 SVG（WX_ICON），描边跟文字颜色，阴影用 drop-shadow 补上（SVG 不吃 text-shadow） */
-  #wxIco { display: inline-block; width: 1.2em; height: 1.2em; margin-right: .4em; vertical-align: -.25em; }
-  #wxIco svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round;
-    filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.75)); }
+  /* 天气图标：抽象细线 SVG（WX_ICON），描边跟文字颜色 */
+  #wxIco { display: inline-block; width: 1.25em; height: 1.25em; flex: none; }
+  #wxIco svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
   #wxIco svg .f { fill: currentColor; stroke: none; }
-  /* 遗稿：解锁后在天气旁边；章节号 § 用 IM Fell（汇文子集里没有这个字形） */
-  #skyL #jBtn.pulse { animation: jPulse 1.8s ease-in-out infinite; } @keyframes jPulse { 50% { background: rgba(255,255,255,.28); } } /* 第 1 夜遗稿悄悄解锁：按钮呼吸到玩家点开为止，代替原来的弹窗（文字经济 11-07 #3） */
+  /* 遗稿：章节号 § 用 IM Fell（汇文子集里没有这个字形） */
+  #skyL #jBtn.pulse { animation: jPulse 1.8s ease-in-out infinite; } @keyframes jPulse { 50% { background: rgba(232,200,154,.28); border-color: rgba(232,200,154,.65); } }
   #jBtn .sec { margin-right: .35em; font-family: "IM Fell English", Georgia, serif; }
-  #wxPanel { width: min(320px, calc(100vw - 32px)); display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-  #wxPanel[hidden] { display: none; }
+  #wxPanel { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   #wxPanel button { padding: 5px 2px; font-size: var(--fs-xs); }
-  #wxPanel button.on { background: rgba(232,200,154,.3); border-color: #e8c89a; }
+  #wxPanel button.on { background: rgba(232,200,154,.3); border-color: #e8c89a; color: #f5dfb9; }
   @media (max-width: 600px) { #subs, #note, #roomNote, #quest:not(.end) { z-index: 7; bottom: 106px; font-size: var(--fs-s); } #quest.end { bottom: 106px; } #fpHud .help { bottom: 150px; } #fpHud .help { width: calc(100vw - 32px); box-sizing: border-box; white-space: normal; } #prog { z-index: 7; bottom: 70px; } #opening .box { font-size: var(--fs-s); } }
   @media (max-width: 600px) { body:has(#card:not([hidden])) :is(#quest, #prog) { opacity: 0; } }
-  @media (max-width: 600px) { #card { left: 16px; top: 50%; transform: translateY(-50%); width: calc(100vw - 32px); max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px); } #rooms { right: 8px; gap: 2px; } #rooms button { font-size: var(--fs-s); padding: 2px 6px; } #rooms button .zh { font-size: var(--fs-xs); } #rooms.bottom { gap: 0 4px; } #skyPresets { grid-template-columns: repeat(3, 1fr); } #skyL .btns { flex-direction: column; align-items: flex-start; gap: 0; } #skyName { display: none; } }
-  /* 手机横屏（画面高 ≤500px，11-10 用户：手机上得横屏）：字幕、任务行压到左下那排按钮上面一行，不挡画面正中；房间列表改成右上一横排（竖排 6×44 比屏幕高）；卡片把高度用满 */
+  @media (max-width: 600px) { #card { left: 16px; top: 50%; transform: translateY(-50%); width: calc(100vw - 32px); max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px); } #rooms { right: 8px; gap: 2px; } #rooms button { font-size: var(--fs-s); padding: 2px 6px; } #rooms button .zh { font-size: var(--fs-xs); } #rooms.bottom { gap: 0 4px; } #skyPresets { grid-template-columns: repeat(3, 1fr); } #skyName { display: none; } }
+  /* 手机横屏（画面高 ≤500px）：字幕、任务行压到下方，房间列表在右上工具条下横排展开，环境面板自适应滚动 */
   @media (orientation: landscape) and (max-height: 500px) {
     #subs, #note, #roomNote, #quest, #quest.end { z-index: 7; bottom: 76px; font-size: var(--fs-s); max-width: min(560px, calc(100vw - 264px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); } body:has(#fpHud:not([hidden])) :is(#subs, #note, #roomNote, #quest) { bottom: 54px; }
     #prog { z-index: 7; bottom: 22px; } #fpHud .help { bottom: 92px; } #opening .box { font-size: var(--fs-s); line-height: 1.6; }
     body:has(#card:not([hidden])) :is(#quest, #prog) { opacity: 0; }
-    #roomList { top: 46px; right: 58px; margin-right: env(safe-area-inset-right, 0px); flex-direction: row; align-items: center; transform-origin: right center; } #viewBtn[hidden] ~ #roomList { top: 3px; }
+    #topBar { top: 8px; right: 8px; gap: 4px; }
+    #envPanel { top: 54px; right: 8px; max-height: calc(100dvh - 62px); padding: 10px 12px 12px; gap: 8px; }
+    #roomList { top: 54px; right: 8px; flex-direction: row; align-items: center; transform-origin: top right; }
     #roomList button { padding: 0 8px; white-space: nowrap; }
     #card:not(.side) { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
     #card.side { bottom: 8px; max-width: calc(100vw - 32px); } html[data-lang] #card.side p.zh { font-size: 13px; line-height: 1.5; } /* 纸下字幕：横屏高只有 ~340px，字幕压成两三行（js/props3d.js LAY.short） */
@@ -336,23 +385,9 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   #rot .arc { opacity: .5; } #rot .ph { transform-origin: 60px 60px; animation: rotPh 2.8s ease-in-out infinite; }
   @keyframes rotPh { 0%, 20% { transform: rotate(0deg); } 55%, 90% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
   @media (prefers-reduced-motion: reduce) { #rot .ph { animation: none; transform: rotate(-90deg); } }
-  #viewBtn { top: auto; right: 55px; bottom: 26px; margin-bottom: env(safe-area-inset-bottom, 0px); }
-  #roomBtn, #viewBtn[hidden] + #roomBtn { top: 3px; }
-  #roomList, #viewBtn[hidden] ~ #roomList { top: 48px; }
-  #skyL .btns { gap: 0; background: none; }
-  #skyL .btns button { background: rgba(43,38,32,.7); }
-  #skyL #skyBtn { margin-right: 5px; border-radius: 6px; }
-  #skyL #wxBtn { border-radius: 6px; }
-  #skyL #jBtn { margin-left: 4px; border-radius: 6px; }
-  body:has(#card.side:not([hidden])) #viewBtn { visibility: hidden; }
   @media (max-width: 480px) {
-    #viewBtn, #langBtn { bottom: 10px; }
-    #skyL { left: 6px; bottom: 10px; }
-    #skyL .btns { display: grid; grid-template-columns: repeat(2, max-content); gap: 2px; }
-    #skyL #skyBtn { grid-column: 1 / -1; justify-self: start; }
-    #skyL .btns button { padding-inline: 4px; }
-    #skyL #skyBtn, #skyL #jBtn { margin-inline: 0; }
-    body.model #by { bottom: 52px; }
+    #skyL { left: 8px; bottom: 10px; }
+    #topBar { top: 8px; right: 8px; gap: 4px; }
   }
 </style>
 </head>
@@ -372,17 +407,69 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   update();
 })();</script>
 <div id="loader"><div id="ldLine"></div><div id="ldSub"><span class="en">Three days · about 20 minutes</span><span class="zh">三天 · 约 20 分钟</span></div><div id="bar"><div></div></div><div id="pct">0%</div></div>
-<script>/* 试玩：?day=2 / ?day=3 写一份「前一夜记录读完」的存档（同无头 day2.py / day3.py），直接从那天早上开始；会覆盖真存档，只在本机 / 局域网或带 &debug 时生效（11-05 评审 #6：原来发布版也认） */ try { const d = +(location.search.match(/[?&]day=([23])\b/) || [])[1]; if (d && (/^(localhost|127\.|\[::1\]|10\.|172\.|192\.168\.)/.test(location.hostname) || /[?&]debug\b/.test(location.search))) { const f = ['opening', 'fire', 'letter', 'map', 'drawer', 'coat', 'boots', 'lantern', 'log', 'took', 'journal', 'notes1'].concat(d === 3 ? ['d2block', 'd2stake', 'd2blaze', 'd2cairn', 'd2light', 'log2', 'notes2'] : []); localStorage.setItem('cabin.game.v1', JSON.stringify({ day: d, found: f })); sessionStorage.setItem('cabin.nextDay', '1'); } } catch (e) { /* 存不了就照常从存档开始 */ }</script>
+<script>
+const cabinStart = (() => {
+  const params = new URLSearchParams(location.search);
+  const preview = /^(localhost|127\.|\[::1\]|10\.|172\.|192\.168\.)/.test(location.hostname) || params.has('debug');
+  const day = preview ? params.getAll('day').find(value => value === '2' || value === '3') : null;
+  const reset = params.has('reset');
+  return { reset, day: Number(day), consume() {
+    if (!reset && !day) return;
+    // Keep unrelated flags, duplicate values, encoding, and the fragment intact.
+    const rest = location.search.slice(1).split('&').filter(part => {
+      const p = new URLSearchParams(part);
+      return !p.has('reset') && !(day && ['2', '3'].includes(p.get('day')));
+    }).join('&');
+    history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  } };
+})();
+</script>
 <script>try { const rd = (f) => { try { return f(); } catch (e) { return null; } }, K = 'cabin.game.v1', s = rd(() => localStorage.getItem(K)) || rd(() => sessionStorage.getItem(K)) || rd(() => window.name.split('\n').find((l) => l.startsWith(K + '=')).slice(K.length + 1)); // 同 SAVE.get：local 禁了也读得到（r3 #6）
-  const g = /[?&]reset/.test(location.search) ? {} : JSON.parse(s || '{}') || {}, t = g.found && g.found.includes('ended') ? null : g.day >= 3 ? ['The Third Day', '第三天', 'The inspector says I was mistaken. I was not mistaken.', '稽查说是看错了。我没有看错。'] : g.day === 2 ? ['The Second Day', '第二天', 'Tomorrow the inspector will go out, east-north-east.', '明天稽查会出门，往东北偏东。'] : null; // 第 2、3 天的加载页是章节卡（11-10，动机评审 #3）：大字第几天 + 昨晚记录的最后一句（悬念接到第二天，原来是一句讲雾的话）+ 小字说进度存了（换天是最容易关网页的地方）
+  const g = cabinStart.reset ? {} : cabinStart.day ? { day: cabinStart.day } : JSON.parse(s || '{}') || {}, t = g.found && g.found.includes('ended') ? null : g.day >= 3 ? ['The Third Day', '第三天', 'The inspector says I was mistaken. I was not mistaken.', '稽查说是看错了。我没有看错。'] : g.day === 2 ? ['The Second Day', '第二天', 'Tomorrow the inspector will go out, east-north-east.', '明天稽查会出门，往东北偏东。'] : null; // 第 2、3 天的加载页是章节卡（11-10，动机评审 #3）：大字第几天 + 昨晚记录的最后一句（悬念接到第二天，原来是一句讲雾的话）+ 小字说进度存了（换天是最容易关网页的地方）
   if (t) { document.getElementById('ldLine').innerHTML = `<div class="ch"><span class="en">${t[0]}</span><span class="zh">${t[1]}</span></div><span class="en">${t[2]}</span><span class="zh">${t[3]}</span>`; document.getElementById('ldSub').innerHTML = '<span class="en">Your place is kept. Close this, and it will wait for you.</span><span class="zh">进度已存，关掉也能接着来。</span>'; }
   else document.getElementById('ldLine').innerHTML = '<div class="ch"><span class="en">The Surveyor&#39;s Cabin</span><span class="zh">无名测绘员的遗稿</span></div>'; // 第 1 天（和结局后重来）：章节卡的样子，标题 + 下面「三天 · 约 20 分钟」（11-11 Fable A9）
   if (g.found && g.found.some((k) => k.startsWith('endshow:'))) { const L = document.getElementById('loader'); L.classList.add('dark'); L.style.transitionDuration = '2.4s'; document.getElementById('ldSub').hidden = document.getElementById('ldLine').hidden = true; } // 刚选完结局：黑场不出字，载完慢慢淡入结局画面
-  if (sessionStorage.getItem('cabin.nextDay')) document.getElementById('loader').classList.add('dark'); } catch (e) { /* 读不到存档就用第 1 天那句 */ }</script>
+  if (!cabinStart.reset && (cabinStart.day || sessionStorage.getItem('cabin.nextDay'))) document.getElementById('loader').classList.add('dark'); } catch (e) { /* 读不到存档就用第 1 天那句 */ }</script>
 <script>/* 不认 importmap（iOS 16.4 以下）：整页起不来，加载页换成升级提示（r3 #8；不引 shim，shim 要联外网） */ if (!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) { document.getElementById('ldLine').innerHTML = '<span class="en">This browser is too old to open it. Please update to iOS 16.4 or later, or use a newer browser.</span><span class="zh">这个浏览器太旧，打不开。请升级到 iOS 16.4 以上，或换用新版浏览器。</span>'; for (const id of ['ldSub', 'bar', 'pct']) document.getElementById(id).hidden = true; }</script>
 <div id="title"><h1><span class="en">The Surveyor's Cabin</span><span class="zh">无名测绘员的遗稿</span></h1></div>
-<button id="viewBtn" hidden></button><button id="roomBtn" hidden></button><div id="roomList" class="shut"></div>
-<button id="langBtn" aria-label="中文 / English"><b class="l-zh">CN</b><b class="l-en">EN</b></button>
+<div id="topBar">
+  <button id="roomBtn" hidden></button>
+  <button id="viewBtn" hidden></button>
+  <button id="envBtn" aria-expanded="false" aria-controls="envPanel" aria-label="Atmosphere · 环境"><span id="wxIco" aria-hidden="true"></span><span id="wxName"><span class="en">Fair</span><span class="zh">晴</span></span><span class="sep" aria-hidden="true">·</span><span id="skyClock">9:00</span><span id="skyName" hidden> · <span class="en">Forenoon</span><span class="zh">上午</span></span></button>
+  <button id="muteBtn" aria-pressed="false" aria-label="Mute · 声音" title="M"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3.2L11 4v12l-4.3-3.5H3.5z"/><path class="s-on" d="M14 7.5a3.5 3.5 0 0 1 0 5M16 5.3a6.5 6.5 0 0 1 0 9.4"/><path class="s-off" d="M13.5 7.5l4 5M17.5 7.5l-4 5"/></svg></button>
+  <button id="menuBtn" aria-label="Menu · 菜单"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h13M3.5 10h13M3.5 14h13"/></svg><span class="en">Menu</span><span class="zh">菜单</span><span class="kbd" aria-hidden="true">Esc</span></button>
+</div>
+<div id="roomList" class="shut"></div>
+<div id="envPanel" hidden>
+  <div class="envHead"><span class="envTitle"><span class="en">Atmosphere</span><span class="zh">环境</span></span><button id="envReset"><span class="en">Story Default</span><span class="zh">恢复默认</span></button></div>
+  <div class="envSec"><span class="envLbl"><span class="en">Weather</span><span class="zh">天气</span></span><div id="wxPanel"></div></div>
+  <div class="envSec"><span class="envLbl"><span class="en">Time &amp; Sun</span><span class="zh">时刻与日光</span></span>
+    <div id="skyPanel">
+      <label><span class="en">The Hour</span><span class="zh">时刻</span><input type="range" id="skyHourIn" min="0" max="24" step="0.05" value="9"></label>
+      <div id="skyPresets"></div>
+      <div class="row"><button id="skyPlay">Stay the Hour</button>
+        <select id="skySpeed" aria-label="Pace of the day"><option value="120">A day in 2 min</option><option value="360" selected>A day in 6 min</option><option value="1440">A day in 24 min</option></select></div>
+      <label><span class="en">Bearing of the Sun</span><span class="zh">太阳方位</span><input type="range" id="skyBearing" min="0" max="360" step="1"></label>
+      <label><span class="en">Strength of the Sun</span><span class="zh">日光强弱</span><input type="range" id="skyStrength" min="0" max="2" step="0.05"></label>
+    </div>
+  </div>
+</div>
+<div id="menuOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+  <div class="menuBox" tabindex="-1">
+    <h2 id="menuTitle"><span class="en">The Surveyor's Cabin</span><span class="zh">无名测绘员的遗稿</span></h2>
+    <div class="menuPhase" id="menuPhase"></div>
+    <div class="menuBtns">
+      <button id="menuResume" class="primary"><span class="en">Resume</span><span class="zh">继续</span></button>
+      <button id="menuModel"></button>
+      <button id="menuEnv"><span class="en">Weather &amp; Time</span><span class="zh">天气与时刻</span></button>
+      <button id="menuLang"></button>
+      <button id="menuHelpBtn"><span class="en">Controls</span><span class="zh">操作说明</span></button>
+      <button id="menuRestart"><span class="en">Begin Again</span><span class="zh">重新开始</span></button>
+    </div>
+    <div id="menuHelp" hidden></div>
+    <div class="menuBy">Vibe Coding by Fxrc</div>
+  </div>
+</div>
 <div id="by">Vibe Coding by Fxrc</div>
 <div id="tip" hidden></div>
 <div id="cur" aria-hidden="true"><i class="r"></i><i class="d"></i></div>
@@ -412,18 +499,7 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   <button id="walkBtn" hidden><span class="en">Walk the Woods</span><span class="zh">出门走走</span></button>
 </div>
 <div id="skyL">
-  <div id="skyPanel" hidden>
-    <label><span class="en">The Hour</span><span class="zh">时刻</span><input type="range" id="skyHourIn" min="0" max="24" step="0.05" value="9"></label>
-    <div id="skyPresets"></div>
-    <div class="row"><button id="skyPlay">Stay the Hour</button>
-      <select id="skySpeed" aria-label="Pace of the day"><option value="120">A day in 2 min</option><option value="360" selected>A day in 6 min</option><option value="1440">A day in 24 min</option></select></div>
-    <label><span class="en">Bearing of the Sun</span><span class="zh">太阳方位</span><input type="range" id="skyBearing" min="0" max="360" step="1"></label>
-    <label><span class="en">Strength of the Sun</span><span class="zh">日光强弱</span><input type="range" id="skyStrength" min="0" max="2" step="0.05"></label>
-  </div>
-  <div id="wxPanel" hidden></div>
-  <div class="btns"><button id="skyBtn"><span id="skyClock">9:00</span><span id="skyName" hidden> · <span class="en">Forenoon</span><span class="zh">上午</span></span></button>
-    <button id="wxBtn"><span id="wxIco" aria-hidden="true"></span><span id="wxName"><span class="en">Fair</span><span class="zh">晴</span></span></button>
-    <button id="jBtn" class="wait"><span class="sec">§</span><span class="en">Papers</span><span class="zh">遗稿</span></button></div>
+  <div class="btns"><button id="jBtn" class="wait"><span class="sec">§</span><span class="en">Papers</span><span class="zh">遗稿</span></button></div>
 </div>
 <div id="roomNote"></div>
 <div id="quest"></div>
@@ -563,7 +639,7 @@ import { shared, share } from './js/state.js';
 import { terrain, terrainH, terrainSlope, sstep, makeGroundGeometry, applyTerrain, setBrook, brookAt, brookCutD, groundSpan, BROOK_WL, BROOK_BANK } from './js/terrain.js';
 import { paperMesh, agedPaper, handwrite, makeBook, inspectTick, inspecting, inspectBusy, inspectKind, inspectStart, inspectRelease, inspectDuo, sigDraw, inspectWatch, watchModel, refreshBookLanguage } from './js/props3d.js';
 import { WX_ZH, sky, skyEl, skyU, skyDome, cloudLum, indoorU, indoorShade, PANELS, wallU, updateSky, sunPace } from './js/time-of-day.js';
-import { audioTick, audioPreload, fadeMusicForMorning, fadeEndingMusic, carryMusicToMorning, audioStep, audioRung, setIce, sfx, sfxToggle, wheelGroan } from './js/audio.js';
+import { audioTick, audioPreload, fadeMusicForMorning, fadeEndingMusic, carryMusicToMorning, audioStep, audioRung, setIce, sfx, sfxToggle, wheelGroan, isMuted, toggleMute } from './js/audio.js';
 import { updateBirds } from './js/birds.js';
 import { LOG } from './js/playlog.js';
 import { volfog, volDraw, volTick, volShift, FOG_LAYER } from './js/volfog.js';
@@ -575,7 +651,8 @@ share({
   ground: () => ground, layers: () => layers, loader: () => loader, INFO: () => INFO, meshes: () => meshes, isShown: () => isShown,
   shadowDirty: [() => shadowDirty, (v) => { shadowDirty = v; }], x3: () => x3, _fpU: () => _fpU, chgTouch: () => chgTouch, worldBy: () => worldBy, game: () => game,
   HELD_LAYER: () => HELD_LAYER, LADDER: () => LADDER, ladderZ: () => ladderZ, ladderReady: () => ladderReady, gateOpen: () => gateOpen, ladderBusy: () => ladderBusy, _fpDn: () => _fpDn,
-  angDiff: () => angDiff, planWander: () => planWander, brookWheel: () => BROOK.wheel, brookSpin: () => BROOK.spin
+  angDiff: () => angDiff, planWander: () => planWander, brookWheel: () => BROOK.wheel, brookSpin: () => BROOK.spin,
+  onMute: () => onMuteChange, onEnvManual: () => onEnvManual
 });
 // ===== 公共底座：渲染器、场景、相机、视角控制、太阳光 → js/core.js =====
 let shadowDirty = true, shadowRoof = 0, shadowAt = 0; const shadowSun = new THREE.Vector3();
@@ -2714,12 +2791,14 @@ for (const r of ROOMS) {
 }
 for (const s of SCENES) {
   const b = document.createElement('button'); b.innerHTML = lbl(s.name, s.zh); b.dataset.room = s.name;
+  b.hidden = true;
   b.onclick = () => goScene(s);
   roomsBox.appendChild(b);
 }
 function goScene(s) { // 看模型：飞到屋外一处（码头 / 水轮）；从屋里出去、从另一处过来都行
   if (!home) return;
-  endIntro(true); if (fp) return;
+  if (!document.body.classList.contains('model') || fp) return;
+  endIntro(true);
   inside = null; select(null); endClose(); clearTimeout(idleTimer); spin = false;
   enterBtn.innerHTML = lbl('Enter the Cabin', '进屋'); enterBtn.classList.add('glow'); enterBtn.classList.remove('nogo'); showQuest();
   controls.enablePan = true; controls.enableZoom = true; controls.rotateSpeed = 1; controls.minDistance = 0; controls.maxDistance = Infinity; // 同 leaveCabin：飞完 fly.out 再收成 1–220m
@@ -2775,37 +2854,48 @@ function goRoom(r) {
     else { fly.look = lookPlan(fly.fromPos, fly.fromTgt, toPos, fly.toTgt); fly.dur = 0.9 + Math.abs(fly.look.dy) * 0.7; } // 已经站在这间：原地转回视角
   }
   for (const b of roomsBox.children) b.classList.toggle('on', b.dataset.room === r.name);
-  if (ROOM_NOTES[r.name]) showRoomNote(ROOM_NOTES[r.name], r.name); // 没有说明的房间别调：空句会清空排队的旁白
 }
 // —— 配音（2026-10-28，edge-tts 免费语音，生成脚本 tools/voice/make_voice.py）：voice/manifest.json 记「编号 → 毫秒」，编号 = 英文原句的 FNV-1a ——
 // 配音只有英文（用户定），中文界面也播英文、字幕停到念完；没生成的句子照原来计时。src = 'sub' / 'room' / 'note'，收哪块字幕只停哪块的声音
 const VOICE = { ms: null, a: null, src: '', until: 0, keep: false, wait: null, pre: new Map(), pool: [], primed: false };
+function applyVoiceMute() {
+  const m = isMuted();
+  if (VOICE.a) VOICE.a.muted = m;
+  if (VOICE.wait) VOICE.wait.muted = m;
+  for (const a of VOICE.pool) a.muted = m;
+  for (const a of VOICE.pre.values()) a.muted = m;
+}
+function onMuteChange(m) {
+  applyVoiceMute();
+  const b = $('muteBtn');
+  if (b) b.setAttribute('aria-pressed', String(!!m));
+}
 fetch('voice/manifest.json').then((r) => (r.ok ? r.json() : null)).then((m) => { VOICE.ms = m; if (m && opening) for (const o of OPENING) voicePre(o[0]); }).catch(() => { /* 没有配音就全按计时 */ });
 function vkey(t) { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); }
 function say(en, src, keep) { // en = 英文原句；返回字幕该停的毫秒数，0 = 没有配音；keep = 剧情台词，别的提示排在它后面
   LOG && en && LOG.ev('voice', en); stopVoice(); (window.__said ||= new Set()).add(en); // __said：试玩时出现过的句子，生成脚本拿来查漏
   const ms = en && VOICE.ms && VOICE.ms[vkey(en)];
   if (!ms) return 0;
-  const k = vkey(en), a = VOICE.a = voiceEl(k), t0 = performance.now(), tok = a.tok = {}; a.on = false; if (a.currentTime) a.currentTime = 0;
+  const k = vkey(en), a = VOICE.a = voiceEl(k), t0 = performance.now(), tok = a.tok = {}; a.on = false; a.muted = isMuted(); if (a.currentTime) a.currentTime = 0;
   a.play().catch(() => { if (VOICE.a === a && a.tok === tok) VOICE.wait = a; }); // 还没点过页面浏览器不让出声：等第一次点击
   a.addEventListener('playing', () => { if (a.tok !== tok) return; a.on = true; if (VOICE.a === a && performance.now() - t0 > 250) voiceRetime(); }, { once: true }); // 慢网 mp3 现下现播：字幕从声音真出来那刻起算，不然截句尾（11-07 声6）；tok：元素复用了，上一句没触发的监听别算到这句头上
   setTimeout(() => { if (VOICE.a === a && !a.on && VOICE.wait !== a) stopVoice(); }, ms + 600); // 字幕都放完了声音还没下好：这句不念了，别等字幕收了才冒出来
   Object.assign(VOICE, { src, keep: !!keep, dur: ms, until: performance.now() + ms });
   return ms + 700;
 }
-function voicePre(en) { const k = vkey(en); if (VOICE.ms?.[k] && !VOICE.pre.has(k)) { const a = new Audio(`voice/${k}.mp3`); a.preload = 'auto'; VOICE.pre.set(k, a); VOICE.pool.push(a); } } // 先下好：开场几句加载时就下
+function voicePre(en) { const k = vkey(en); if (VOICE.ms?.[k] && !VOICE.pre.has(k)) { const a = new Audio(`voice/${k}.mp3`); a.preload = 'auto'; a.muted = isMuted(); VOICE.pre.set(k, a); VOICE.pool.push(a); } } // 先下好：开场几句加载时就下
 // iOS Safari 每个 <audio> 要各自在点击里 play() 过一次才许出声（11-10 iPhone 试玩：开场只响了前两句）。所以配音不再每句 new Audio：
 // 第一次点 / 按键时把池里所有元素静音放一下就停（primeVoice），之后每句从池里挑一个空闲的换 src 复用；池里没空闲的才 new（那句在 iOS 上可能要等下一次点击）
 function voiceEl(k) {
-  const pre = VOICE.pre.get(k); if (pre) { VOICE.pre.delete(k); return pre; }
+  const pre = VOICE.pre.get(k); if (pre) { VOICE.pre.delete(k); pre.muted = isMuted(); return pre; }
   const free = VOICE.pool.find((a) => a !== VOICE.a && a !== VOICE.wait && !a.held && ![...VOICE.pre.values()].includes(a));
-  const a = free || new Audio(); a.src = `voice/${k}.mp3`; if (!free && VOICE.pool.length < 8) VOICE.pool.push(a); return a;
+  const a = free || new Audio(); a.src = `voice/${k}.mp3`; a.muted = isMuted(); if (!free && VOICE.pool.length < 8) VOICE.pool.push(a); return a;
 }
 const VOICE_SILENT = 'data:audio/wav;base64,UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YRAAAACAgICAgICAgICAgICAgICA';
 function primeVoice() {
   if (VOICE.primed) return; VOICE.primed = true;
-  while (VOICE.pool.length < 4) { const a = new Audio(VOICE_SILENT); VOICE.pool.push(a); }
-  for (const a of VOICE.pool) if (a !== VOICE.a) { a.muted = true; a.play().then(() => { if (VOICE.a !== a) { a.pause(); a.currentTime = 0; } }).catch(() => {}).finally(() => { a.muted = false; }); } // 静音放着、play 回来再停：同步 pause 也会冒出 playing、可能漏一丝声
+  while (VOICE.pool.length < 4) { const a = new Audio(VOICE_SILENT); a.muted = isMuted(); VOICE.pool.push(a); }
+  for (const a of VOICE.pool) if (a !== VOICE.a) { a.muted = true; a.play().then(() => { if (VOICE.a !== a) { a.pause(); a.currentTime = 0; } }).catch(() => {}).finally(() => { a.muted = isMuted(); }); } // 静音放着、play 回来再停：同步 pause 也会冒出 playing、可能漏一丝声
 }
 function stopVoice(src) { if (VOICE.a && (!src || VOICE.src === src)) { VOICE.a.pause(); VOICE.a = null; VOICE.until = 0; } }
 function unlockVoice(e) { // 浏览器在第一次点击 / 按键前不让出声：这一下把被拦的那句从头放，字幕重新计时；这一下不算跳过（justUnlocked）
@@ -2846,7 +2936,7 @@ function holdNote() { // 线索卡片打开：正在念的旁白停在这里，�
 function pumpNote() {
   clearTimeout(pumpT);
   const now = performance.now();
-  if (!$('card').hidden || $('subs').classList.contains('on') || (opening && !opening.card)) { pumpT = setTimeout(pumpNote, 500); return; } // 线索卡片开着、开场字幕在放（字幕优先级最高，会盖住它）（如「他什么都没带」跟卡片同时来）：排队，关了再出
+  if (!$('card').hidden || !journal.hidden || !$('menuOverlay').hidden || $('subs').classList.contains('on') || (opening && !opening.card)) { pumpT = setTimeout(pumpNote, 500); return; } // 线索卡片、遗稿、菜单或开场字幕开着：排队，关了再出
   const busy = Math.max(noteEnd, VOICE.a ? VOICE.until : 0); // 别的声音（物件说明、开场字幕）在念也等
   if (now < busy) { pumpT = setTimeout(pumpNote, busy - now + 300); return; }
   let it;
@@ -2860,7 +2950,7 @@ function pumpNote() {
   el.classList.add('on');
   noteCur = it; (window.__noteLog ||= []).push(text[0]); if (!it.held) auditSay(it); // __noteLog：无头测试数同时出现的旁白
   const h = it.held; delete it.held; if (h && h.a) h.a.held = false;
-  if (h && h.a) { VOICE.a = h.a; Object.assign(VOICE, { src: 'room', keep: !it.room, dur: Math.max(0, h.left - 700), until: now + h.left }); h.a.play().catch(() => { VOICE.wait = h.a; }); } // 卡片关了：从停下的地方接着念
+  if (h && h.a) { h.a.muted = isMuted(); VOICE.a = h.a; Object.assign(VOICE, { src: 'room', keep: !it.room, dur: Math.max(0, h.left - 700), until: now + h.left }); h.a.play().catch(() => { VOICE.wait = h.a; }); } // 卡片或遗稿关了：从停下的地方接着念
   if (!h) it.at = performance.now();
   const ms = h ? h.left : say(text[0], 'room', !it.room) || 7000;
   noteEnd = performance.now() + ms; clearTimeout(noteTimer); noteTimer = setTimeout(() => { el.classList.remove('on'); noteCur = null; pumpNote(); }, ms);
@@ -2872,9 +2962,22 @@ $('roomNote').onclick = (e) => { e.stopPropagation(); endRoomNote(); pumpNote();
 $('note').onclick = (e) => { e.stopPropagation(); showNote(null); };
 // Journal：整页阅读序章、测绘员、各房间、终章
 const journal = $('journal');
-$('jBtn').onclick = () => { $('jBtn').classList.remove('pulse'); for (const [q] of PANELS) q.hidden = true; journal.hidden = false; journal.scrollTop = 0; journal.tabIndex = -1; journal.focus(); };
-journal.querySelector('.x').onclick = () => { journal.hidden = true; };
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !journal.hidden) { journal.hidden = true; e.cabinClosed = true; } }); // 标记：这次 Esc 已用来关遗稿，第一人称别再退出
+let journalReturnEnd = null;
+function closeJournal() {
+  if (journal.hidden) return;
+  journal.hidden = true;
+  if (journalReturnEnd !== null) { const k = journalReturnEnd; journalReturnEnd = null; endAsk(k); return; }
+  pumpNote();
+}
+$('jBtn').onclick = () => {
+  $('jBtn').classList.remove('pulse');
+  for (const [q, b] of PANELS) { q.hidden = true; b?.setAttribute('aria-expanded', 'false'); }
+  $('menuOverlay').hidden = true;
+  holdNote();
+  journal.hidden = false; journal.scrollTop = 0; journal.tabIndex = -1; journal.focus();
+};
+journal.querySelector('.x').onclick = closeJournal;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !journal.hidden) { closeJournal(); e.cabinClosed = true; } }); // 标记：这次 Esc 已用来关遗稿，第一人称别再退出
 // 屋里原地环顾：相机站定不动，目标点放在视线前方 LOOK_R 处，OrbitControls 绕它转 = 只转头，
 // 位置和高度基本不变（原来绕 0.3–2.5m 外的目标点公转，转着转着就穿墙、钻进家具）。屋里缩放改成滚轮调视场角。
 const LOOK_R = 0.05;
@@ -2883,8 +2986,8 @@ function lookAround() {
   controls.target.copy(camera.position).addScaledVector(dir, LOOK_R);
   controls.minDistance = controls.maxDistance = LOOK_R; controls.rotateSpeed = 0.5; // 转头比绕物体转慢一点
 }
-renderer.domElement.addEventListener('wheel', (e) => { // 屋里滚轮 = 调视场角（相机不动）
-  if (!inside || fly || !card.hidden) return; // 卡片开着：滚轮是翻卡片
+renderer.domElement.addEventListener('wheel', (e) => { // 屋里滚轮 = 调视场角（仅模型查看模式，第一人称不改视场角）
+  if (!inside || fly || fp || !card.hidden) return; // 卡片开着：滚轮是翻卡片
   camera.fov = THREE.MathUtils.clamp(camera.fov + e.deltaY * 0.03, 30, 90); camera.updateProjectionMatrix();
 }, { passive: true });
 const veilEl = document.getElementById('veil'); // 黑幕（现在没有路线用它，渲染循环里保持为 0）
@@ -2916,9 +3019,10 @@ function leaveCabin() {
 // 房间列表的位置：'bottom' = 屋外选房间（放进 #sky、进屋按钮上方横排），'side' = 屋里（右侧竖排），null = 收起。
 // 换位置先淡出 .28 秒再挪、再淡入；#sky 有 transform，右侧那种 fixed 定位不能放在它里面，所以是挪 DOM
 const skyBox = document.getElementById('sky');
-const viewList = () => (SLICE && game.day === 1 ? 'side' : null); // 看模型（第 1 天切片里的鸟瞰）：屋外也留着右侧列表，里面有屋外两处（SCENES）
+const viewList = () => (SLICE && document.body.classList.contains('model') ? 'side' : null); // 看模型模式：右侧常驻房间列表（全天数可用）
 let roomsT = 0, roomsAt = null, roomsWant = null; // roomsAt = 现在摆在哪，roomsWant = 要去哪（淡出途中两者不同）
 function placeRooms(mode) {
+  for (const s of SCENES) roomsBox.querySelector(`[data-room="${s.name}"]`).hidden = !document.body.classList.contains('model') || x3.shifted;
   roomsWant = mode; clearTimeout(roomsT);
   if (mode === roomsAt) { if (mode) roomsBox.classList.remove('fade'); return; } // 淡出途中又改回原处：取消，淡回来
   const put = () => {
@@ -3267,7 +3371,16 @@ const PAST = {
   clear() { try { localStorage.removeItem(PAST_KEY); } catch (e) { /* 清不掉就算了 */ } try { sessionStorage.removeItem(PAST_KEY); } catch (e) { /* 同上 */ } WN.set(PAST_KEY, null); },
 };
 const game = (() => {
-  if (/[?&]reset\b/.test(location.search)) { SAVE.clear(); PAST.clear(); }
+  if (cabinStart.reset) {
+    SAVE.clear(); PAST.clear();
+    try { sessionStorage.removeItem('cabin.nextDay'); } catch (e) { /* Storage may be disabled. */ }
+  } else if (cabinStart.day) {
+    const found = ['opening', ...DAY1_NEED, 'drawer', 'coat', 'boots', 'lantern', 'log', 'took', 'journal', 'notes1'];
+    if (cabinStart.day === 3) found.push('d2block', 'd2stake', 'd2blaze', 'd2cairn', 'd2light', 'log2', 'wheel0', 'wheel2', 'notes2');
+    SAVE.set(JSON.stringify({ v: 2, day: cabinStart.day, found }));
+    try { sessionStorage.setItem('cabin.nextDay', '1'); } catch (e) { /* The preview save is still available. */ }
+  }
+  cabinStart.consume();
   let s = null; try { s = JSON.parse(SAVE.get()); } catch (e) { s = null; }
   if (!s || typeof s !== 'object') s = null;
   const str = (a) => (Array.isArray(a) ? a.filter((k) => typeof k === 'string') : []); // 坏存档里混进数字、null、对象：只留字符串（不然 k.startsWith 报错，停在 84%）
@@ -3276,7 +3389,8 @@ const game = (() => {
     lights: s?.lights || null, seen: new Set(seen.filter((k) => k !== 'stove' && k !== 'desk' && k !== 'help')), stoveSeen: seen.includes('stove'), deskSeen: seen.includes('desk'), helpSeen: seen.includes('help'),
     snap: str(s && s.snap) }; // snap：站在 ✕ 门廊下那一刻的 found（进 ✕ 时存、选结局时更新），通关后「回到另一间屋的门廊下」载入它（r3 #15）
   g.entered = g.seen.size > 0;
-  if (g.found.has('fire') && !g.found.has('page')) g.found.add('page'); // v2 之前的存档没有这页纸
+  if (s && !Object.hasOwn(s, 'v') && g.found.has('fire')) g.found.add('page'); // Older saves predate the desk page.
+  g.lastEnd = ['stay', 'page', 'back', 'hidden'].includes(s?.lastEnd) ? s.lastEnd : g.found.has('end_stay') ? 'stay' : g.found.has('end_back') ? 'back' : null;
   g.night = g.day >= 3 ? false : g.day >= 2 ? g.found.has('log2') : DAY1_NEED.every((k) => g.found.has(k)) && !(g.found.has('lback0') && !g.found.has('lback')); // 第 2 天：回屋读到日志中段才天黑；第 1 天信放回炉膛了还没看见也不黑（同 day1Done）
   if (g.night) g.found.add('journal'); // 老存档：第 1 天已找齐但没弹过「解锁遗稿」，直接算解锁
   const ends = [...g.found].filter((k) => k.startsWith('end_')), past = PAST.get(); if (ends.some((k) => !past.includes(k))) PAST.add(ends.filter((k) => !past.includes(k))); // 这个功能之前通关的存档、别处加的 end_* 变体：补记
@@ -3286,7 +3400,7 @@ const game = (() => {
 function saveGame() {
   if (game.lightsReady && !x3.on && !game.found.has('ended'))
     game.lights = Object.fromEntries([...toggles].filter(([name])=>ELECTRIC.test(name)).map(([name,t])=>[name,t.on]));
-  SAVE.set(JSON.stringify({ day: game.day, found: [...game.found], wear: game.wear, lights: game.lights, seen: [...game.seen, ...(game.stoveSeen ? ['stove'] : []), ...(game.deskSeen ? ['desk'] : []), ...(game.helpSeen ? ['help'] : [])], ...(game.snap.length ? { snap: game.snap } : {}) })); }
+  SAVE.set(JSON.stringify({ v: 2, day: game.day, found: [...game.found], lastEnd: game.lastEnd, wear: game.wear, lights: game.lights, seen: [...game.seen, ...(game.stoveSeen ? ['stove'] : []), ...(game.deskSeen ? ['desk'] : []), ...(game.helpSeen ? ['help'] : [])], ...(game.snap.length ? { snap: game.snap } : {}) })); }
 // Journal「第一天」：键 → [英标题, 中标题, 英, 中]，按这个顺序列出已找到的
 const DAY1_TEXT = {
   page: ['A Page on the Desk', '书桌上的一页纸', 'A page of inquiry notes, in the clerk\'s hand, lying on the desk before she had sat down to it: "The inspector lit the stove. In the firebox, a letter not burnt through."', '书桌上压着一页调查记录，是书记员的笔迹，可她还没坐下来写过：“稽查生了火。炉膛里有一封没烧完的信。”'],
@@ -3380,10 +3494,12 @@ function showQuest() {
 // —— 居中小弹窗（解锁遗稿、继续 / 重来）：样式同线索卡片；btns = [[英, 中, 点了做什么], …]，点哪个都先关窗 ——
 function dialog(title, text, btns) {
   const d = $('dlg'), box = d.querySelector('.box'); if (/^The clerk[: ]/.test(title[0])) auditSay({ text: title, chk: { who: 'clerk' } }); // 她开口的弹窗（指烟后回她、结局问话）也审
+  for (const [q, b] of PANELS) { q.hidden = true; b?.setAttribute('aria-expanded', 'false'); }
+  $('menuOverlay').hidden = true;
   box.innerHTML = `<h2 id="dlgTitle">${lbl(...title)}</h2>${text[0] ? `<p>${lbl(...text)}</p>` : ''}<div class="row"></div>`; // 没有正文就只留标题和按钮
-  for (const [en, zh, fn] of btns) { const b = document.createElement('button'); b.innerHTML = lbl(en, zh); b.onclick = () => { d.hidden = true; if (fn) fn(); if (d.hidden && fp && !touchFP && !document.pointerLockElement) canvas.requestPointerLock?.()?.catch?.(() => {}); }; box.lastChild.append(b); } // 第一人称点完按钮接着锁回鼠标，不用再点一下画面（UX7）；按钮里又开了下一个弹窗就不锁
+  for (const [en, zh, fn] of btns) { const b = document.createElement('button'); b.innerHTML = lbl(en, zh); b.onclick = () => { d.hidden = true; if (fn) fn(); if (d.hidden && journal.hidden && $('menuOverlay').hidden && $('envPanel').hidden && fp && !touchFP && !document.pointerLockElement) canvas.requestPointerLock?.()?.catch?.(() => {}); }; box.lastChild.append(b); } // 第一人称点完按钮接着锁回鼠标，不用再点一下画面（UX7）；按钮里又开了弹窗/遗稿/菜单就不锁
+  d.hidden = false; // 先置可见再放锁，避免 pointerlockchange 误判为手动 Esc 暂停
   if (document.pointerLockElement) document.exitPointerLock(); // 第一人称：放出鼠标才点得到按钮
-  d.hidden = false;
   const bs = box.querySelectorAll('button'); if (bs.length === 1) bs[0].focus(); else { box.tabIndex = -1; box.focus(); } // 只用键盘：一个按钮直接聚焦，Enter 就点；多个（结局三选一）聚焦弹窗本身，Tab 才到按钮，不替玩家选
 }
 function glLost() { if (glLost.on) return; glLost.on = true; dialog(['The picture was lost', '画面丢了'], ['Your progress is saved.', '进度已保存。'], [['Reload', '重新载入', () => location.reload()]]); } // iOS 内存紧张、切后台回来时 WebGL 画布被清掉，整屏白/黑：给一个重新载入（进度在存档里；r3 兼容 #2）
@@ -3466,7 +3582,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && opening && openin
 function isClue(name) { // 第 1 天的线索物件（找到后再点也算）、夜里的书桌：卡片居中、要手动关
   const t = infoOf(name)?.[0];
   if (game.day >= 3) return x3.on ? ['xcoat', 'xwatch', 'xnotes', 'xfire'].some((k) => X_CARDS[k][0] === t) || ['Coat Rail & Greatcoat', 'Boots & Bench', 'Lantern', 'Night Table', 'Washstand & Hand Towel', 'Writing Desk, Chair & Wall Lamp', 'Map', 'Bookcase', 'Rocking Chair', 'The Fire', 'Cast-Iron Stove'].includes(t) || name === 'x_light' : name === 'd3_spruce';
-  if (game.day >= 2) return name.startsWith('d2_') || (game.night && t === 'Writing Desk, Chair & Wall Lamp');
+  if (game.day >= 2) return name.startsWith('d2_') || (game.night && t === 'Writing Desk, Chair & Wall Lamp') || (t === 'Bookcase' && game.found.has('log2'));
   return name === 'stove_letter' || name === 'desk_page' || name.startsWith('desk_drawer') || ['Map', 'Night Table', 'Washstand & Hand Towel', 'Bookcase', 'Coat Rail & Greatcoat', 'Boots & Bench', 'Lantern'].includes(t)
     || (game.night && t === 'Writing Desk, Chair & Wall Lamp');
 }
@@ -4095,7 +4211,8 @@ function renderJournal() { // 开场一直在；找到工作日志才有序章�
       for (const k of k2) { const t = DAY2_TEXT[k]; add('h4', zh ? t[1] : t[0]); for (const para of (zh ? t[3] : t[2]).split('\n\n')) add('p', para); }
     }
     if (game.day >= 3) { // 第三天
-      const k3 = Object.keys(DAY3_TEXT).filter((k) => f.has(k));
+      // Old saves kept group credit and sometimes the exact first observation (xd:*).
+      const k3 = Object.keys(DAY3_TEXT).filter((k) => f.has(k) || (k.startsWith('seen:') && f.has('xd:' + k.slice(5))));
       if (k3.length) add('h3', zh ? '第三天' : 'The Third Day');
       for (const k of k3) { const t = DAY3_TEXT[k]; add('h4', zh ? t[1] : t[0]); for (const para of (zh ? t[3] : t[2]).split('\n\n')) add('p', para); }
     }
@@ -4310,6 +4427,7 @@ const smokeUp = () => game.day === 2 && DAY2_NEED.every((k) => game.found.has(k)
 function gameSeen2(name, title, add, got) {
   let over = null;
   if (D2_KEY[name]) { add(D2_KEY[name]); over = D2_CARDS[name]; }
+  if (title === 'Bookcase' && game.found.has('log2')) over = LOG2_CARD;
   if (game.night && !game.dusk && game.found.has('wheel2') && (title === 'Writing Desk, Chair & Wall Lamp' || name === 'person_woman')) { add('notes2'); over = NOTES2_CARD; } // 断电那段先去溪边（wheel2）
   else if (name === 'person_woman') { const z = STORY_ZH['The Clerk|Loft']; over = ['The Clerk', 'Parlour', z[0], STORY['The Clerk|Loft'], z[1].replace(/^[^。]*。/, ''), INFO.person_woman[2]]; }
   gameSeen.got = got.length;
@@ -4336,7 +4454,7 @@ function dayStartNote() { // 第二天早上：两句开场（第 1 天的旧存
 const D2_CLOCK = { hours: [9.5, 12, 14, 16, 17.5], sun: 0.7 }; // 第 2 天的钟点跟着认出了几样记号走（0–4 样）；sun = 太阳在天上每秒最多走几度。11-12 用户：四样找齐时 10 秒内从 9:30 转到 17:30，太阳每秒掉 13°，像 bug
 window.cabinClock = D2_CLOCK; // 调试 / 无头流程调快
 const d2Hour = () => D2_CLOCK.hours[DAY2_NEED.filter((k) => game.found.has(k)).length];
-function d2Clock() { sky.play = false; sky.goal = d2Hour(); sky.goalRate = (h) => sunPace(D2_CLOCK.sun)(h); } // 天慢慢往后走，不跳
+function d2Clock() { sky.play = false; sky.goal = d2Hour(); sky.goalRate = (h) => sunPace(D2_CLOCK.sun)(h); envOverride.time = false; syncEnvBadge(); } // 天慢慢往后走，不跳
 function startNight2() { // 她在书架前把日志翻到中段、卡片弹出：天黑，她走去书桌、点壁灯，坐下那一刻才是「书记员在写」（11-11 world #3）
   game.night = game.dusk = true; showQuest();
   setTimeout(() => { sky.play = false; sky.goal = 21; sky.goalRate = 1; clerkToDesk(nightSeated); }, 2500);
@@ -4983,11 +5101,11 @@ const X_CARDS = { // 四处不同：卡片只写看到的，不写「它说明�
 const X_NOTE0 = [X_CARDS.xnotes[3], X_CARDS.xnotes[4]];
 const X_DID = { coat: ['The inspector came in, and looked first at the coat rail.', '稽查一进门，先看了衣帽架。'], watch: ['The inspector went up to the loft, and opened the night-table drawer.', '稽查上了阁楼，拉开床头柜的抽屉。'],
   fire: ['The inspector stood a while before the stove.', '稽查在炉子前站了一会儿。'], rocker: ['The inspector stood a while by the rocking chair.', '稽查在摇椅边站了一会儿。'], basin: ['The inspector went to the washstand.', '稽查走到洗脸架前。'],
-  log: ['The inspector took the field log down from the shelf.', '稽查从书架上取下了日志。'], none: ['The inspector came in, and came straight to read this page.', '稽查一进门，就来看这一页。'] };
+  log: ['The inspector took the field log down from the shelf.', '稽查从书架上取下了日志。'], map: ['The inspector looked at the map on the wall.', '稽查看了墙上的地图。'], none: ['The inspector came in, and came straight to read this page.', '稽查一进门，就来看这一页。'], unknown: ['The inspector came to the desk.', '稽查来到书桌前。'] };
 function xNotesSay() { // 改 X_CARDS.xnotes / DAY3_TEXT.xnotes 的正文（同 xWatchSay 的做法）；✕ 那页纸已经摆上桌、末句变了就重画
-  const f = [...game.found], xd = f.find((k) => k.startsWith('xd:')), i = f.indexOf('xnotes'), old = { xcoat: 'coat', xwatch: 'watch', xfire: 'fire', log3: 'log' }; // 没有 xd: 的旧存档：按读这页之前先找到的那个键
-  const s = X_DID[xd ? xd.slice(3) : old[(i < 0 ? f : f.slice(0, i)).find((k) => old[k])]] || X_DID.none;
-  X_CARDS.xnotes[3] = DAY3_TEXT.xnotes[2] = X_NOTE0[0] + ' ' + s[0]; X_CARDS.xnotes[4] = DAY3_TEXT.xnotes[3] = X_NOTE0[1] + s[1];
+  const xd = [...game.found].find((k) => k.startsWith('xd:'));
+  const s = xd ? X_DID[xd.slice(3)] || X_DID.unknown : X_NEED.some(k => game.found.has(k)) || game.found.has('log3') ? X_DID.unknown : X_DID.none;
+  X_CARDS.xnotes[3] = DAY3_TEXT['seen:desk'][2] = X_NOTE0[0] + ' ' + s[0]; X_CARDS.xnotes[4] = DAY3_TEXT['seen:desk'][3] = X_NOTE0[1] + s[1];
   const m = x3.on && layers.get('desk_notes')?.children[0]; if (m && m.userData.did && m.userData.did !== s) { m.userData.did = s; m.userData.repaint(); }
   return s;
 }
@@ -5001,8 +5119,11 @@ const DAY3_TEXT = { // Journal「第三天」：键 → [英标题, 中标题, �
   xarrive: ['At the ✕', '✕ 那里', GAME_TEXT.xArrive[1], GAME_TEXT.xArrive[2]],
   xcoat: ['A Bare Coat Rail', '空的衣帽架', X_CARDS.xcoat[3], X_CARDS.xcoat[4]],
   xwatch: ['The Watch Is Going', '怀表在走', X_CARDS.xwatch[3], X_CARDS.xwatch[4]],
-  xnotes: ['A Page Dated Today', '写着今天的调查记录', X_CARDS.xnotes[3], X_CARDS.xnotes[4]],
-  xfire: ['A Fire, and No One', '炉火和空屋', X_CARDS.xfire[3], X_CARDS.xfire[4]],
+  'seen:desk': ['A Page Dated Today', '写着今天的调查记录', X_CARDS.xnotes[3], X_CARDS.xnotes[4]],
+  'seen:map': [X_MAP[0], X_MAP[2], X_MAP[3], X_MAP[4]],
+  'seen:basin': [X_BASIN[0], X_BASIN[2], X_BASIN[3], X_BASIN[4]],
+  'seen:fire': ['The Fire', '炉火', 'The fire is burning in the stove.', '炉火烧着。'],
+  'seen:rocker': ['The Rocking Chair', '摇椅', 'Up in the loft, the rocking chair is rocking.', '楼上的摇椅在摇。'],
   log3: ['Field Log, Last Part', '工作日志 · 后段', GAME_TEXT.log3[1], GAME_TEXT.log3[2]],
   xlook: ['From the Other Porch', '另一间屋的门廊下', GAME_TEXT.xLook[1], GAME_TEXT.xLook[2]],
   end_back: [END_TITLE.endBack[0], END_TITLE.endBack[1], GAME_TEXT.endBack[1], GAME_TEXT.endBack[2]],
@@ -5040,16 +5161,20 @@ function gameSeen3(name, title, add, got) {
   let over = null;
   if (x3.on) {
     const f0 = game.found, first = !f0.has('xnotes') && ![...f0].some((k) => k.startsWith('xd:')), did = ['Coat Rail & Greatcoat', 'Coat Rail', 'Boots & Bench', 'Lantern'].includes(title) ? 'coat' : title === 'Night Table' ? 'watch' : title === 'Washstand & Hand Towel' ? 'basin' : title === 'Bookcase' ? 'log' : title === 'Rocking Chair' ? 'rocker' : (/^stove_/.test(name) && title !== 'Kettle & Reservoir') || title === 'The Fire' || title === 'Cast-Iron Stove' ? 'fire' : '';
-    if (first && did) f0.add('xd:' + did); // r2 #1：读那页之前先碰的第一件（xNotesSay 拼末句）
+    if (first && (did || title === 'Map' || title === 'Writing Desk, Chair & Wall Lamp')) {
+      // Without an exact observation, a legacy discovery group cannot identify the first object.
+      const previous = X_NEED.some(k => f0.has(k)) || f0.has('log3');
+      f0.add('xd:' + (previous ? 'unknown' : did || (title === 'Map' ? 'map' : 'none')));
+    }
     if (['Coat Rail & Greatcoat', 'Coat Rail', 'Boots & Bench', 'Lantern'].includes(title)) { add('xcoat'); over = X_CARDS.xcoat; } // 'Coat Rail'：大衣穿在身上时的名字（GEAR_RAIL）
     else if (title === 'Night Table') { const r = xWatchSay(xClock()); if (!game.found.has('xwatch')) game.found.add('xw:' + r); add('xwatch'); over = X_CARDS.xwatch; } // 卡片写此刻钟点；遗稿记第一次看到的那个（xw:分钟）
-    else if (title === 'Washstand & Hand Towel') { add('xfire'); over = X_BASIN; } // 叙事评审 11-04 #5：和炉火、摇椅同一处（有人在这儿过日子），第 1 天那盆冰在这里回收
-    else if (title === 'Writing Desk, Chair & Wall Lamp') { add('xnotes'); xNotesSay(); over = X_CARDS.xnotes; }
-    else if (title === 'Map') { add('xnotes'); over = X_MAP; }
+    else if (title === 'Washstand & Hand Towel') { add('xfire'); add('seen:basin'); over = X_BASIN; }
+    else if (title === 'Writing Desk, Chair & Wall Lamp') { add('xnotes'); add('seen:desk'); xNotesSay(); over = X_CARDS.xnotes; }
+    else if (title === 'Map') { add('xnotes'); add('seen:map'); over = X_MAP; }
     else if (title === 'Bookcase') { add('log3'); over = LOG3_CARD; } // 日志后段：选读，不算四处之一
-    else if ((/^stove_/.test(name) && title !== 'Kettle & Reservoir') || title === 'Rocking Chair' || title === 'The Fire' || title === 'Cast-Iron Stove') { add('xfire'); over = X_CARDS.xfire; }
+    else if (did === 'fire' || did === 'rocker') { add('xfire'); add('seen:' + did); over = X_CARDS.xfire; }
     else if (name === 'x_light') add('xlook');
-    else if (name === 'entry_porch_lamp') setTimeout(porchAsk, 300); // 鸟瞰时也能从这里选
+    else if (name === 'entry_porch_lamp') setTimeout(porchAsk, 300); // Checked again after the card opens, at the inspector's position.
   } else if (name === 'person_woman') { const z = STORY_ZH['The Clerk|Loft']; over = ['The Clerk', 'Parlour', z[0], STORY['The Clerk|Loft'], z[1].replace(/^[^。]*。/, ''), INFO.person_woman[2]]; }
   gameSeen.got = got.length;
   if (!got.length) return over;
@@ -5484,8 +5609,13 @@ function backToPorch() { // 通关后：回到 ✕ 门廊下那一刻（同刷�
   try { sessionStorage.setItem('cabin.nextDay', '1'); } catch (e) { /* 存不了就照常问「继续上次」 */ }
   location.reload();
 }
+function atOtherPorch() {
+  const r = fp?.p.root.position;
+  return game.day === 3 && x3.on && !game.found.has('ended') && !d2.veil && !x3.sit && !x3.leaving &&
+    fp?.p.id === 'person_man' && outdoors(r) && Math.hypot(r.x - D2.door[0], r.z - D2.door[1]) < 2.4;
+}
 function porchAsk() { // ✕ 那间屋的门廊下：回去 / 留下 / 再看看
-  if (!x3.on || game.found.has('ended') || !$('dlg').hidden) return;
+  if (!atOtherPorch() || !$('dlg').hidden) return;
   if (!game.found.has('xlook')) { game.found.add('xlook'); saveGame(); renderJournal(); }
   const log = game.found.has('log3') ? PORCH_ECHO.read : PORCH_ECHO.unread; // 叙事 r2 #3：还没读日志后段，引去书架（点「再看看」回屋就能读）
   dialog(['Under the Other Porch', '另一间屋的门廊下'], [GAME_TEXT.xLook[1] + '\n\n' + log[0], GAME_TEXT.xLook[2] + '\n\n' + log[1]],
@@ -5495,7 +5625,7 @@ function porchAsk() { // ✕ 那间屋的门廊下：回去 / 留下 / 再看看
 // 「留下」镜头放低成坐在门廊下（眼睛降 XL.drop 米），转去看西南偏西那柱烟（自家的），XL.sit 秒后黑场。鸟瞰时选的照旧直接结束
 const XL = { far: 25, away: 3, near: 10, turn: 9, back: 5, fog: 0.4, drop: 0.55, rise: 1.6, sit: 4 };
 function xLeaveStart() {
-  if (!fp) { ending('back'); return; }
+  if (!atOtherPorch()) return;
   const g = layers.get('entry_porch_lamp');
   x3.leaving = { snap: endFree(), lamp: g ? new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()) : new THREE.Vector3(D2.door[0], 2.4, D2.door[1]), far: 0, away: 0, waiting: 0 }; // snap：「回到另一间屋的门廊下」回到选之前这一刻
   showQuest();
@@ -5512,7 +5642,7 @@ function xLeaveTick(r, dt) {
   if (d >= XL.far || L.away >= XL.away) ending('back');
 }
 function xSitStart() {
-  if (!fp) { ending('stay'); return; }
+  if (!atOtherPorch()) return;
   const r = fp.p.root.position, S = x3.light.position, eye = r.y + 1.62 * fp.p.root.scale.x - XL.drop;
   x3.sit = { t: 0, k: 0, y0: fp.yaw, p0: fp.pitch, yaw: Math.atan2(S.x - r.x, S.z - r.z), pitch: THREE.MathUtils.clamp(Math.atan2(S.y + 22 - eye, Math.hypot(S.x - r.x, S.z - r.z)), 0, 0.3) }; // 看树梢上那段烟（远烟 uLow 16m 以下不画）
   fp.go = null; fp.p.root.visible = false; shadowDirty = true; showQuest(); // 坐下：自己的身子藏起（眼睛降到胸口高，不藏会看见大衣里面）
@@ -5523,14 +5653,16 @@ function xSitTick(dt) {
   fp.yaw = S.y0 + angDiff(S.y0, S.yaw) * S.k; fp.pitch = S.p0 + (S.pitch - S.p0) * S.k;
   if (S.t >= XL.rise + XL.sit) ending('stay');
 }
-function ending(kind) { LOG && LOG.ev('end', `结局 ${kind}`); LOG && LOG.ev('day', '第3天结束'); // 压黑、存 ended、重新载入回自己那间屋；结局文字在载入后压着画面放（endShotStart）。11-10 前是在这里黑底弹窗一张张放完才刷新
-  const all = X_NEED.every((k) => game.found.has(k)), hidden = kind === 'back' && all, page = kind === 'stay' && all; // 四处齐：回去 = 提灯，留下 = 那页纸
-  if (fp && !x3.leaving && !x3.sit) stopFP(); // 走回去、坐下：留在第一人称里淡黑（stopFP 会把镜头飞回鸟瞰）
+function ending(kind) {
+  if (!fp || !x3.on || d2.veil || game.found.has('ended') || !(kind === 'back' ? x3.leaving : x3.sit)) return;
+  LOG && LOG.ev('end', `结局 ${kind}`); LOG && LOG.ev('day', '第3天结束');
+  const all = X_NEED.every((k) => game.found.has(k)), hidden = kind === 'back' && all, page = kind === 'stay' && all;
   d2.veil = true; veilEl.style.transition = 'opacity 1.6s'; veilEl.style.zIndex = 30; veilEl.style.opacity = 1;
   fadeEndingMusic(1.6,1.7);
   setTimeout(() => {
     game.snap = x3.leaving?.snap || endFree(); game.found.add('end_' + kind); if (hidden) game.found.add('end_hidden'); if (page) game.found.add('end_page'); game.found.add('ended'); PAST.add(['end_' + kind, ...(hidden ? ['end_hidden'] : []), ...(page ? ['end_page'] : [])]); // 快照更新到选结局这一刻（进 ✕ 后又找到的也带上）；PAST：二周目记得看过的结局
-    game.found.add('endshow:' + (hidden ? 'hidden' : page ? 'page' : kind)); saveGame(); // 还没放的结局：记在存档里（不用 sessionStorage，存不进也读得到；中途关掉下次打开接着放），放完 endShotStart 里删
+    game.lastEnd = hidden ? 'hidden' : page ? 'page' : kind;
+    game.found.add('endshow:' + game.lastEnd); saveGame();
     location.reload();
   }, 3500);
 }
@@ -5593,7 +5725,7 @@ function endInHold(E) { // 「遗稿齐了」关掉（翻开遗稿也算）：�
   }, 300);
 }
 function endHome() { // 通关后按结局摆自家屋子（叙事评审 11-04 #7）：留下 = 稽查没回来，大衣、提灯也跟他走了（叙事 r2 #2，衣帽架说明 GEAR_RAIL.gone）；回去、隐藏结局照旧挂在钉子上（同结局文字）。「重新开始」清存档就复原
-  if (!game.found.has('end_stay')) return;
+  if (!inspectorStayed()) return;
   const m = people.get('person_man');
   if (m) { m.root.visible = false; m.hit.visible = false; }
   for (const n of ['entry_coat', 'entry_lantern']) { const g = layers.get(n); if (g) g.visible = false; } // 提灯图层带点光源：藏起由 trackLight 补替身灯，同 X_HIDE
@@ -5601,7 +5733,7 @@ function endHome() { // 通关后按结局摆自家屋子（叙事评审 11-04 #
 }
 function endAsk(now) { // 通关后刷新：不问「继续上次」，告诉玩家终章、后记解锁了。now = 刚放完的那个结局
   dialog(['The Papers Complete', '遗稿齐了'], ['', ''],
-    [['Read the Papers', '翻开遗稿', () => $('jBtn').click()], ...(game.snap.length ? [['Back to the Other Porch', '回到另一间屋的门廊下', backToPorch]] : []), ...(LOG ? [['Copy Log', '复制记录', () => { const t = window.__logText(); (navigator.clipboard?.writeText(t) || Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }); }]] : []), ['Begin Again', '重新开始', () => confirmRestart(() => endAsk(now))]]);
+    [['Read the Papers', '翻开遗稿', () => { journalReturnEnd = now; $('jBtn').click(); }], ...(game.snap.length ? [['Back to the Other Porch', '回到另一间屋的门廊下', backToPorch]] : []), ...(LOG ? [['Copy Log', '复制记录', () => { const t = window.__logText(); (navigator.clipboard?.writeText(t) || Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }); }]] : []), ['Begin Again', '重新开始', () => confirmRestart(() => endAsk(now))]]);
   const p = document.createElement('p'), f = game.found; // 四个结局排一行（同遗稿里的顺序）：看过的写名字，刚放完的加粗，没看过的「？？」淡一点；不加说明，让人想点「回到另一间屋的门廊下」
   p.innerHTML = [['back', 'endBack'], ['stay', 'endStay'], ['hidden', 'endHidden'], ['page', 'endPage']].map(([k, t]) => f.has('end_' + k) ? (k === now ? '<b>' : '') + lbl(END_TITLE[t][0], END_TITLE[t][1].replace(/^.*· /, '')) + (k === now ? '</b>' : '') : `<span style="opacity:.45">${lbl('??', '？？')}</span>`).join('　·　');
   $('dlg').querySelector('.row').before(p);
@@ -5644,7 +5776,7 @@ function updateDay3(dt) {
   if (x3.sit) { xSitTick(dt); return; }
   if (x3.leaving) { xLeaveTick(r, dt); return; } // 不绕回门口（lostFog）
   if (Math.abs(r.x) < 1.5 && Math.abs(r.z) < 1.5) x3.wasIn = true;
-  else if (x3.wasIn && outdoors(r) && Math.hypot(r.x, r.z) < 6 && $('dlg').hidden && card.hidden) { x3.wasIn = false; porchAsk(); }
+  else if (x3.wasIn && atOtherPorch() && $('dlg').hidden && card.hidden) { x3.wasIn = false; porchAsk(); }
   lostFog(Math.hypot(r.x, r.z) - D3.yard, dt); // 这边走远了也是雾，绕回门口
 }
 // —— 迷雾小地图（2026-10-27，v3 起底图 = 墙上那张羊皮纸地图，见下面 mapBase）：左下角，北在上；没去过的地方盖着雾。0.3 秒重画一次（2D，不碰 WebGL）。
@@ -5852,6 +5984,7 @@ let hovered = null, selected = null, hoverDirty = false, downAt = null;
 let cardData = null; // 当前卡片的中英内容（select 里填，drawCard 画）
 let noteData = null, noteTimer2 = 0; // 普通物件说明（showNote）
 const nameOf = (i) => lang() === 'zh' && STORY_ZH[i[0] + '|' + i[1]]?.[0] || i[0]; // 悬停名字
+let menuReady = false;
 function setLang(l) {
   const h = document.documentElement; h.dataset.lang = l; h.lang = l === 'zh' ? 'zh-CN' : 'en';
   try { localStorage.setItem('cabin.lang', l); } catch (e) { /* 存不了就只管这次 */ }
@@ -5864,11 +5997,11 @@ function setLang(l) {
     showQuest();
   }
   if (cardData && !card.hidden) drawCard();
-  if (noteData && $('note').classList.contains('on')) showNote(noteData);
+  if (noteData && $('note').classList.contains('on')) showNote(noteData, true);
   if (hovered) tip.textContent = nameOf(infoOf(hovered));
+  if (menuReady) syncMenuUI();
 }
 setLang(lang());
-$('langBtn').onclick = () => setLang(lang() === 'zh' ? 'en' : 'zh');
 
 function isShown(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
 let canvasBox = null; // 画布在屏幕上的位置：每帧问浏览器会逼它重新排版（手机约 2ms/帧，11-09 性能评审），resize 时作废
@@ -6079,13 +6212,21 @@ function cardOpen() { // 电脑第一人称：不放开鼠标（UX1），视角�
 cardBg.addEventListener('click', (e) => { if ((touchFP || e.pointerType === 'touch' || card.classList.contains('side')) && performance.now() - cardAt > 400) select(null); }); // 纸飞到眼前（字幕没有 ×）：看模型里鼠标点外面也关 // 触屏：点卡片外面也能关（UX8）
 const inspectOn = () => !navigator.webdriver || window.cabinFly || /[?&]fly/.test(location.search); // 无头测试（webdriver）默认不飞，原来的流程脚本要求点了立刻出卡片；测飞行：页面里设 window.cabinFly = true
 function bookText() { // 翻开的书页上的字 = 当天工作日志卡片的字
-  const d = game.day, G = GAME_TEXT, T = x3.on ? [G.log3[1], G.log3[2]] : d >= 2 ? [G.log2[1], G.log2[2]] : [G.logIntro[1] + String.fromCharCode(10, 10) + G.log1[1], G.logIntro[2] + String.fromCharCode(10, 10) + G.log1[2]];
+  const G = GAME_TEXT, T = x3.on ? [G.log3[1], G.log3[2]] : game.day >= 2 && game.found.has('log2') ? [G.log2[1], G.log2[2]] : [G.logIntro[1] + String.fromCharCode(10, 10) + G.log1[1], G.logIntro[2] + String.fromCharCode(10, 10) + G.log1[2]];
   return { en: T[0], zh: T[1] };
 }
 function select(name, direct) {
   // The entry point also serves touch navigation and saved pending interactions.
   // The drifting or already removed rag is not a stopped paddle to untie.
-  if (name === 'd2_rag' && (!wheelDown() || !BROOK.rag?.visible || BROOK.spin > 0.01)) return;
+  if (name === 'd2_rag') {
+    if (!wheelDown() || !BROOK.rag?.visible || BROOK.spin > 0.01 || (!fp && SLICE)) return;
+    if (fp) {
+      if (fp.p.id !== 'person_man') return;
+      const eye = fp.p.root.position.clone();
+      eye.y += 1.62 * fp.p.root.scale.x;
+      if (new THREE.Box3().setFromObject(BROOK.rag).distanceToPoint(eye) > HOV.clue) return;
+    }
+  }
   if (!direct && canReturnLantern(name)) { returnLantern(); return; }
   if (paperReading && name === 'desk_page') return;
   if (name && !direct && inspecting() && !card.hidden) { select(null); return; }
@@ -6099,7 +6240,7 @@ function select(name, direct) {
       const t = toggles.get('bedside_drawer'); if (t && !t.on) { t.on = true; sfxToggle('bedside_drawer', true); }
       if (inspectWatch(watch.w, layers.get('bedside_drawer'), watch.dial, () => select(name, true))) { sfx('pick'); return; }
     }
-    const k = name && (/^(living_bookcase|field_log)/.test(name) && infoOf(name)?.[0] === 'Bookcase' && isClue(name) ? 'field_log' : nightNotes(name) || (x3.on && infoOf(name)?.[0] === 'Writing Desk, Chair & Wall Lamp' && layers.get('desk_notes')) ? 'desk_notes' : inspectKind(name) && name);
+    const k = name && (/^(living_bookcase|field_log)/.test(name) && infoOf(name)?.[0] === 'Bookcase' && isClue(name) ? 'field_log' : nightNotes(name) || (x3.on && infoOf(name)?.[0] === 'Writing Desk, Chair & Wall Lamp' && layers.get('desk_notes')) ? 'desk_notes' : inspectKind(name) === 'paper' && name);
     if (k && inspectStart(k, bookText(), () => select(name, true), k === 'desk_notes' ? layers.get('desk_page') : undefined)) { sfx(k === 'book' ? 'book' : 'paper'); return; }
   }
   const prev = selected; selected = name; paint(prev); paint(name);
@@ -6121,17 +6262,23 @@ function select(name, direct) {
     showNote(null); BROOK.untying.showCard = true; return;
   }
   if (inspecting() === 'watch' || g || gameSeen.got || people.has(name) || isClue(name)) { showNote(null); cardOpen(); } // 线索、人物：卡片居中，只能点 × / Esc 关
-  else { const d = cardData, s = !fp || !d.lead; showNote({ t: d.t, zt: d.zt, text: (s && d.story) || d.lead || '', ztext: (s && d.zs) || LEAD_ZH[d.lead] || '' }); } // 第一人称只给一句说明：整段故事压在准星和要找的东西上（11-01 评审 #7 #8） // 普通物件：不强制读；有故事只放故事（短说明多半是故事第一句的缩写）
+  else {
+    const d = cardData, s = !fp || !d.lead;
+    const text = (s && d.story) || d.lead || '', ztext = (s && d.zs) || LEAD_ZH[d.lead] || '';
+    const keyVoice = (game.day >= 2 && text === BED_USED[0]) || (x3.on && !!xp) || (name === 'entry_coat_rail' && Object.values(GEAR_RAIL).some((r) => r[2] === text));
+    showNote({ t: d.t, zt: d.zt, text, ztext, voice: keyVoice });
+  } // 普通物件与开关：仅出轻文字、不放语音；仅少数关键氛围/异象观察保留已有语音
 }
-// 普通物件的说明：画面中下方，和开场字幕同款，按字数停一会儿自己淡掉；null = 收起
-function showNote(d) {
+// 普通物件的说明：画面中下方轻文字，按字数停一会儿自己淡掉；绝不打断或清空正在播的剧情台词（#roomNote / noteQ）
+function showNote(d, reprint) {
   const el = $('note'); clearTimeout(noteTimer2); noteData = d;
   if (!d) { el.classList.remove('on'); stopVoice('note'); return; }
-  showRoomNote(null); // 和进房间那句在同一块地方
   const zh = lang() === 'zh', t = zh ? d.zt || d.t : d.t, x = zh ? d.ztext || d.text : d.text;
   el.innerHTML = (t ? `<span class="t">${esc(t)}</span>` : '') + `<p>${esc(x)}</p>`;
   el.classList.add('on'); tipDup();
-  noteTimer2 = setTimeout(() => el.classList.remove('on'), say(d.text, 'note') || Math.min(20000, zh ? 2600 + x.length * 120 : 2600 + x.length * 45));
+  const roomBusy = !!noteCur || (VOICE.a && VOICE.src === 'room');
+  const voiceMs = !reprint && d.voice && !roomBusy ? say(d.text, 'note') : 0;
+  noteTimer2 = setTimeout(() => el.classList.remove('on'), voiceMs || Math.min(12000, zh ? 2200 + x.length * 110 : 2200 + x.length * 42));
 }
 const isPaper = (g) => [PAGE_CARD, LETTER_CARD, NOTES_CARD, LOG2_CARD, NOTES2_CARD, LOG3_CARD, X_CARDS.xnotes].includes(g); // 纸上写着字的线索：先只给标题，「走近看」在卡片里展开字（不拉镜头，信拿出来后炉膛里已经没有了）
 function drawCard() { // 英文版：英文标题 + 区域 + 说明 + 故事；中文版：中文标题 + 区域 + 说明（LEAD_ZH）+ 中文故事
@@ -6171,8 +6318,8 @@ function backFromClose() {
   if (!inside) fly.out = true; // 屋外：飞完恢复 1–220m 距离限制；屋里飞完 lookAround
 }
 $('backBtn').onclick = backFromClose;
-addEventListener('keydown', (e) => { // 捕获阶段先看：卡片 / 遗稿 / 弹窗都关着时 Esc = 返回
-  if (e.key === 'Escape' && closeBack && !fly && card.hidden && journal.hidden && $('dlg').hidden && !fp) backFromClose();
+addEventListener('keydown', (e) => { // 捕获阶段先看：卡片 / 遗稿 / 弹窗 / 菜单 / 环境面板都关着时 Esc = 返回，并标记已消费
+  if (e.key === 'Escape' && closeBack && !fly && card.hidden && journal.hidden && $('dlg').hidden && $('menuOverlay').hidden && $('envPanel').hidden && !fp) { backFromClose(); e.cabinClosed = true; }
 }, true);
 renderer.domElement.addEventListener('wheel', () => { if (closeBack && !fly && !fp) backFromClose(); }, { passive: true });
 let closeDrag = null; // 屋里走近看时拖动（转头）超过 12px 就返回；屋外拖动是绕物体转，不退出
@@ -6544,8 +6691,9 @@ const GEAR_RAIL = { // 衣帽架空了：换名字和说明（交互 r2 UX4、�
 for (const r of Object.values(GEAR_RAIL)) LEAD_ZH[r[2]] = r[3];
 STORY_ZH['Coat Rail|Entry'] = ['衣帽架', '']; // 只有中文名（悬停）；没有长故事，鸟瞰也只给那一句
 STORY_ZH['A Page on the Desk|Parlour'] = ['书桌上的一页纸', '']; STORY_ZH['Unburnt Letter|Kitchen'] = ['没烧完的信', '']; // 第 1 天这两条只有悬停名（卡片换成 PAGE_CARD / LETTER_CARD）：中文模式准星原来显示英文（交互 r3 #2）
+function inspectorStayed() { return game.found.has('ended') && (game.lastEnd === 'stay' || game.lastEnd === 'page'); }
 function railInfo() { // infoOf('entry_coat_rail') 先问这里：null = 照旧「衣帽架和厚大衣」
-  if (game.found.has('end_stay') && game.found.has('ended')) return GEAR_RAIL.gone; // ended：回到 ✕ 门廊下重玩时 found 里也留着 end_stay
+  if (inspectorStayed()) return GEAR_RAIL.gone;
   if (!gear.coat) return null;
   return !fp ? gear.lantern ? GEAR_RAIL.orbitBoth : GEAR_RAIL.orbitCoat : gear.lantern ? GEAR_RAIL.both : GEAR_RAIL.coat; // 鸟瞰：画面上的稽查没穿大衣、手里没灯，不说「你手里」（叙事 r3 #4）
 }
@@ -6789,11 +6937,13 @@ function firstPersonCloth(p) {
     mat.customProgramCacheKey=()=>key+'-eye-clip'; o.material=mat; o.userData.eyeClip=true;
   });
 }
-function startFP(id) {
+function startFP(id, requestLock = true) {
   const p = people.get(id);
   if (!p || fly || intro) return;
+  document.body.classList.remove('model');
   select(null); spin = false; clearTimeout(idleTimer); endClose();
-  if (!inside) inside = ROOMS.find((r) => r.name === 'Parlour'); // 屋里那套（近裁面、雾、UI）照用
+  inside = ROOMS.find((r) => r.name === roomAt(p.root.position)) || null;
+  if (!inside && !outdoors(p.root.position)) inside = ROOMS.find((r) => r.name === 'Parlour'); // 屋里那套（近裁面、雾、UI）照用
   const LAD = ['mount', 'climb', 'top', 'topDown', 'dismount'], i = p.tasks.findIndex((t) => t[0] === 'top' || t[0] === 'dismount');
   if (p.tasks.length && LAD.includes(p.tasks[0][0]) && i >= 0) p.tasks = p.tasks.slice(0, i + 1); // 她正在梯子上：先把这一段爬完（上到阁楼 / 下到地上），再交给玩家
   else p.tasks = fpRise(p); // 坐着的先起身（书桌椅要先拉开）
@@ -6807,32 +6957,41 @@ function startFP(id) {
   camera.fov = fpFov(); camera.updateProjectionMatrix();
   roomsBox.hidden = true; enterBtn.hidden = true; fpHud.hidden = false; fpHud.classList.remove('live');
   fpHud.querySelector('.help').innerHTML = touchFP ? FP_HELP_TOUCH : FP_HELP; fpHud.classList.toggle('touch', touchFP); // 触屏没有指针锁：不出「点画面继续」
-  if (touchFP) fp.paused = false; else if (document.pointerLockElement === canvas) { fp.paused = false; fpHud.classList.add('live'); fp.liveAt = performance.now(); } else canvas.requestPointerLock?.()?.catch?.(() => {}); // 已经锁着（换天点「继续」时锁上的）：直接能走 // 早上那段自然结束时没有用户手势，锁不上就等玩家点画面； 触屏没有指针锁：点哪走哪 + 拖动转头（fpTap），头一次碰屏幕才收起说明
+  if (touchFP) fp.paused = false;
+  else if (document.pointerLockElement === canvas) { fp.paused = false; fpHud.classList.add('live'); fp.liveAt = performance.now(); }
+  else if (requestLock) canvas.requestPointerLock?.()?.catch?.(() => {});
   if (SLICE) sliceView();
+  if (menuReady) syncMenuUI();
 }
 function stopFP() {
   if (!fp) return;
   heldPutBack(); // 拿着东西就直接放回原处
   gearFinish(); if (hand) hand.visible = false; // 握提灯的手只在第一人称画（原来退出后它留在 HELD_LAYER 上，鸟瞰里飘在半空）
   if (fp.cut) { fp.cut.dest = null; ladCutSkip(); } // 正在上下梯子：别把人留在半空
-  const p = fp.p; fp = null;
+  const p = fp.p; fp = null; window.cabin.fp = null;
   if(p.eyeClip) p.eyeClip.value=0;
   p.player = false; p.hit.visible = true; p.next = 6; p.roam = 8; // 过一会儿走回自己的座位
   p.root.traverse((o) => { if (FP.HIDE.test(o.name)) o.visible = true; });
   if (document.pointerLockElement) document.exitPointerLock();
   fpHud.hidden = true; roomsBox.hidden = false; enterBtn.hidden = false; if (SLICE) sliceView();
   roomNavSync();
-  controls.enabled = true; lookAround(); // 相机留在他眼睛的位置，接着原地环顾
+  controls.enabled = true; controls.enablePan = true; controls.enableZoom = true; controls.rotateSpeed = 1; lookAround(); // 相机留在他眼睛的位置，接着原地环顾
   if (!p.tasks.length) p.play(moodOf(p).idle);
   if (game.day >= 2) day2StopFP(p); // 第 2 天在屋外退出：回鸟瞰、他就站在原地等
   else if (SLICE) p.roam = p.next = 1e9; // 切片：站在原地等，「回到稽查」从这里接着走
+  if (menuReady) syncMenuUI();
 }
 document.addEventListener('pointerlockchange', () => {
   if (!fp) return;
+  const wasCard = !card.hidden;
   fp.paused = document.pointerLockElement !== canvas;
   fpHud.classList.toggle('live', !fp.paused); if (!fp.paused && !fp.liveAt) fp.liveAt = performance.now();
   if (fp.paused) fp.keys.clear();
-  if (fp.paused && !card.hidden && !touchFP) select(null); // 卡片开着按了 Esc（浏览器放掉锁）：卡片一起关，再点画面接着走
+  if (fp.paused && wasCard && !touchFP) select(null); // 卡片开着按了 Esc（浏览器放掉锁）：只关卡片，不弹暂停菜单
+  else if (fp.paused && !touchFP && !wasCard && !navigator.webdriver && $('dlg').hidden && journal.hidden && $('opening').hidden && $('envPanel').hidden && !document.body.classList.contains('signing') && !document.body.classList.contains('endshot') && !fp.menuSkip) {
+    if (typeof openMenu === 'function') openMenu();
+  }
+  if (!fp.paused && !$('menuOverlay').hidden && typeof closeMenu === 'function') closeMenu(false);
 });
 canvas.addEventListener('mousemove', (e) => {
   if (!fp || fp.paused || !card.hidden) return; // 卡片开着视角冻结
@@ -6856,16 +7015,16 @@ function fpClick() { // 左键、Enter、空格：点准星（放开锁时 = 点
   if (name && toggleOf(name)) { toggle(name); select(name); return; }
   select(name === selected ? null : name);
 }
-const keyFree = () => { const a = document.activeElement; return (!a || a === document.body || a === canvas) && $('dlg').hidden && journal.hidden && !intro; }; // 焦点不在按钮上、没有弹层：Enter / 空格才当「点准星」，不抢按钮自己的 Enter
+const keyFree = () => { const a = document.activeElement; return (!a || a === document.body || a === canvas) && $('dlg').hidden && journal.hidden && $('menuOverlay').hidden && $('envPanel').hidden && !intro; }; // 焦点不在按钮上、没有弹层：世界交互按键才生效
 addEventListener('keydown', (e) => {
   if (!fp) return;
-  if (e.key === 'Escape' && card.hidden) return; // Esc 不退出第一人称（UX1：关卡片时浏览器顺手放锁，再按一下就被踢回鸟瞰）；放锁后准星处出「点画面继续」，退出走右上「看模型」
-  if (e.cabinClosed) return; // 这一下已经用来关弹窗 / 遗稿
+  if (e.key === 'Escape' && card.hidden) return; // Esc 不退出第一人称；由暂停菜单统一承接
+  if (e.cabinClosed) return; // 这一下已经用来关弹窗 / 遗稿 / 菜单 / 环境面板
   if (!card.hidden) { fpCardKey(e); return; }
-  if (e.code === 'KeyE' && !e.repeat) { fpUse(); return; }
+  if (e.code === 'KeyE' && !e.repeat) { if (!fp.paused && keyFree()) fpUse(); return; }
   if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && keyFree()) { e.preventDefault(); fpClick(); return; } // 只用键盘：Enter / 空格 = 左键（原来只有鼠标能点线索、开门）
   if (!fp.paused && fp.liveAt && !fpHud.classList.contains('seen') && /^(Key[WASD]|Arrow)/.test(e.code)) setTimeout(helpDone, Math.max(1500, 6000 - (performance.now() - fp.liveAt))); // 操作说明：真走起来、且锁住满 6 秒才收起（评审④ v2 #1：原来一锁指针就收，「WASD 走动」从来没显示过）
-  fp.keys.add(e.code);
+  if (!fp.paused && keyFree()) fp.keys.add(e.code);
 });
 addEventListener('keyup', (e) => { if (fp) fp.keys.delete(e.code); });
 function fpCardKey(e) { // 第一人称卡片开着：E、空格、Esc 关（E 只关不拿）；开满 0.5 秒（剧情自动弹出的 2 秒）后新按下的方向键关卡片并直接走（按住不放的不算）
@@ -7014,7 +7173,7 @@ function ladCutTick(r, dt) {
     if (C.t > LADC.stow || !d || (!d.on && d.k < 0.03) || (d.on && C.t > 0.3)) return ladCutEnd(); // d.on：书记员还在梯子上，没收，不等
   }
   fp.yaw = yaw; fp.pitch += (pitch - fp.pitch) * Math.min(1, dt * 4); r.rotation.y = yaw;
-  p.play(MOODS.stand.idle, 0.3); p.cur.timeScale = 1;
+  p.play(MOODS.stand.idle, 0.3);
   C.eye.set(r.position.x + Math.sin(fp.yaw) * 0.12 * s, r.position.y + 1.62 * s, r.position.z + Math.cos(fp.yaw) * 0.12 * s);
   if (fp.near) { fpRay.set(_lnO.set(C.eye.x, C.eye.y - 0.5, C.eye.z), _fpU); fpRay.far = 0.8; const h = fpRay.intersectObjects(fp.near, false)[0]; if (h) C.eye.y = Math.min(C.eye.y, h.point.y - 0.14); }
   if (C.eye0 && C.all < 0.3) C.eye.lerpVectors(C.eye0, C.eye, ladEase(C.all / 0.3)); // 开头 0.3 秒从原来的眼睛位置接过来（低头时探身 28cm、弯腰都不一样）
@@ -7075,6 +7234,7 @@ function stepPrint(r, moving, st = fp) { r = r.position; // 野外雪地上每�
 const NOKEYS = new Set();
 function fpStride(v) { return Math.min(1.2, Math.max(0.5, 0.35 + 0.25 * v)); } // 步长（米）：走得越快迈得越大，1 m/s ≈ 1.7 步/秒
 function updateFP(dt) {
+  if (menuReady && !menuOverlay.hidden) return; // 暂停菜单打开期间冻结角色走动与挂起的触屏自动交互
   const p = fp.p, r = p.root, s = r.scale.x, k = ((!card.hidden || fp.paused) && !touchFP) || x3.sit ? NOKEYS : fp.keys; // 卡片开着、锁放开（屏幕写着点画面继续）都不走（原来按 W 会偷偷走）
   fpTouchTick(dt); sliceTick(dt); // 触屏点物件后转头 + 动手；切片按位置认房间、书记员跟进门
   if ((fp.solidT -= dt) < 0) { fp.solid = fpSolid(); fp.floors = fp.solid.concat(ground, ...(BROOK.bed || [])); fp.solidT = 0.5; fpNearMesh(r); }
@@ -7098,13 +7258,13 @@ function updateFP(dt) {
       r.rotation.y += THREE.MathUtils.lerp(THREE.MathUtils.clamp(turn, -8 * dt, 8 * dt), turn, lookDown); // 身体朝向跟着视线转
       if (f || st) fp.go = null; // 按键接管：取消点地面走路
       const go = fp.go ? fpSteer(r, dt) : null; // 触屏点了地面 / 物件：沿路点走过去
-      let spK = 1, sp = 0; const ox = r.position.x, oz = r.position.z; // sp：这帧想走的速度；ox oz：移动前的位置（真正走了多远 → 脚步、起伏按路程推进）
+      let sp = 0; const ox = r.position.x, oz = r.position.z; // sp：这帧想走的速度；ox oz：移动前的位置（真正走了多远 → 脚步、起伏按路程推进）
       // 走路动画步频 = 实际速度 / 原速（倒着走、弯腰、屋外 ×1.8 都跟着变，动画检查 #13）
       if (f || st || go) {
         sp = (run ? FP.RUN : WALK_SPEED) * s * (f < 0 ? 0.7 : 1) * (fp.crouch ? 0.6 : 1) * (game.day >= 2 && outdoors(r) ? 1.8 : 1) * (joy ? 0.3 + 0.7 * joy.m : 1); // 屋外路长（到 ✕ 110m）：走快些
         if (go) _fpV.set(go[0], 0, go[1]).multiplyScalar(sp * dt);
         else _fpV.set(Math.sin(fp.yaw) * f - Math.cos(fp.yaw) * st, 0, Math.cos(fp.yaw) * f + Math.sin(fp.yaw) * st).normalize().multiplyScalar(sp * dt);
-        moving = fpTryMove(r, _fpV.x, _fpV.z, s); spK = sp / (WALK_SPEED * s);
+        moving = fpTryMove(r, _fpV.x, _fpV.z, s);
       }
       still = !moving && !fp.settling && !(fp.squeeze > 0) && !!fp.last && r.position.distanceToSquared(fp.last) < 1e-10 && fp.ceil != null && !fpBusy(r.position); // 人和东西都没动：上一帧推挤、贴地的结果原样有效，51 条射线全省（11-05 评审 #7）
       if (!still) { const q0 = fpProbe(r.position.x, r.position.y, r.position.z);
@@ -7113,8 +7273,11 @@ function updateFP(dt) {
       const md = Math.hypot(r.position.x - ox, r.position.z - oz); if (moving && md < 0.3 * sp * dt) moving = false; // 顶着墙、门按 W：没真走动就不放走路动画、不起伏、不出声
       fp.md = moving ? md : 0; fp.sp = sp;
       if (moving && p.root.visible && hq?.stats.tier === 0) shadowDirty = true;
-      if (moving) { const jog = run && !fp.crouch; p.play(jog ? 'Jog_Fwd_Loop' : 'Walk_Loop', 0.25); p.cur.timeScale = jog ? 1 : (f < 0 ? -1 : 1) * spK * p.walkTS; } // 倒着走 = 走路动画倒放
-      else { p.play(MOODS.stand.idle, 0.3); p.cur.timeScale = 1; }
+      if (moving) {
+        const jog = run && !fp.crouch, speed = dt > 1e-4 ? md / dt : 0, spK = speed / (WALK_SPEED * s);
+        p.play(jog ? 'Jog_Fwd_Loop' : 'Walk_Loop', jog ? 0.25 : 0.22);
+        p.cur.timeScale = jog ? THREE.MathUtils.clamp(speed / (p.jogBase || 5.76), 0.45, 1.35) : (f < 0 ? -1 : 1) * spK * p.walkTS;
+      } else p.play(MOODS.stand.idle, 0.3);
       for (const q of people.values()) if (!q.player && q.mode !== 'sit' && !q.tasks.length && q.roam > 0 && q.roam < 1e8 && Math.abs(q.root.position.y - r.position.y) < 1 && Math.hypot(q.root.position.x - r.position.x, q.root.position.z - r.position.z) < 0.9) q.roam = 0; // 站着闲着的男/女 NPC、玩家走到 0.9m 内：提前去下一处，别堵过道、梯子口和书桌
 
       if (!still) { const q = fpProbe(r.position.x, r.position.y, r.position.z);
@@ -7170,6 +7333,7 @@ function updateFP(dt) {
 // —— 第一人称切片（2026-10-28，网址带 ?fp）：开场落在门廊，玩家就是稽查，推门进屋；书记员当同伴。手机：点哪走哪 + 拖动转头，11-10 加了左下浮动摇杆——
 // 2026-10-29 起是默认（用户：旧的环视版第 1 天不要了）；?nofp 只留给老的无头测试 day1.py。?touch：电脑上测触屏那套
 const SLICE = !/[?&]nofp\b/.test(location.search), touchFP = matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search);
+if (!SLICE) document.body.classList.add('model');
 const SL = { man: [-0.05, 8.4], woman: [0.75, 8.15], door: [[-0.05, 2.45], [-0.05, 1.5]], pull: [0.62, 2.55], sofa: [0.19, -0.17], seen: game.seen, room: undefined, t: 0, w: null, liveT: 0 }; // man/woman：开场停步、第一人称起点（离前墙约 6.4m，定格时小屋约占画面宽 1/3，用户嫌 z 6.0 时屋子撑满画面）；door：门外 → 门里（门轴 x -0.49、z 1.9）；man/woman 离门 4m（2026-10-31，用户：原来 1.5m 只看到门板，门和门廊灯要整体入画）
 const FP_DRAG = 1.5, FP_TURN = 2.1, FP_STEER = 1.2, _slO = new THREE.Vector3(), _slD = new THREE.Vector3();
 const fpT = { id: null, x: 0, y: 0, x0: 0, y0: 0, t: 0, drag: false, at: 0 };
@@ -7284,10 +7448,125 @@ function mornPrints() { // 第 3 天门口「只出不进」的脚印：day3Setu
   if (d2.prints) d2.prints.visible = true;
   makeMelt();
 }
-function sliceView() { // 右上角：第一人称时「看模型」（作品集用，回到原来的鸟瞰和房间按钮），鸟瞰时「回到稽查」
-  const b = $('viewBtn'); b.hidden = !SLICE || game.day !== 1 || !!intro;
-  b.innerHTML = fp ? lbl('View the model', '看模型') : lbl('Back to him', '回到稽查');
+function canToggleModel() {
+  if (!SLICE || intro || morn || x3.leaving || x3.sit || document.body.classList.contains('endshot') || document.body.classList.contains('signing')) return false;
+  if (!fp && (!people.get('person_man') || inspectorStayed())) return false;
+  return true;
 }
+function sliceView() { // 右上工具条：进入「看模型」时显示醒目的「回到调查」快捷按钮；切入看模型统一走菜单
+  const b = $('viewBtn');
+  const inModel = !fp && document.body.classList.contains('model') && canToggleModel();
+  b.hidden = !inModel;
+  b.innerHTML = lbl('Back to Inspector', '回到调查');
+  if (menuReady) syncMenuUI();
+}
+function enterModelView() {
+  if (!canToggleModel() || (!fp && document.body.classList.contains('model'))) return;
+  closeMenu(false);
+  document.body.classList.add('model');
+  if (fp) { fp.menuSkip = true; stopFP(); }
+  inside = null; endClose(); fly = null;
+  controls.enabled = true; controls.enablePan = true; controls.enableZoom = true; controls.rotateSpeed = 1;
+  controls.minDistance = 1; controls.maxDistance = 220;
+  camera.fov = OUTSIDE_FOV; camera.updateProjectionMatrix();
+  placeRooms(viewList());
+  enterBtn.innerHTML = lbl('Enter the Cabin', '进屋'); enterBtn.classList.add('glow'); enterBtn.hidden = false;
+  resetView(true);
+  sliceView();
+  showQuest();
+}
+function exitModelView() {
+  if (!canToggleModel() || fp) return;
+  closeMenu(false);
+  document.body.classList.remove('model');
+  fly = null; endClose(); placeRooms(null);
+  startFP('person_man');
+  SL.room = undefined;
+  showQuest();
+}
+// —— 统一静音、环境面板默认/恢复、系统暂停菜单 ——
+const envOverride = { wx: false, time: false, sun: false };
+function syncEnvBadge() {
+  const custom = envOverride.wx || envOverride.time || envOverride.sun;
+  $('envBtn')?.classList.toggle('custom', custom);
+  $('envReset')?.classList.toggle('custom', custom);
+}
+function onEnvManual(kind) {
+  if (kind === 'wx' || kind === 'time' || kind === 'sun') envOverride[kind] = true;
+  syncEnvBadge();
+}
+function storyEnvSpec() {
+  if (game.day === 1) return { mode: 'mist', snow: 0, bearing: 335, strength: 1, hour: game.night || game.dusk ? 18.3 : 16.4 };
+  if (game.day === 2) return { mode: 'snowfog', snow: 1, bearing: 55, strength: 1, hour: game.night ? 21 : d2Hour() };
+  return { mode: 'snowfog', snow: 1, bearing: 55, strength: 1, hour: game.found.has('ended') ? 18.3 : 9.5 };
+}
+function restoreStoryEnv() {
+  const spec = storyEnvSpec();
+  envOverride.wx = envOverride.time = envOverride.sun = false;
+  syncEnvBadge();
+  sky.play = false;
+  sky.bearing = skyEl.bearing.value = spec.bearing;
+  sky.strength = skyEl.strength.value = spec.strength;
+  sky.goal = spec.hour; sky.goalRate = 6;
+  if (spec.mode === 'mist') { setMist(); cover.uSnow.value = 0; }
+  else { setWeather('Snow', false, 'Fog'); clearTimeout(wxTimer); cover.uSnow.value = spec.snow; }
+  showQuest();
+}
+$('envReset').onclick = restoreStoryEnv;
+$('envBtn').addEventListener('click', () => {
+  $('roomList').classList.add('shut');
+  if (!$('envPanel').hidden) closeMenu(false);
+});
+$('muteBtn').onclick = () => toggleMute();
+onMuteChange(isMuted());
+
+const menuOverlay = $('menuOverlay'), menuHelp = $('menuHelp');
+function syncMenuUI() {
+  const inModel = !fp && document.body.classList.contains('model');
+  const dayZh = ['第一天', '第二天', '第三天'][Math.min(2, Math.max(0, (game.day || 1) - 1))];
+  const dayEn = ['Day 1', 'Day 2', 'Day 3'][Math.min(2, Math.max(0, (game.day || 1) - 1))];
+  $('menuPhase').innerHTML = inModel ? lbl(`${dayEn} · Model View`, `${dayZh} · 自由看模型`) : lbl(`${dayEn} · Investigation`, `${dayZh} · 调查`);
+  const mb = $('menuModel');
+  mb.hidden = !canToggleModel();
+  mb.innerHTML = inModel ? lbl('Back to Inspector', '回到调查') : lbl('View the Model', '自由看模型');
+  $('menuLang').innerHTML = lang() === 'zh' ? 'Language · Switch to English' : '语言 · 切换为中文';
+  menuHelp.innerHTML = touchFP ? FP_HELP_TOUCH : `${FP_HELP}<br><span class="en"><b>M</b> Mute · <b>Esc</b> Menu</span><span class="zh">M 静音 · Esc 菜单</span>`;
+}
+function openMenu() {
+  if (!menuOverlay.hidden || !$('dlg').hidden || !journal.hidden || $('opening').classList.contains('on') || document.body.classList.contains('signing') || document.body.classList.contains('endshot')) return;
+  for (const [q, b] of PANELS) { q.hidden = true; b?.setAttribute('aria-expanded', 'false'); }
+  $('roomList').classList.add('shut');
+  syncMenuUI();
+  holdNote();
+  menuOverlay.hidden = false;
+  if (document.pointerLockElement) { if (fp) fp.menuSkip = true; document.exitPointerLock(); if (fp) setTimeout(() => { if (fp) fp.menuSkip = false; }, 0); }
+  menuOverlay.querySelector('.menuBox').focus();
+}
+function closeMenu(relock) {
+  if (menuOverlay.hidden) return;
+  menuOverlay.hidden = true;
+  menuHelp.hidden = true;
+  pumpNote();
+  if (relock && fp && !touchFP && card.hidden && $('dlg').hidden && journal.hidden && $('envPanel').hidden && !document.pointerLockElement) {
+    canvas.requestPointerLock?.()?.catch?.(() => {});
+  }
+}
+$('menuBtn').onclick = () => { if (menuOverlay.hidden) openMenu(); else closeMenu(true); };
+$('menuResume').onclick = () => closeMenu(true);
+$('menuModel').onclick = () => { if (!fp && document.body.classList.contains('model')) exitModelView(); else enterModelView(); };
+$('menuEnv').onclick = () => { closeMenu(false); $('envPanel').hidden = false; $('envBtn').setAttribute('aria-expanded', 'true'); };
+$('menuLang').onclick = () => { setLang(lang() === 'zh' ? 'en' : 'zh'); syncMenuUI(); };
+$('menuHelpBtn').onclick = () => { menuHelp.hidden = !menuHelp.hidden; };
+$('menuRestart').onclick = () => { closeMenu(false); confirmRestart(() => openMenu()); };
+menuOverlay.addEventListener('click', (e) => { if (e.target === menuOverlay) closeMenu(true); });
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.cabinClosed) return;
+  if (!$('envPanel').hidden) { $('envPanel').hidden = true; $('envBtn').setAttribute('aria-expanded', 'false'); e.cabinClosed = true; return; }
+  if (!menuOverlay.hidden) { closeMenu(false); e.cabinClosed = true; return; }
+  if (!fp && card.hidden && journal.hidden && $('dlg').hidden && $('opening').hidden && !closeBack && !intro && !document.body.classList.contains('endshot') && !document.body.classList.contains('signing')) {
+    openMenu(); e.cabinClosed = true;
+  }
+});
 // 房间导览（2026-11-03，触屏第一人称）：右上「Rooms」点开 6 间，点一间沿路网走过去（fpGo；跨层自动爬梯子）
 const ROOM_GO = { 'Entry': [0.15, 1.7, 110, -0.2], 'Water Closet': [-0.62, 1.0, 293, -0.3], 'Hall': [...NAV.hall3, 185, 0.15], 'Parlour': [0.2, -1.0, 327, -0.2], 'Kitchen & Dining': [...NAV.hall, 180, -0.15], 'Loft': [...NAV.L_mid, 213, -0.1] }; // [x, z, 朝向°, 俯仰]：朝向照 ROOMS 的看屋视角，到了转过去（不然脸贴墙）
 const ROOM_GO_TALL = { 'Parlour': [0.2, -1.0, 275, -0.2], 'Entry': [0.15, 2.4, 180, -0.2] }; // 竖屏横向视野只有约 37°：起居室改朝书桌和地图（评审④ v2 #4：327° 时只看到扶手椅和窗帘）；玄关退到门边朝衣帽架、大衣、提灯（交互 r3 #5：原来朝东墙；门在它左边约 80°，竖屏装不进同一画面）
@@ -7295,6 +7574,7 @@ const roomBtn = $('roomBtn'), roomList = $('roomList');
 roomBtn.innerHTML = lbl('Rooms', '房间');
 roomList.innerHTML = Object.keys(ROOM_GO).map((n) => { const r = ROOMS.find((q) => q.name === n); return `<button data-room="${n}">${lbl(r.name, r.zh)}</button>`; }).join('');
 roomBtn.onclick = () => {
+  for (const [q, b] of PANELS) { q.hidden = true; b?.setAttribute('aria-expanded', 'false'); }
   const open = roomList.classList.contains('shut'), rn = fp && roomAt(fp.p.root.position);
   if (open) for (const b of roomList.children) b.classList.toggle('on', b.dataset.room === rn);
   roomList.classList.toggle('shut', !open);
@@ -7311,11 +7591,7 @@ function roomNavSync() { // 每帧（updateFP）：进过屋、不在梯子上�
   const on = !!fp && touchFP && game.entered && !fp.cut;
   if (roomBtn.hidden === on) { roomBtn.hidden = !on; if (!on) roomList.classList.add('shut'); }
 }
-$('viewBtn').onclick = () => {
-  document.body.classList.toggle('model', !!fp); // 看模型 / 剧情：剧情里不出天气名、署名（11-11 Fable A7）
-  if (fp) { stopFP(); inside = null; placeRooms(viewList()); enterBtn.innerHTML = lbl('Enter the Cabin', '进屋'); enterBtn.classList.add('glow'); controls.minDistance = 1; controls.maxDistance = 220; resetView(true); return; }
-  fly = null; startFP('person_man'); SL.room = undefined; // 位置照旧，sliceTick 重新认房间
-};
+$('viewBtn').onclick = exitModelView;
 function roomAt(P) { // 稽查站在哪间（切片按位置触发房间说明、「先生火」；门槛 z 1.9 外算屋外）
   if (P.z > 1.9 || outdoors(P)) return null;
   if (P.y > home.floorY + 1.6) return 'Loft';
@@ -7595,7 +7871,7 @@ canvas.addEventListener('pointerup', (e) => {
 card.querySelector('.x').onclick = () => select(null);
 document.getElementById('focus').onclick = () => { if (cardData && cardData.paper) { cardData.open = true; $('focus').hidden = true; drawCard(); return; } focusSelected(); card.hidden = cardBg.hidden = true; };
 document.getElementById('playAs').onclick = () => startFP(selected);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') select(null); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.cabinClosed) select(null); });
 function updateHover() {
   if (!hoverDirty || !home) return;
   hoverDirty = false;
@@ -7634,6 +7910,8 @@ function fpHover(n) {
 
 // —— 开场动画：像无人机一样沿小路从林子深处贴着路飞进来，最后停在首页视角 ——
 let intro = null;
+menuReady = true;
+syncMenuUI();
 // 时长（秒）、从路上多远（米）开始、起始高度、起始/最终视场角；开头高空广角看整片林子 → 俯冲收窄 → 贴路拐两个弯（路在 15–65m 是 S 形）→ 小屋前
 // 先按参数 u 算出整条镜头轨迹（只管形状），再按三维弧长重新分配时间：全程速度平滑地从快降到慢（用户要“差不多匀速，开头快一点后面慢一点”），
 // 原来按 u 直接走，俯冲时垂直速度叠加、过渡段 lerp 忽快忽慢
@@ -7730,6 +8008,21 @@ function openingVoiceEnd() {
   return end / 1000;
 }
 function startIntro() {
+  const nightCheckpoint = game.day === 2 && game.night && !game.found.has('notes2');
+  if (SLICE && !game.found.has('ended') && (x3.on || nightCheckpoint)) {
+    const p = people.get('person_man');
+    if (p) {
+      const [x, z] = x3.on ? D2.door : ROOM_GO.Entry;
+      worldSetup();
+      placeMan(p, x, z, x3.on ? Math.PI : ROOM_GO.Entry[2] * Math.PI / 180);
+      p.root.position.y = floorBelow(x, 0.3, z) ?? ground.position.y;
+      spin = false; fly = null;
+      startFP('person_man', false);
+      inside = ROOMS.find(r => r.name === roomAt(p.root.position)) || null;
+      showQuest();
+      return;
+    }
+  }
   if (mornOn()) { mornStart(); return; } // 第 2、3 天早上：不飞，直接在屋里醒来
   if (!pathCurve) { if (sliceOn()) sliceStart(); return; } // 没有开场路线（无头测试）：切片直接站到门廊
   // resetView 刚摆好的就是最终画面
@@ -7799,6 +8092,7 @@ function endIntro(skip) {
   if (intro.smoke) scene.remove(intro.smoke); // 跳过开场：远烟一起拆
   if (intro.slice) { if (intro.m) intro.m.root.visible = true; intro = null; if (skip) openingCard(); sliceStart(); if (!skip && fp && game.day === 1 && !game.entered) SL.auto = {}; return; } // SL.auto：飞完没跳过，接着被带进屋（sliceTick） // 切片：直接交给玩家（跳过也一样，镜头跳到门廊）
   intro = null; if (skip) openingCard(); controls.enabled = true; spin = true; spinK = skip ? 0 : 1; // 开场结束就绕小屋转着展示
+  if (SLICE) sliceView();
   camera.fov = FOV1; camera.updateProjectionMatrix();
   if (skip) fly = { t: 0, fromPos: camera.position.clone(), fromTgt: controls.target.clone(), toPos: homePos, toTgt: homeTgt };
   else { camera.position.copy(homePos); controls.target.copy(homeTgt); }

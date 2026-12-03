@@ -328,25 +328,25 @@ function updateSky(dt) {
 // 太阳控制面板：时刻滑块、六个时段、流逝开关与速度、太阳方位、太阳强度
 const HOUR_ZH = { Dawn: '黎明', Forenoon: '上午', Noon: '正午', Afternoon: '下午', Dusk: '黄昏', Night: '夜里' };
 const WX_ZH = { Fair: '晴', Overcast: '阴', Rain: '雨', Thunderstorm: '雷雨', Snow: '雪', Blizzard: '暴雪', Fog: '雾' };
-const skyEl = { btn: $('skyBtn'), panel: $('skyPanel'), hour: $('skyHourIn'), clock: $('skyClock'), name: $('skyName'),
+const skyEl = { btn: $('envBtn'), panel: $('envPanel'), hour: $('skyHourIn'), clock: $('skyClock'), name: $('skyName'),
   play: $('skyPlay'), speed: $('skySpeed'), bearing: $('skyBearing'), strength: $('skyStrength') };
 const presetBox = $('skyPresets');
 for (const [n, h] of SKY_PRESETS) {
   const b = document.createElement('button'); b.innerHTML = lbl(n, HOUR_ZH[n]); b.dataset.n = n;
-  b.onclick = () => { sky.goal = h; };
+  b.onclick = () => { sky.goal = h; sky.goalRate = 6; shared.onEnvManual?.('time'); };
   presetBox.appendChild(b);
 }
 // 面板：点按钮开/关（同时只开一个），点面板和按钮以外任何地方就收起
-const PANELS = [[skyEl.panel, skyEl.btn], [$('wxPanel'), $('wxBtn')]];
-for (const [p, b] of PANELS) b.onclick = () => { const show = p.hidden; for (const [q] of PANELS) q.hidden = true; p.hidden = !show; };
+const PANELS = [[skyEl.panel, skyEl.btn]];
+for (const [p, b] of PANELS) b.onclick = () => { const show = p.hidden; for (const [q] of PANELS) q.hidden = true; p.hidden = !show; b.setAttribute('aria-expanded', String(!p.hidden)); };
 document.addEventListener('pointerdown', (e) => {
-  for (const [p, b] of PANELS) if (!p.hidden && !p.contains(e.target) && !b.contains(e.target)) p.hidden = true;
+  for (const [p, b] of PANELS) if (!p.hidden && !p.contains(e.target) && !b.contains(e.target)) { p.hidden = true; b.setAttribute('aria-expanded', 'false'); }
 }, true);
-skyEl.hour.oninput = () => { sky.goal = null; sky.hour = +skyEl.hour.value; };
-skyEl.play.onclick = () => { sky.play = !sky.play; };
-skyEl.speed.onchange = () => { sky.rate = 24 / +skyEl.speed.value; };
-skyEl.bearing.oninput = () => { sky.bearing = +skyEl.bearing.value; };
-skyEl.strength.oninput = () => { sky.strength = +skyEl.strength.value; };
+skyEl.hour.oninput = () => { sky.goal = null; sky.hour = +skyEl.hour.value; shared.onEnvManual?.('time'); };
+skyEl.play.onclick = () => { sky.play = !sky.play; shared.onEnvManual?.('time'); };
+skyEl.speed.onchange = () => { sky.rate = 24 / +skyEl.speed.value; shared.onEnvManual?.('time'); };
+skyEl.bearing.oninput = () => { sky.bearing = +skyEl.bearing.value; shared.onEnvManual?.('sun'); };
+skyEl.strength.oninput = () => { sky.strength = +skyEl.strength.value; shared.onEnvManual?.('sun'); };
 skyEl.bearing.value = sky.bearing; skyEl.strength.value = sky.strength;
 let skyShown = '';
 function syncSkyUI() {

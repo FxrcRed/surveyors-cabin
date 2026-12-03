@@ -13,6 +13,7 @@ const PEOPLE = [
   // 起居室长沙发右边那块坐垫（x -0.14…0.52，坐面 y 0.69，面朝北边的炉子）；坐姿骨盆在脚后 0.34m、离脚底 0.58m（×scale）
   // scale：原模型连头发 1.81m，偏高偏壮；缩到 0.94 ≈ 1.70m（门 1.97m、阁楼下净高 2.0m）
   { id: 'person_man', url: 'characters/man.glb', pos: [0.19, 0.216, 0.07], standY: 0.26, yaw: Math.PI, scale: 0.94, mode: 'sit', seat: 'living_sofa', sitUp: 0.52, // 2026-11-01 换成 Rhino 里的 Male_Peasant：原来自做衬衫下摆垂到骨盆下 8.7cm，新裤子只到 7.7cm，坐低 0.9cm；pos.y = 0.736 − 0.52×0.94
+    walkBase: 0.948, jogBase: 5.76, walkTS: 1, clipRate: 1,
     hand: 'characters/hand.glb', handMat: { HandSkin: 'MI_Regular_Male', HandSleeve: 'MI_Peasant' },
     coat: 'characters/man_coat.glb' }, // 第 2、3 天出门穿的外套（tools/make_coat.py 从 Quaternius Male_Ranger 取上衣和袖子、绿布换卡其），开局和人一起加载（loadPeople）
   // 女调查员：Rhino 模型里的 Female_Peasant（服装 + 女性基础人物的头 + Hair_Buns 盘发），Rhino 里 1.60m、scale 0.896。
@@ -20,6 +21,7 @@ const PEOPLE = [
   // 她的坐姿骨盆在脚后 0.324、坐面比根节点高 0.444（未缩放，男的是 0.34 / 0.468）。调试：网址带 ?woman=read / ?woman=desk 固定一种。
   // 2026-10-20 起她也能第一人称操作（手 hand_woman.glb），也会自己起来走动、爬梯子上下阁楼（见「女调查员的日常」）；坐哪张椅子就做哪件事（seatActs），别的座位是普通坐姿。
   { id: 'person_woman', url: 'characters/woman.glb', scale: 0.896, mode: 'sit', sitBack: 0.324, sitUp: 0.49, walkTS: 1.29, clerk: true, // walkTS：她的 Walk_Loop 一周期 1.71s，原速支撑脚只蹬 0.69 m/s，按 WALK_SPEED 走会往前滑 22%（2026-11-07 动画检查 #3）
+    walkBase: 0.695, jogBase: 4.24, pushBase: 0.22, clipRate: 1.25,
     hand: 'characters/hand_woman.glb', handMat: { HandSleeve: 'MI_Peasant' },
     seatActs: { loft_rocking_chair: { idle: 'Sitting_Read_Loop', props: ['Book', 'Cushion'] }, loft_chair: { idle: 'Sitting_Write_Loop', props: ['Notebook', 'Pen'] } },
     // 游戏（2026-10-21 用户定）：白天站在一楼地图前、在楼下转（planWander），天黑才走去书桌坐下写调查记录；重开页面时已经天黑就直接坐在书桌前。
@@ -33,6 +35,12 @@ const MOODS = {
 };
 const moodOf = (p) => (p.mode === 'sit' && p.seatActs && p.seatActs[p.seat]?.mood) || MOODS[p.mode]; // 女调查员坐摇椅看书、坐书桌写字
 const people = new Map(); // id → { root, mixer, acts, cur, mode, next, hit, tasks, play, setMode }
+function baseRate(p, name) {
+  if (name === 'Climb_Ladder_Loop') return 1;
+  if (name === 'Ladder_Top' || name === 'Ladder_Top_Lift') return 1.15;
+  if (name === 'Walk_Loop') return p.walkTS;
+  return p.clipRate || 1;
+}
 async function loadPeople() {
   await Promise.all(PEOPLE.map(async (P) => {
     const gltf = await shared.loader.loadAsync(P.url);
@@ -58,18 +66,20 @@ async function loadPeople() {
     for (const n of ['Sitting_Enter', 'Sitting_Exit', 'Interact', 'PickUp_Table', 'Ladder_Top', 'Ladder_Top_Lift']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce); acts[n].clampWhenFinished = true; }
     const p = { id: P.id, root, mixer, acts, cur: null, mode: P.mode, next: 4 + Math.random() * 8, hit, head, tasks: [], sitY: root.position.y, standY: P.standY ?? root.position.y, seat: P.seat || null, roam: 70 + Math.random() * 90,
       sitBack: P.sitBack ?? 0.34, sitUp: P.sitUp ?? 0.517, seatActs: P.seatActs || null, showProps, home: P.seat, walkTS: P.walkTS || 1,
+      walkBase: P.walkBase, jogBase: P.jogBase, pushBase: P.pushBase, clipRate: P.clipRate, walkVel: 0,
       neck: gltf.scene.getObjectByName('neck_01'), look: null, lookK: 0, lookYaw: 0, lookPitch: 0, lookT: 0 };
-    p.play = (name, fade = 0.5) => {
-      const a = acts[name]; if (!a || a === p.cur) return;
-      a.reset().setEffectiveWeight(1).play(); a.timeScale = name === 'Walk_Loop' ? p.walkTS : 1;
-      if (p.cur) p.cur.crossFadeTo(a, fade, false);
+    p.play = (name, fade = name === 'Walk_Loop' ? 0.22 : 0.5) => {
+      const a = acts[name]; if (!a || (a === p.cur && a.loop !== THREE.LoopOnce)) return;
+      a.reset().setEffectiveWeight(1).play(); a.timeScale = baseRate(p, name);
+      if (name === 'Walk_Loop') a.time = 0.22 * a.getClip().duration;
+      if (p.cur && p.cur !== a) p.cur.crossFadeTo(a, fade, false);
       p.cur = a;
     };
-    p.setMode = (mode) => {
+    p.setMode = (mode, fade) => {
       p.mode = mode; const h = moodOf(p).hit;
       hit.position.set(h[0], h[1], h[2]); hit.scale.set(1, h[3] / 1.48, 1); // 胶囊原高 1 + 2×0.24
       showProps(mode === 'sit' ? p.seat : null);
-      p.play(moodOf(p).idle);
+      p.play(moodOf(p).idle, fade);
     };
     p.setMode(P.mode);
     if (SEATS[p.seat]?.rock) p.ride = { x: root.position.x, y: root.position.y, z: root.position.z, yaw: root.rotation.y }; // 坐在摇椅上：跟着椅子摇
@@ -278,6 +288,8 @@ function trimBack(t) { // 连续三段走路 A→B→C，C 就在 B 身后 0.45m
   const out = []; let a = null;
   for (let i = 0; i < t.length; i++) {
     const B = t[i], C = t[i + 1];
+    const prev = out[out.length - 1];
+    if (B[0] === 'walk' && prev?.[0] === 'walk' && Math.hypot(B[1] - prev[1], B[2] - prev[2]) < 0.02) continue;
     if (a && B[0] === 'walk' && C && C[0] === 'walk') { const bx = B[1] - a[0], bz = B[2] - a[1], cx = C[1] - B[1], cz = C[2] - B[2]; if (bx * cx + bz * cz < 0 && Math.hypot(cx, cz) < 0.45) continue; }
     if (B[0] === 'walk') a = [B[1], B[2]]; else if (B[0] !== 'face' && B[0] !== 'turn' && B[0] !== 'wcDoor') a = null;
     out.push(B);
@@ -348,14 +360,23 @@ function wakePerson(id, act) {
 
 // —— 爬梯子（2026-10-20，女调查员；动作 Climb_Ladder_Loop / Ladder_Top / Ladder_Top_Lift 是 Blender 里按梯子尺寸用 IK 摆的，../blender/scripts/climb.py）——
 // 梯子放下（k=1）斜 0.2rad，横档间距 0.28。S = 从最底一档沿梯子往上的距离，根节点 = ladderRoot(S)（面朝西）；一个周期爬 0.56（两档、1.67s），动作时间 = 相位，所以手脚始终对着横档。
-// 上：地上站点 → mount（0.6s 挪上第一档）→ climb 到 S 0.84（右脚踩第 4 档）→ top：Ladder_Top 撑上阁楼面、再上两档、迈上去站直，最后一帧人挪到阁楼口（往西 0.787、高 1.068，姿势 = Idle_Loop 第 1 帧，无缝）；
+// 上：地上站点 → mount（0.38s 挪上第一档）→ climb 到 S 0.84（右脚踩第 4 档）→ top：Ladder_Top 撑上阁楼面、再上两档、迈上去站直，最后一帧人挪到阁楼口（往西 0.787、高 1.068，姿势 = Idle_Loop 第 1 帧，无缝）；
 //   拦杆放着就换 Ladder_Top_Lift（多 1.5s：第 2.0s 右手把拦杆推起来）。
 // 下：阁楼口面朝西（背对梯子）倒放 Ladder_Top（topDown）→ 倒着爬到 S=0 → dismount 挪回地上站点。
 const CLIMB = { cyc: 0.56, top: 0.84, fwd: 0.787, up: 1.068, gateAt: 2.0 };
 function ladderRoot(S, out = new THREE.Vector3()) { return out.set(1.254 - 0.1987 * S, 0.399 + 0.9801 * S, shared.ladderZ()); }
 const _cv = new THREE.Vector3(), _rq = new THREE.Quaternion();
-function snap(p, name, time = 0, ts = 1) { // 立刻换成这个动作（不淡入淡出）：前后两段的衔接姿势本来就一样
-  const a = p.acts[name]; p.mixer.stopAllAction(); a.reset(); a.time = time; a.timeScale = ts; a.setEffectiveWeight(1).play(); p.cur = a; p.mixer.update(0); return a;
+function snap(p, name, time = 0, ts = baseRate(p, name)) { // 直接换动作，由 updatePeople 在任务推进后统一采样
+  const a = p.acts[name]; p.mixer.stopAllAction(); a.reset(); a.time = time; a.timeScale = ts; a.setEffectiveWeight(1).play(); p.cur = a; return a;
+}
+// 任务先于 mixer 执行。一次性动作按本帧即将显示的姿势同步根节点和物件。
+function clipTime(a, dt) {
+  return THREE.MathUtils.clamp(a.time + (a.paused ? 0 : a.timeScale * dt), 0, a.getClip().duration);
+}
+function clipFraction(a, dt) { return a ? clipTime(a, dt) / a.getClip().duration : 0; }
+function reachedLatch(p, T, dt) {
+  const a = p.acts.Interact;
+  return a ? clipFraction(a, dt) >= 0.32 : T.t > 0.48;
 }
 function climbAt(p, S) { // 停在梯子上 S 处：根节点 + 爬梯动作的相位
   const a = p.acts.Climb_Ladder_Loop, ph = ((S / CLIMB.cyc) % 1 + 1) % 1;
@@ -364,46 +385,59 @@ function climbAt(p, S) { // 停在梯子上 S 处：根节点 + 爬梯动作的�
 const CLIMB_TASKS = {
   push: { // 推梯子：站在梯子北边面朝南推着它沿滑轨滑到阁楼口下（toggle 自己 0.9s 滑完），人跟着往南走、往东让开摆出来的梯脚
     start: (p, T) => { const d = toggles.get('loft_ladder'); T.skip = !d || d.on; if (!T.skip) { d.on = true; p.play('Push_Loop', 0.3); } T.x0 = p.root.position.x; T.z0 = p.root.position.z; },
-    step: (p, T) => { const d = toggles.get('loft_ladder'); if (T.skip) return !d || d.k >= 1; const e = d.k * d.k * (3 - 2 * d.k); p.root.position.x = T.x0 + (1.0 - T.x0) * e; p.root.position.z = T.z0 + (0.62 - T.z0) * e; return d.k >= 1; } },
+    step: (p, T, dt) => {
+      const d = toggles.get('loft_ladder'); if (T.skip) return !d || d.k >= 1;
+      const pos = p.root.position, x = pos.x, z = pos.z, e = d.k * d.k * (3 - 2 * d.k);
+      pos.x = T.x0 + (1.0 - T.x0) * e; pos.z = T.z0 + (0.62 - T.z0) * e;
+      const a = p.acts.Push_Loop;
+      if (a) {
+        const vPush = dt > 1e-4 ? Math.hypot(pos.x - x, pos.z - z) / dt : 0;
+        a.timeScale = THREE.MathUtils.clamp(vPush / (p.pushBase || 0.22), 0.75, 2.4);
+      }
+      return d.k >= 1;
+    } },
   slide: { // 在阁楼上：弯腰把挂在滑轨上的梯子拉到阁楼口（梯子顶就在阁楼边沿，x 0.72）
     start: (p, T) => { const d = toggles.get('loft_ladder'); T.skip = !d || d.on; if (!T.skip) p.play('PickUp_Table', 0.3); },
-    step: (p, T) => { const d = toggles.get('loft_ladder'); if (!T.skip && !T.g && T.t > 0.6) { T.g = true; d.on = true; } return !d || (d.k >= 1 && (T.skip || p.cur.time >= p.cur.getClip().duration - 0.05)); } },
+    step: (p, T, dt) => { const d = toggles.get('loft_ladder'); if (T.skip) return !d || d.k >= 1;
+      const frac = clipFraction(p.acts.PickUp_Table, dt);
+      if (!T.g && frac >= 0.35) { T.g = true; d.on = true; } return d.k >= 1 && frac >= 0.82; } },
   mount: {
     need: () => shared.ladderReady(), // 梯子不在阁楼口下面（被点回去了）：先去推过去
     fix: (p) => { const r = p.root.position; return [...goTasks(null, r.x, r.z, 'push0'), ['walk', ...NAV.push0], ['turn', 0], ['push'], ['walk', 1.35, 0.72], ['walk', ...NAV.ladder], ['turn', shared.LADDER.yaw]]; },
-    start: (p, T) => { T.from = p.root.position.clone(); p.play('Climb_Ladder_Loop', 0.5); p.cur.timeScale = 0; p.cur.time = 0; },
-    step: (p, T) => { const e = Math.min(1, T.t / 0.6); p.root.position.lerpVectors(T.from, ladderRoot(0, _cv), e * e * (3 - 2 * e)); p.root.rotation.y = shared.LADDER.yaw; p.S = 0; return e >= 1; } },
+    start: (p, T) => { T.from = p.root.position.clone(); p.play('Climb_Ladder_Loop', 0.28); p.cur.timeScale = 0; p.cur.time = 0; },
+    step: (p, T) => { const e = Math.min(1, T.t / 0.38); p.root.position.lerpVectors(T.from, ladderRoot(0, _cv), e * e * (3 - 2 * e)); p.root.rotation.y = shared.LADDER.yaw; p.S = 0; return e >= 1; } },
   climb: {
     start: (p) => { const a = p.acts.Climb_Ladder_Loop; if (p.cur !== a) p.play('Climb_Ladder_Loop', 0.2); a.timeScale = 0; },
     step: (p, T, dt) => { const v = CLIMB.cyc / p.acts.Climb_Ladder_Loop.getClip().duration, d = T[1] - p.S;
       climbAt(p, p.S + Math.sign(d) * Math.min(Math.abs(d), v * dt)); shared.npcRung?.(p, p.S); return Math.abs(T[1] - p.S) < 1e-4; } },
   top: {
     start: (p, T) => { T.lift = !shared.gateOpen(); T.a = snap(p, T.lift ? 'Ladder_Top_Lift' : 'Ladder_Top'); ladderRoot(CLIMB.top, p.root.position); },
-    step: (p, T) => {
-      if (T.lift && !T.g && T.a.time >= CLIMB.gateAt) { T.g = true; const g = toggles.get('loft_gate'); if (g) g.on = false; } // 右手推到拦杆了：抬起来
+    step: (p, T, dt) => {
+      if (T.lift && !T.g && clipTime(T.a, dt) >= CLIMB.gateAt) { T.g = true; const g = toggles.get('loft_gate'); if (g) g.on = false; } // 右手推到拦杆了：抬起来
       if (T.a.time < T.a.getClip().duration - 1e-3) return false;
       ladderRoot(CLIMB.top, p.root.position); p.root.position.x -= CLIMB.fwd; p.root.position.y += CLIMB.up; snap(p, 'Idle_Loop'); p.S = null; return true; } },
   topDown: {
     need: () => shared.ladderReady() && shared.gateOpen(), // 梯子不在：先在阁楼上拉过来；拦杆放着：先抬起来
     fix: (p) => [...(shared.ladderReady() ? [] : [['walk', ...NAV.L_mid], ['face', 0.9, 0.52], ['slide'], ['walk', ...NAV.L_land]]), ['face', 0.6, 1.5], ['gate', false], ['turn', shared.LADDER.yaw]],
-    start: (p, T) => { T.a = snap(p, 'Ladder_Top', p.acts.Ladder_Top.getClip().duration - 1e-3, -1); ladderRoot(CLIMB.top, p.root.position); p.root.rotation.y = shared.LADDER.yaw; },
+    start: (p, T) => { T.a = snap(p, 'Ladder_Top', p.acts.Ladder_Top.getClip().duration, -baseRate(p, 'Ladder_Top')); ladderRoot(CLIMB.top, p.root.position); p.root.rotation.y = shared.LADDER.yaw; },
     step: (p, T) => { if (T.a.time > 1e-3) return false; snap(p, 'Climb_Ladder_Loop', 0, 0); climbAt(p, CLIMB.top); return true; } },
   dismount: {
-    start: (p, T) => { T.from = p.root.position.clone(); p.play('Idle_Loop', 0.5); p.S = null; },
-    step: (p, T) => { const e = Math.min(1, T.t / 0.6), fy = floorBelow(NAV.ladder[0], 0.3, shared.ladderZ()) ?? 0.16;
+    start: (p, T) => { T.from = p.root.position.clone(); p.play('Idle_Loop', 0.28); p.S = null; },
+    step: (p, T) => { const e = Math.min(1, T.t / 0.38), fy = floorBelow(NAV.ladder[0], 0.3, shared.ladderZ()) ?? 0.16;
       p.root.position.lerpVectors(T.from, _cv.set(NAV.ladder[0], fy + 0.01, shared.ladderZ()), e * e * (3 - 2 * e)); return e >= 1; } },
   shut: { // 座位旁边开着的抽屉（SEATS[..].shut）：开着就先推上再坐，关着就跳过；执行时才查（玩家可能刚拉开）
     start: (p, T) => { T.ds = (SEATS[T[1]].shut || []).map((n) => toggles.get(n)).filter((d) => d && d.on); T.skip = !T.ds.length; if (!T.skip) p.play('Interact', 0.3); },
-    step: (p, T) => { if (T.skip) return true; if (!T.g && T.t > 0.5) { T.g = true; T.ds.forEach((d) => { d.on = false; }); } return T.g && T.ds.every((d) => d.k < 0.05); } },
+    step: (p, T, dt) => { if (T.skip) return true; if (!T.g && reachedLatch(p, T, dt)) { T.g = true; T.ds.forEach((d) => { d.on = false; }); } return T.g && T.ds.every((d) => d.k < 0.05); } },
   wcDoor: { // 卫生间折叠门：关着就先拉开再走（门 0.9 秒收完才过），开着就跳过
     start: (p, T) => { const d = toggles.get('toilet_door_A'); T.skip = !d || !d.on; if (!T.skip) p.play('Interact', 0.3); },
-    step: (p, T) => { const d = toggles.get('toilet_door_A'); if (T.skip) return true; if (!T.g && T.t > 0.5) { T.g = true; d.on = false; } return T.g && d.k < 0.05; } },
+    step: (p, T, dt) => { const d = toggles.get('toilet_door_A'); if (T.skip) return true; if (!T.g && reachedLatch(p, T, dt)) { T.g = true; d.on = false; } return T.g && d.k < 0.05; } },
   stow: { // 下完梯子把它滑回沙发边，不挡玄关进屋的过道（11-10 用户）；要上去时 mount.fix 会再推过来。玩家正在梯子上就留着
     start: (p) => { const d = toggles.get('loft_ladder'); if (d && d.on && !shared.ladderBusy()) { shared.sfxToggle?.('loft_ladder', false, p.root.position); d.on = false; } },
     step: () => true },
   gate: { // 拦杆：['gate', true] 放下、false 抬起；已经是那样就跳过
     start: (p, T) => { const g = toggles.get('loft_gate'); T.skip = !g || g.on === T[1]; if (!T.skip) p.play('Interact', 0.3); },
-    step: (p, T) => { if (T.skip) return true; if (!T.g && T.t > 0.7) { T.g = true; toggles.get('loft_gate').on = T[1]; } return T.g && p.cur.time >= p.cur.getClip().duration - 0.05; } },
+    step: (p, T, dt) => { if (T.skip) return true; const frac = clipFraction(p.acts.Interact, dt);
+      if (!T.g && frac >= 0.35) { T.g = true; toggles.get('loft_gate').on = T[1]; } return T.g && frac >= 0.76; } },
   pose: { // 摆一个循环动作待一会儿（阁楼栏杆边抱着胳膊），可以带一个看的地方
     start: (p, T) => { p.play(T[1], 0.5); if (T[3]) { p.look = T[3]; p.lookT = T[2]; } },
     step: (p, T) => T.t >= T[2] },
@@ -414,7 +448,9 @@ const CLIMB_TASKS = {
     need: (p, T) => { const d = toggles.get(T[1]); return !T[3] || !d || d.on === T[2] || Math.hypot(p.root.position.x - T[3][0], p.root.position.z - T[3][1]) < 0.15; },
     fix: (p, T) => [['walk', ...T[3]], ...(T[4] ? [['face', ...T[4]]] : [])],
     start: (p, T) => { const d = toggles.get(T[1]); T.skip = !d || d.on === T[2]; if (!T.skip) p.play('Interact', 0.3); },
-    step: (p, T) => { if (T.skip) return true; const d = toggles.get(T[1]); if (!T.g && T.t > 0.5) { T.g = true; shared.sfxToggle?.(T[1], T[2], p.root.position); d.ajar = 0; d.on = T[2]; } return T.g && T.t > 0.9; } },
+    step: (p, T, dt) => { if (T.skip) return true;
+      if (!T.g && reachedLatch(p, T, dt)) { const d = toggles.get(T[1]); T.g = true; shared.sfxToggle?.(T[1], T[2], p.root.position); d.ajar = 0; d.on = T[2]; }
+      return T.g && (T.t > 0.85 || clipFraction(p.acts.Interact, dt) >= 0.62); } },
   wait: { start: () => {}, step: (p, T) => T[1](p) || T.t >= (T[2] ?? 1e9) }, // ['wait', 条件, 最多几秒]
 };
 const WALK_SPEED = 1.0; // 米/秒，按 Walk_Loop 的步幅（一个周期 1.33s 两步、脚相对身体移 0.68m）
@@ -427,42 +463,44 @@ function floorBelow(x, y, z) { // 人物走路贴地：起居室木台 0.25、�
   const h = npcRay.intersectObjects(npcFloors, false)[0]; return h ? h.point.y : null;
 }
 const _npcO = new THREE.Vector3();
-function blockedBy(p, ux, uz, remaining) { // 走的方向上正前方 0.6m、左右 0.3m 内站着别人（同一层）；坐着的不算，路线已经绕开座位，等也等不走。挡路的是玩家：看前方 0.9m、左右 0.55m，返回 'player'（11-07 新6）
+function blockedBy(p, ux, uz, remaining) { // 同层站立者：NPC 前方 0.6m、左右 0.3m；玩家前方 0.78m、左右 0.42m
   const r = p.root.position;
   for (const q of people.values()) {
     if (q === p || q.mode === 'sit') continue; const o = q.root.position, x = o.x - r.x, z = o.z - r.z, ahead = x * ux + z * uz, pl = q.player;
     // A player beyond this short waypoint only blocks it if our bodies would meet there.
     if (pl && ahead > remaining && Math.hypot(x - ux * remaining, z - uz * remaining) >= 0.55) continue;
-    if (Math.abs(o.y - r.y) < 1 && ahead > 0 && ahead < (pl ? 0.9 : 0.6) && Math.abs(x * uz - z * ux) < (pl ? 0.55 : 0.3)) return pl ? 'player' : true;
+    if (Math.abs(o.y - r.y) < 1 && ahead > 0 && ahead < (pl ? 0.78 : 0.6) && Math.abs(x * uz - z * ux) < (pl ? 0.42 : 0.3)) return pl ? 'player' : true;
   }
   return false;
 }
 const playerBusy = () => !document.getElementById('card').hidden || !document.getElementById('journal').hidden; // 玩家在读卡片、遗稿：挡着她的路也别挤他
 function runTask(p, dt) {
   const T = p.tasks[0], k = T[0], r = p.root, C = CLIMB_TASKS[k];
+  if (k !== 'walk') p.walkVel = 0;
   if (!T.on && C && C.need && !C.need(p, T)) { p.tasks.unshift(...C.fix(p, T)); return; } // 条件不满足：先把要做的插到前面
   if (!T.on) {
     T.on = true; T.t = 0;
-    if (k === 'anim' || k === 'walk' || k === 'face' || k === 'turn' || k === 'idle') p.play(k === 'anim' ? T[1] : k === 'walk' ? 'Walk_Loop' : (p.mode === 'sit' && k === 'idle' ? moodOf(p) : MOODS.stand).idle, 0.3);
+    if (k === 'anim' || k === 'face' || k === 'turn' || k === 'idle') p.play(k === 'anim' ? T[1] : (p.mode === 'sit' && k === 'idle' ? moodOf(p) : MOODS.stand).idle, 0.3);
     if (k === 'chair') { const g = shared.layers.get(T[1]); T.from = g ? g.userData.pullK || 0 : 0; T.lag = p.mode === 'sit' ? 0 : 0.25; if (T.lag) p.play('PickUp_Table', 0.2); } // 站着拉 / 推椅子：弯腰伸手，手到了椅子再动（原来椅子自己滑，动画检查 #8）
     if (C) C.start(p, T);
+    if (k !== 'walk' && p.cur === p.acts.Walk_Loop) p.play(MOODS.stand.idle, 0.22);
   }
   T.t += dt;
   let done;
   if (C) done = C.step(p, T, dt);
   else if (k === 'anim') {
-    const a = p.cur, d = a.getClip().duration, e = Math.min(1, a.time / d);
-    if (T[1] === 'Sitting_Exit') r.position.y = p.sitY + (p.standY - p.sitY) * e; // 坐着压低一点贴坐垫，站起来脚踩回地板
-    if (T[1] === 'Sitting_Enter') r.position.y = p.standY + (p.sitY - p.standY) * e;
+    const a = p.cur, d = a.getClip().duration, e = clipFraction(a, dt);
+    if (T[1] === 'Sitting_Exit') r.position.y = p.sitY + (p.standY - p.sitY) * THREE.MathUtils.smoothstep(e, 0.25, 0.78);
+    if (T[1] === 'Sitting_Enter') r.position.y = p.standY + (p.sitY - p.standY) * THREE.MathUtils.smoothstep(e, 0.25, 0.75);
     if (T[1] === 'Sitting_Exit' && !T.hid && e > 0.3) { T.hid = true; p.showProps(null); } // 书、本子：手离开时收起、坐稳了才拿出来（原来起身第一帧就没了，动画检查 #11）
     if (T[1] === 'Sitting_Enter' && !T.shown && e > 0.8 && p.seat) { T.shown = true; p.showProps(p.seat); }
     if (T[1] === 'Sitting_Exit' && p.ride) { _rq.setFromAxisAngle(_cv.set(0, 1, 0), p.ride.yaw); r.quaternion.slerp(_rq, Math.min(1, dt * 8)); } // 摇椅起身：摇椅不再带着人（updateRocker 只管没任务的人），把往后仰的那点角度慢慢收回，免得 unseat 那帧头弹 5cm（#14）
     if (p.seat && (T[1] === 'Sitting_Enter' || T[1] === 'Sitting_Exit')) { // 坐下前段从座位前挪回坐姿位置，起身后段往前挪出去
-      const F = seatFront(p, p.seat), u = T[1] === 'Sitting_Enter' ? 1 - THREE.MathUtils.smoothstep(e, 0, 0.4) : THREE.MathUtils.smoothstep(e, 0.3, 1);
+      const F = T.front ||= seatFront(p, p.seat), u = T[1] === 'Sitting_Enter' ? 1 - THREE.MathUtils.smoothstep(e, 0.28, 0.75) : THREE.MathUtils.smoothstep(e, 0.25, 0.78);
       if (T.ax === undefined) { const o = T[1] === 'Sitting_Exit' ? r.position : { x: F.a.x, z: F.a.z }; T.ax = o.x; T.az = o.z; }
       r.position.x = T.ax + (F.x - F.a.x) * u; r.position.z = T.az + (F.z - F.a.z) * u;
     }
-    done = a.time >= d - 0.05;
+    done = T[1] === 'Sitting_Enter' ? e >= 0.86 : T[1] === 'Sitting_Exit' ? e >= 0.88 : e * d >= d - 0.05;
   } else if (k === 'lamp') { const l = shared.toggles.get(T[1]); if (l) l.on = true; done = true; // 开灯（只改 intensity）
   } else if (k === 'idle') done = T.t >= T[1];
   else if (k === 'seat') { const a = seatPose(p, T[1], SEATS[T[1]].pull ? 1 : 0); p.seat = T[1]; p.standY = r.position.y; p.sitY = a.y; done = true; }
@@ -474,38 +512,49 @@ function runTask(p, dt) {
     done = e >= 1;
   } else {
     const dx = T[1] - r.position.x, dz = T[2] - r.position.z, dist = Math.hypot(dx, dz);
-    const da = shared.angDiff(r.rotation.y, k === 'turn' ? T[1] : Math.atan2(dx, dz)), lim = 4 * dt; // 模型面朝 +Z：朝向 = atan2(dx, dz)
+    const da = shared.angDiff(r.rotation.y, k === 'turn' ? T[1] : Math.atan2(dx, dz));
+    const lim = (k === 'walk' ? 5.5 : 5.2 * Math.max(0.25, Math.min(1, Math.abs(da) / 0.35))) * dt;
     r.rotation.y += THREE.MathUtils.clamp(da, -lim, lim);
     if (k === 'walk') {
       const by = dist > 0.05 && blockedBy(p, dx / dist, dz / dist, dist);
-      const waitForPlayer = shared.game.day >= 2 && !p.player;
-      if (by === 'player' && waitForPlayer) T.clearTime = 0;
+      const limit = by === 'player' ? (p.tasks.wander ? 2.0 : 6) : 1.5;
+      const blockedNow = !!by && ((T.wait || 0) < limit || (by === 'player' && playerBusy()));
+      if (blockedNow) T.clearTime = 0;
       else if (T.clearTime != null) T.clearTime += dt;
-      const wait = (T.clearTime != null && T.clearTime < 0.35) ||
-        (!!by && ((T.wait || 0) < (by === 'player' ? (p.tasks.wander ? 2.0 : 6) : 1.5) || (by === 'player' && playerBusy())));
-      if (wait !== !!T.held) { T.held = wait; p.play(wait ? MOODS.stand.idle : 'Walk_Loop', 0.3); }
-      if (wait) T.wait = (T.wait || 0) + dt;
-      const v = wait ? 0 : Math.min(dist, WALK_SPEED * r.scale.x * dt * (Math.abs(da) < 1 ? 1 : 0.3)); // 还没转过来先慢走
-      if (dist > 1e-4) { r.position.x += dx / dist * v; r.position.z += dz / dist * v; }
+      const wait = blockedNow || (T.clearTime != null && T.clearTime < 0.25);
+      T.held = wait;
+      if (wait) { p.walkVel = 0; T.wait = (T.wait || 0) + dt; p.play(MOODS.stand.idle, 0.22); }
+      else {
+        p.play('Walk_Loop', 0.22);
+        const cruise = WALK_SPEED * r.scale.x * Math.max(0.28, Math.cos(da));
+        const target = dist < 0.22 && p.tasks[1]?.[0] !== 'walk' ? Math.max(0.28, cruise * dist / 0.22) : cruise;
+        p.walkVel += THREE.MathUtils.clamp(target - p.walkVel, -5.5 * dt, 5.5 * dt);
+      }
+      const step = Math.min(dist, p.walkVel * dt);
+      if (dist > 1e-4) { r.position.x += dx / dist * step; r.position.z += dz / dist * step; }
+      const vActual = dt > 1e-4 ? step / dt : 0;
+      if (!wait) p.acts.Walk_Loop.timeScale = THREE.MathUtils.clamp(vActual / p.walkBase, 0.35, 1.85);
       const fy = floorBelow(r.position.x, r.position.y, r.position.z); if (fy !== null) r.position.y += (fy + 0.01 - r.position.y) * Math.min(1, dt * 10);
-      done = dist - v < 0.01;
-    } else done = Math.abs(da) < 0.02;
+      done = dist - step < 0.01;
+    } else done = Math.abs(da) - lim < 0.02;
   }
   if (!done) return;
   p.tasks.shift();
-  if (T[1] === 'Sitting_Exit') p.setMode('stand');
-  if (T[1] === 'Sitting_Enter') { p.setMode('sit'); if (p.seat === p.home) p.claim = null; p.next = 10 + Math.random() * 15; if (SEATS[p.seat]?.rock) p.ride = { x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y }; }
+  if (k === 'walk' && p.tasks[0]?.[0] !== 'walk') p.walkVel = 0;
+  if (T[1] === 'Sitting_Exit') p.setMode('stand', 0.25);
+  if (T[1] === 'Sitting_Enter') { p.setMode('sit', 0.28); if (p.seat === p.home) p.claim = null; p.next = 10 + Math.random() * 15; if (SEATS[p.seat]?.rock) p.ride = { x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y }; }
   if (k === 'unseat') p.ride = null;
 }
 let shadowT = 0;
 function updatePeople(dt, fullQualityShadows = false) {
   let busy = false;
   for (const [id, p] of people) {
-    const task = p.tasks[0];
-    restorePoint(p); unLook(p); unDesk(p); unCarry(p);
-    p.mixer.update(dt); stepPerson(id, p, dt);
+    const stepped = p.tasks[0];
+    restorePoint(p); unLook(p); unCarry(p); unDesk(p);
+    stepPerson(id, p, dt); p.mixer.update(dt);
     deskFix(p); carryFix(p); updateLook(p, dt); updatePoint(p, dt);
-    busy ||= fullQualityShadows ? !!(p.root.visible && task && !task.held && task[0] !== 'idle') : p.tasks.length > 0;
+    const task = stepped || p.tasks[0]; // 最后一帧的位移也要算；held 已是本帧的结果
+    busy ||= !!task && (!fullQualityShadows || (p.root.visible && !task.held && task[0] !== 'idle'));
   }
   if (busy && (shadowT -= dt) < 0) {
     shadowT = fullQualityShadows ? 0.03 : 0.25;
@@ -515,12 +564,14 @@ function updatePeople(dt, fullQualityShadows = false) {
 }
 function stepPerson(id, p, dt) {
   if (p.tasks.length) { runTask(p, dt); return; }
+  p.walkVel = 0;
   if (p.after && p.after()) p.after = null; // 排着的下一件事（天黑去书桌）：手头的一段做完再去，返回 false 就下一帧再试
   if (p.tasks.length) return;
   if (p.player) return; // 玩家在操控：动作由 updateFP 管
+  if (p.cur === p.acts.Walk_Loop) p.play(MOODS.stand.idle, 0.22);
   if (ROUTINES[id] && (p.roam -= dt) < 0) { // 隔 1–2.5 分钟自己起来去做点事；不在自己座位上（玩家退出时留在别处）就先回去
     p.roam = 70 + Math.random() * 90;
-    if (!ROUTINES[id].home && !p.home) { p.tasks = shared.planWander(p); p.tasks.wander = true; } // 游戏白天的书记员：没有自己的座位，站着在楼下转；wander：闲逛，玩家挡路就一直等（runTask）
+    if (!ROUTINES[id].home && !p.home) { p.tasks = trimBack(shared.planWander(p)); p.tasks.wander = true; } // 游戏白天的书记员：没有自己的座位，站着在楼下转
     else if (p.mode === 'sit' && p.seat === (ROUTINES[id].home || p.home)) wakePerson(id); else goHome(p, id);
     if (p.tasks.length) return;
   }
@@ -530,7 +581,7 @@ function stepPerson(id, p, dt) {
   if ((p.next -= dt) > 0 || !ex.length) return;
   if (clip && clip.name === m.idle) { // 待机一阵后做个小动作，聊天类的做 1–2 遍
     const n = ex[Math.floor(Math.random() * ex.length)]; p.play(n, 0.6);
-    p.next = p.acts[n].loop === THREE.LoopOnce ? 99 : p.acts[n].getClip().duration * (1 + Math.floor(Math.random() * 2));
+    p.next = p.acts[n].loop === THREE.LoopOnce ? 99 : p.acts[n].getClip().duration / (p.acts[n].timeScale || 1) * (1 + Math.floor(Math.random() * 2));
   } else { p.play(m.idle, 0.6); p.next = 10 + Math.random() * 15; }
 }
 // —— 东看看西看看（2026-10-20，女调查员）：站着、走路时头转向附近的「看点」（墙上的东西、家具、阁楼上往下看起居室），隔 2–5 秒换一个，有时就看前面；
@@ -637,9 +688,9 @@ function aimBone(b, from, to) { // 转骨骼，让它下面的点从 from 移到
 }
 // Raise the right arm toward the same world-space target as her gaze.
 function restorePoint(p) {
-  if (p.point?.applied) {
-    for (const joint of p.point.joints) joint.bone.quaternion.copy(joint.rest);
-    p.point.applied = false;
+  if (p.pointApplied) {
+    for (const joint of p.pointRest) joint.bone.quaternion.copy(joint.rest);
+    p.pointApplied = false;
   }
 }
 function updatePoint(p, dt) {
@@ -647,24 +698,24 @@ function updatePoint(p, dt) {
   if (!g) return;
   g.time += dt;
   if (g.time >= 4 || p.player || p.seat) { p.point = null; return; }
-  if (!g.joints) {
+  if (!p.pointRest) {
     const bones = ['upperarm_r', 'lowerarm_r', 'hand_r'].map((name) => p.root.getObjectByName(name));
     if (bones.some((b) => !b)) { p.point = null; return; }
-    g.joints = bones.slice(0, 2).map((bone, i) => ({ bone, tip: bones[i + 1], rest: new THREE.Quaternion() }));
+    p.pointRest = bones.slice(0, 2).map((bone, i) => ({ bone, tip: bones[i + 1], rest: new THREE.Quaternion() }));
   }
   const reading=g.reading;
   const lift=reading ? THREE.MathUtils.smoothstep(g.time,.43,1.18)*(1-THREE.MathUtils.smoothstep(g.time,2.91,3.6)) : 1;
   const weight = lift * THREE.MathUtils.smoothstep(g.time, 0, 0.6) * (1 - THREE.MathUtils.smoothstep(g.time, 3.2, 4));
-  for (const { bone, tip, rest } of g.joints) {
+  for (const { bone, tip, rest } of p.pointRest) {
     rest.copy(bone.quaternion);
-    const target=reading ? p.root.localToWorld(bone===g.joints[0].bone
+    const target=reading ? p.root.localToWorld(bone===p.pointRest[0].bone
       ? _dk[4].set(-.29,1.23,.23)
       : _dk[4].set(-.13,1.62,.38)) : g.target;
     aimBone(bone, tip.getWorldPosition(_dk[0]), target);
     bone.quaternion.slerp(rest, 1 - weight);
     bone.updateMatrixWorld(true);
   }
-  g.applied = true;
+  p.pointApplied = true;
 }
 function deskFix(p) {
   const a = p.acts.Sitting_Write_Loop;

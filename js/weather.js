@@ -32,8 +32,13 @@ const WX_ICON = {
 const wxPanel = $('wxPanel');
 for (const [n, p] of WEATHERS) {
   const b = document.createElement('button'); b.innerHTML = lbl(n, WX_ZH[n]);
-  b.onclick = () => { setWeather(n); if (n === 'Thunderstorm' && !(sky.hour >= 20 || sky.hour < 4)) sky.goal = 22; };
-  wxPanel.appendChild(b); // 手动选雷雨时如果不是夜里，时间转到 22 点（自动换天气不转）
+  b.onclick = () => {
+    setWeather(n);
+    clearTimeout(wxTimer); // 手动选定天气后保持稳定，不再 2-4 分钟被随机切走
+    if (n === 'Thunderstorm' && !(sky.hour >= 20 || sky.hour < 4)) { sky.goal = 22; sky.goalRate = 6; shared.onEnvManual?.('time'); }
+    shared.onEnvManual?.('wx');
+  };
+  wxPanel.appendChild(b);
 }
 // 打开时随机一种天气（直接到位，不渐变），之后每 2–4 分钟自动换成另一种；手动选了就从那时重新计时
 let wxTimer = 0;

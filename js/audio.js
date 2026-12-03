@@ -108,10 +108,17 @@ function unlock() {
   fetch('sfx/steps.json').then((r) => r.json()).then((j) => { steps = j; }).catch(() => {});
 }
 for (const ev of ['pointerdown', 'keydown', 'touchend', 'click']) addEventListener(ev, unlock, true); // iOS 不把触摸的 pointerdown 当用户操作，要 touchend / click 才放得出声（r3 兼容 #1）
+export function isMuted() { return muted; }
+export function setMuted(v) {
+  muted = !!v;
+  try { localStorage.setItem('cabinMute', muted ? '1' : '0'); } catch { /* 无痕模式 */ }
+  if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.05);
+  shared.onMute?.(muted);
+}
+export function toggleMute() { setMuted(!muted); }
 addEventListener('keydown', (e) => {
   if (e.code !== 'KeyM' || e.repeat || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
-  muted = !muted; try { localStorage.setItem('cabinMute', muted ? '1' : '0'); } catch { /* 无痕模式 */ }
-  if (master) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.05);
+  toggleMute();
 });
 
 // 放一个短音；at/dur = 从文件哪儿开始放多久（脚步合在一个文件里），rate = 音高微调，out = 接到哪条总线
