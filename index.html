@@ -16,8 +16,6 @@
 <meta property="og:url" content="https://fxrcred.github.io/surveyors-cabin/">
 <meta name="twitter:card" content="summary_large_image">
 <script>/* 语言：记住的选择 > 浏览器语言（zh 开头 → 中文）> 英文；CSS 按 html[data-lang] 只显示一种 */ (() => { let l = null; try { l = localStorage.getItem('cabin.lang'); } catch (e) { /* 读不到就按浏览器 */ } if (l !== 'zh' && l !== 'en') l = /^zh/i.test(navigator.language || '') ? 'zh' : 'en'; document.documentElement.dataset.lang = l; document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en'; if (l === 'zh') document.title = '无名测绘员的遗稿'; })();</script>
-<script>/* 调试：加载期间主线程卡住超 100ms 记进 __LT：[结束 ms, 卡了 ms]（20ms 心跳，加载完 60 秒停；面板的 longtask 观察器不出数） */ (() => { window.__LT = []; let t = performance.now(); const h = setInterval(() => { const n = performance.now(); if (n - t > 100) __LT.push([Math.round(n), Math.round(n - t)]); t = n; if (n > 60000) clearInterval(h); }, 20); })();</script>
-<script>/* 调试：网址带 ?mc 时用 MessageChannel 代替 rAF（浏览器面板隐藏时 rAF 不跑） */ if (/[?&]mc\b/.test(location.search)) window.requestAnimationFrame = (cb) => { const c = new MessageChannel(); c.port1.onmessage = () => cb(performance.now()); c.port2.postMessage(0); };</script>
 <script>/* 测试不抢用户电脑：无头（navigator.webdriver）里画面限 30 帧，GPU 少一半，?fullfps 不限；无头或网址带 ?nolock 时假装锁鼠标：Windows 上无头 Chromium 的真指针锁会 ClipCursor 把用户的光标关在屏幕左上角（按 Win 键才出得来） */
 if (navigator.webdriver && !/[?&](fullfps|fps)\b/.test(location.search)) { const raf = window.requestAnimationFrame.bind(window); let last = -1e9; window.requestAnimationFrame = (cb) => raf(function f(t) { if (t !== last && t - last < 30) return raf(f); last = t; cb(t); }); } // 同一帧的回调时间戳相同，一起放行
 if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null; const fire = () => document.dispatchEvent(new Event('pointerlockchange')); Object.defineProperty(Document.prototype, 'pointerLockElement', { get: () => el, configurable: true }); Element.prototype.requestPointerLock = function () { el = this; fire(); return Promise.resolve(); }; Document.prototype.exitPointerLock = function () { if (el) { el = null; fire(); } }; addEventListener('keydown', (e) => { if (e.key === 'Escape' && el) { e.stopImmediatePropagation(); document.exitPointerLock(); } }, true); }</script>
@@ -644,7 +642,7 @@ import { updateBirds } from './js/birds.js';
 import { LOG } from './js/playlog.js';
 import { volfog, volDraw, volTick, volShift, FOG_LAYER } from './js/volfog.js';
 import { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather } from './js/weather.js';
-import { LAMPS, POWER, ELECTRIC, toggles, DOORS, swapSoftProps, splitParts, setupToggles, setupFire, setupWaterFx, toggle, fire, rocker, toggleOf, updateToggles, updateFire, updateLantern, updateRocker, updateWaterFx, updateHalos, forestBlocksRay } from './js/interact.js';
+import { LAMPS, POWER, ELECTRIC, toggles, DOORS, swapSoftProps, splitParts, setupToggles, setupFire, setupWaterFx, toggle, fire, rocker, kettle, toggleOf, updateToggles, updateFire, updateLantern, updateRocker, updateWaterFx, updateHalos, forestBlocksRay } from './js/interact.js';
 import { handOpen, setOutfit, people, SEATS, wakePerson, loadPeople, seatTaken, goHome, SPOTS, routeTasks, NAV, MOODS, fpRise, sitTasks, CLIMB, moodOf, WALK_SPEED, ladderRoot, floorBelow, goTasks, nearNode, navPath, updatePeople, riseTasks, trimBack, wcDoorTasks } from './js/characters.js';
 // 模块（js/*.js）要用的主页面变量：模块里写 shared.名字，读写都直通这里（写过的才给 setter）
 share({
@@ -1468,7 +1466,7 @@ async function chunkForest() {
       if (lo) FAR_LOD.push({ im, hi: g, lo, c: im.boundingSphere.center, r: im.boundingSphere.radius, isFar: false }); }
     for (const q of list) { scene.remove(q); OUTDOOR.splice(OUTDOOR.indexOf(q), 1); q.dispose(); }
   }
-  FAR_DETAIL.length = 0; FAR_DETAIL.push(...keep); window.__chunk = { ms: Math.round(performance.now() - t0), from: nSrc, chunks: nCh, lod: FAR_LOD.length, geo: [...lodOf].map(([g, l]) => [(g.index ? g.index.count : g.attributes.position.count) / 3, l.attributes.position.count / 3]), FAR_LOD }; // 调试
+  FAR_DETAIL.length = 0; FAR_DETAIL.push(...keep);
 }
 function farLod() { // 每帧（渲染循环）：整格离镜头够远就换远模，近了换回来（前后留 10m，不来回跳）
   const D = 14 * renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360) * LOD_PX), cp = camera.position;
@@ -1484,20 +1482,18 @@ function nearTrunkSetup() {
   const by = new Map();
   for (const o of scene.children) if (o.isInstancedMesh && o.name === 'forest' && o.geometry.userData.round) (by.get(o.geometry) || by.set(o.geometry, []).get(o.geometry)).push(o);
   for (const [g, src] of by) { const im = new THREE.InstancedMesh(g.userData.round, src[0].material, NEAR_T.N); im.count = 0; im.name = 'nearTrunk'; im.frustumCulled = false; im.receiveShadow = src[0].receiveShadow; scene.add(im); NEAR_T.groups.push({ im, src }); }
-  window.__nearTrunk = { n: 0, S: NEAR_T, groups: NEAR_T.groups.length, tri: NEAR_T.groups.map((q) => q.im.geometry.index.count / 3) }; // 调试：现在装了几棵、每种圆柱几个三角面
 }
 function nearTrunks(now) {
   const S = NEAR_T, cp = camera.position; if (!S.groups.length || (Math.hypot(cp.x - S.x, cp.z - S.z) < 2 && now - S.t < 500)) return;
-  S.x = cp.x; S.z = cp.z; S.t = now; const R2 = S.R * S.R; let tot = 0;
+  S.x = cp.x; S.z = cp.z; S.t = now; const R2 = S.R * S.R;
   for (const { im, src } of S.groups) {
     const c = [];
     for (const o of src) { if (!o.visible) continue; const M = o.instanceMatrix.array, ox = o.position.x - cp.x, oz = o.position.z - cp.z;
       for (let i = 0; i < o.count; i++) { const x = M[i * 16 + 12] + ox, z = M[i * 16 + 14] + oz, d = x * x + z * z; if (d < R2 && M[i * 16 + 5]) c.push(d, o, i); } }
     const n = Math.min(S.N, c.length / 3), ord = [...Array(c.length / 3).keys()]; if (ord.length > n) ord.sort((a, b) => c[a * 3] - c[b * 3]);
     for (let j = 0; j < n; j++) { const k = ord[j] * 3, o = c[k + 1], i = c[k + 2], A = im.instanceMatrix.array; A.set(o.instanceMatrix.array.subarray(i * 16, i * 16 + 16), j * 16); A[j * 16 + 12] += o.position.x; A[j * 16 + 13] += o.position.y; A[j * 16 + 14] += o.position.z; }
-    im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; tot += n;
+    im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true;
   }
-  window.__nearTrunk.n = tot;
 }
 let seeS = null; const FAR_DETAIL = [], NEAR_CONES = [], WALK_CULL = [];  // 远树始终保留实例，浓雾只裁掉雾外部分。
 function introSees(x, z) {
@@ -1672,7 +1668,6 @@ async function cullHidden(sets, y) {
   });
   for (let i = TREE_XZ.length - 2; i >= 0; i -= 2) if (gone.has(Math.fround(TREE_XZ[i]) + ',' + Math.fround(TREE_XZ[i + 1]))) TREE_XZ.splice(i, 2); // 删掉的树不留碰撞
   for (let i = PITS.length - 3; i >= 0; i -= 3) if (gone.has(Math.fround(PITS[i]) + ',' + Math.fround(PITS[i + 1]))) PITS.splice(i, 3); // 也不留雪坑
-  window.__cull = { views: views.length, total, kept, keptIntro, ms: Math.round(performance.now() - t0) };
 }
 
 // 只去掉挡住首页画面（开场结尾）那条视线的几棵树：树冠碰到「相机 → 小屋」视线就不种（缩放置 0）
@@ -2061,7 +2056,6 @@ function brookClear() {
   for (let i = TREE_XZ.length - 2; i >= 0; i -= 2) if (gone.has(Math.fround(TREE_XZ[i]) + ',' + Math.fround(TREE_XZ[i + 1])) || wet(TREE_XZ[i], TREE_XZ[i + 1], 0.2)) TREE_XZ.splice(i, 2);
   for (let i = PITS.length - 3; i >= 0; i -= 3) if (gone.has(Math.fround(PITS[i]) + ',' + Math.fround(PITS[i + 1]))) PITS.splice(i, 3);
   for (let i = SHRUB_XZ.length - 3; i >= 0; i -= 3) if (gone.has(key(SHRUB_XZ[i], SHRUB_XZ[i + 1])) || wet(SHRUB_XZ[i], SHRUB_XZ[i + 1], 1.1)) SHRUB_XZ.splice(i, 3);
-  window.__brookCut = gone.size; window.__brookSight = sight.size; // 调试
 }
 // 电线（环境评审 #11）：水轮小棚 → 附近的树（树干上钉白瓷绝缘子，离地约 3.2m）→ 小屋东墙；每段 ≤ 8.5m，按悬链线垂一点。树隔太远的地方立剥了皮的杆子
 function brookWire() {
@@ -2149,8 +2143,6 @@ const STEEP = 0.5; // 坡度（m/m）超过这个走不上去（洼地的壁）
 function plantUnder(parts, pts, rand, hMin, hMax, sink, block, pal = BUSHES) { // 灌木/草：保持模型原有长宽比（只有 ±12% 的胖瘦），不拉高
   const tint = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const ims = parts.map(({ geometry, material }) => new THREE.InstancedMesh(geometry, material, pts.length)), asp = (parts.radius || 0.5) * 2; // 宽 / 高
-  const sh = window.__shrub || (window.__shrub = { n: 0, tris: 0 }); sh.n += pts.length; sh.tris += pts.length * parts.reduce((t, { geometry: g }) => t + (g.index ? g.index.count : g.attributes.position.count) / 3, 0); // 调试：灌木实例数、总三角面
-  (sh.xz ||= []).push(...pts.flat());
   pts.forEach(([x, z], i) => {
     const h = hMin + (hMax - hMin) * rand(), w = h * (0.88 + 0.24 * rand());
     m.compose(p.set(x, terrainH(x, z) - sink, z), q.setFromAxisAngle(up, rand() * Math.PI * 2), s.set(w, h, w));
@@ -2243,7 +2235,6 @@ async function plantEdgeShrubs() {
   await run(pathCurve, pl, 6, 140, Math.round(26 * f), 12);
   if (pl > 150) await run(pathCurve, pl, 140, pl - 6, Math.round(14 * f), 12); // 11-13 评审 V4：开场飞行在 s140 以外（湖那头）原来没灌木
   plantUnder(b1, P1, r, 0.55, 1.4, 0.25, true); plantUnder(b3, P3, r, 0.5, 1.25, 0.25, true);
-  window.__edgeShrubs = [...P1, ...P3].flat(); // 调试
 }
 // 湖岸（2026-10-31）：芦苇、石头用代码生成（平面着色低多边形，同树和码头；网上没找到授权明确、风格一致的），灌木和草用 plants/ 里的 Quaternius CC0。
 // 只种开场看得到的一段岸（introSees），离卵石路/码头 3m 外。s = 沿那个方向「离湖心 / 岸线」的倍数：<1 在水里
@@ -2419,7 +2410,7 @@ async function plantForest(center, y) {
     const dt = [], snag = (x, z) => !nearAny(taken, x, z, 2.5) && !nearAny(trailClear, x, z, 4) && clear(x, z); // 枯立木：离大树干 ≥2.5m（枝杈别插进旁边树冠）、离踪迹 ≥4m（11-04 r3 #5：出门正对一棵、3 棵贴着大树）
     D.push(...await walkPoints(r5, 8 * f, 3, 18, 2.5, dt, (x, z) => treeOk(x, z) && snag(x, z)), ...await ringPoints(r5, 4 * f, 9, 22, 2.5, center, dt, (x, z) => nearDoor(x, z) && snag(x, z)), ...await ringPoints(r5, 4 * f, 12, 20, 2.5, X, dt, snag)); // 枯立木（同幼树，不进 taken）
     await maybeYield(); Y.push(...await ringPoints(r5, 28 * f, 9, 26, 1.6, center, yt, (x, z) => nearDoor(x, z) && free(x, z)), ...await ringPoints(r5, 14 * f, 12, 20, 1.6, X, yt, free)); // 幼树（同上面，不进 taken）；门口树冠已排满，大树多半种不下（plant 里按树冠缩成 0）
-    plant(pine, P, r5, 3.5, 9, y, true); plant([...dead], D, r5, 3, 6, y, true); /* 枯立木没有树冠：拷一份不带 radius 的，不和旁边的树冠互相避让（原来走廊 45 棵大多被缩成 0） */ plant(lodP, Y, r5, 0.9, 2.1, y, true); window.__plant5 = [P.length, D.length, Y.length]; } // 调试
+    plant(pine, P, r5, 3.5, 9, y, true); plant([...dead], D, r5, 3, 6, y, true); /* 枯立木没有树冠：拷一份不带 radius 的，不和旁边的树冠互相避让（原来走廊 45 棵大多被缩成 0） */ plant(lodP, Y, r5, 0.9, 2.1, y, true); }
   // The day-three fork crosses two sparse pockets between the cabins.
   // Plant small groups on the shoulders, leaving both footprint routes clear.
   {
@@ -2462,7 +2453,7 @@ function T(name) { // 记一个阶段刚做完（name = 做完的阶段）
 }
 const yieldFrame = () => new Promise((r) => { let d = 0; const f = () => { if (!d) { d = 1; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); }); // 让出主线程，进度条才能刷新
 let lastYield = performance.now();
-const maybeYield = async () => { const d = performance.now() - lastYield; if (d > 150) (window.__LB ||= []).push([Math.round(performance.now() - window.__T[0][1]), Math.round(d), (new Error().stack.split('\n')[2] || '').replace(/.*index.html/, '')]); /* 调试：连续不让出超 150ms 的块 */ if (d > 40) { await yieldFrame(); lastYield = performance.now(); } };
+const maybeYield = async () => { if (performance.now() - lastYield > 40) { await yieldFrame(); lastYield = performance.now(); } };
 let lastTick = performance.now();
 function progTick() {
   requestAnimationFrame(progTick);
@@ -2599,7 +2590,7 @@ loader.load('cabin.glb', async (gltf) => {
         }
       }
     }
-    await prewarm(); const w0 = performance.now(); await Promise.all(bvhJobs); window.__bvhWait = performance.now() - w0; sceneReady = true; // __bvhWait 调试用：后台 BVH 没赶上时多等了多久
+    await prewarm(); await Promise.all(bvhJobs); sceneReady = true;
     T('prewarm');
     pct.textContent = '100%'; bar.style.width = '100%';
     const go = () => {
@@ -2616,7 +2607,7 @@ loader.load('cabin.glb', async (gltf) => {
   // GitHub Pages 用 gzip 传，e.total 是压缩后大小（约 16.9MB）而 e.loaded 是解压后字节 → 会超 100%；按解压后约 19.6MB 算（2026-11-03 摆设减面后；换模型要改这里），并封顶 99%
   const t = Math.max(e.total || 0, 19.6e6);
   PROG.dl = Math.min(55, e.loaded / t * 55);
-  if (!window.__dl && e.loaded >= 19.6e6 * 0.995) { window.__dl = 1; T('downloaded'); }
+  if (!PROG.dlDone && e.loaded >= 19.6e6 * 0.995) { PROG.dlDone = true; T('downloaded'); }
 }, (err) => { console.error(err); loadFail(); });
 function loadFail() { // 加载出错或长时间不动（断网、Draco 解码器没下来、加载回调里抛错）：进度停住，给「重试」（2026-11-05 评审⑥ #1：原来 progTick 每帧把报错盖回百分比，永远停在 63%）
   if (PROG.fail || sceneReady) return; PROG.fail = true; $('loader').classList.add('fail');
@@ -3460,7 +3451,6 @@ setInterval(() => {
   if (camera.position.distanceTo(NM.at) < 2.2 && v.z < 1 && Math.abs(v.x) < 0.5 && Math.abs(v.y) < 0.6) NM.map += 0.5;
   if (NM.map >= NM.T) { f.add('n:map'); saveGame(); }
 }, 500);
-window.cabinNM = NM; // 调试 / 无头测试
 function notes1Text() { // 第 1 夜的记录 = 下午那页一字不差，加上房间变化那句（写成稽查做的）和最后一行；Journal 和卡片共用
   const c = [...game.found].find((k) => k.startsWith('chg:')), l0 = c ? chgLine(c) : ['', ''], b = game.found.has('lback0'); // b：信回到炉膛（LB），写成稽查放回去的
   const n = NOTE_ME[[...game.found].find((k) => k.startsWith('nm:'))?.slice(3)] || NOTE_ME[noteMe()]; // F3：玩家真做过的一件事，天黑时挑定存进 found（nm:键），刷新后不变
@@ -4096,7 +4086,6 @@ setInterval(() => {
   if (day1Done()) startNight(false);
   showQuest();
 }, 500);
-window.cabinFire = FIRE; // 调试 / 无头测试
 function makePage() { // v2：书桌上那页调查记录（折过三折的纸 + 墨水手写），放在桌面 loft_desk 包围盒顶上、靠前一点；字是卡片里那两句，下面没写的地方留白
   const d = layers.get('loft_desk'); if (!d) return;
   const paperZh=()=>pageTrace?paperLines(pageTrace[1]):[];
@@ -4160,7 +4149,7 @@ function signPrep(n) { // 第 n 夜结束框弹出时：备好夜里那页（第
 function signNotes(n) { // 点「签字」：那页飞到眼前（无头测试不飞，原地签），签名 1.2 秒一笔笔画出，停 1 秒进第 n 天。画的时候点一下 / 按键跳到画完，画完再点直接走；减少动态效果直接给画完的
   signPrep(n); const s = layers.get('desk_notes')?.children[0]?.userData.sig; if (!s) { nextDay(n); return; }
   document.body.classList.add('signing');
-  const S = window.__sign = { p: 0, skip: matchMedia('(prefers-reduced-motion: reduce)').matches, left: false };
+  const S = { p: 0, skip: matchMedia('(prefers-reduced-motion: reduce)').matches, left: false };
   const leave = () => { if (!S.left) { S.left = true; clearTimeout(S.go); nextDay(n); } };
   const block = (e) => { e.stopPropagation(); if (e.cancelable && e.type !== 'keydown') e.preventDefault(); if (e.type === 'pointerdown' || (e.type === 'keydown' && !e.repeat)) { if (S.p >= 1) leave(); else S.skip = true; } }; // 签字时别的点击、按键一律不放过去（不然点到东西会把纸收回去）
   for (const e of ['pointerdown', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchend', 'keydown', 'wheel', 'contextmenu']) addEventListener(e, block, { capture: true, passive: false });
@@ -4231,7 +4220,7 @@ function ladderPad() { // 梯子只有两根细立柱和横档能点中，点中
   const m = pickPad(new THREE.BoxGeometry(0.1, 2.24, 0.4)); m.name = 'ladder_pad'; m.position.set(0.73, 1.28, 0.52); g.add(m); meshes.push(m); // 梯子图层本地坐标 = 收着（k=0）时的世界坐标：x 0.69–0.77、y 0.16–2.40、z 0.32–0.72
 }
 // 阁楼床头柜抽屉里的怀表（design v2-playable）：第 1 天停在 3:17；第 3 天 ✕ 那间（x3.on）在走，指针不在 3:17。挂在抽屉图层下，跟着抽屉拉出来；不进 meshes，点到的还是抽屉
-const WATCH = { at: [0.3, 2.647, -1.45] }, watch = { hands: null, w: null, dial: null, t: 0 }; window.cabinWatch = watch; // 调试：表针
+const WATCH = { at: [0.3, 2.647, -1.45] }, watch = { hands: null, w: null, dial: null, t: 0 };
 function makeWatch() { // 模型在 js/props3d.js 的 watchModel()（带盖猎表壳、釉面表盘、蓝钢针，飞到眼前时盖子弹开）
   const g = layers.get('bedside_drawer'); if (!g || watch.hands) return;
   const m = watchModel(); watch.hands = m.hands; watch.w = m.w; watch.dial = m.dial;
@@ -4672,7 +4661,7 @@ function innerCull(now) {
       hide = B.min.x > -1.8 && B.max.x < 1.8 && B.min.z > -1.8 && B.max.z < 1.8 && B.max.y < top && // 整个都在墙的里皮以内的才算屋里的（原木墙里皮 ±1.74–1.76、外皮 ±2.17，贴墙的家具算屋里）；伸进墙厚里的（烟管穿墙的套圈 x 到 2.03）从外面看得见，不算；烟囱管顶到包围盒顶，也不算
         (mode === 1 || !(B.intersectsBox(ENTRY) || (PORTS[0].F.intersectsBox(B) && PORTS[1].F.intersectsBox(B) && ((east && B.max.x > 0.6 && PORTS[2].F.intersectsBox(B)) || (west && B.intersectsBox(WC) && PORTS[3].F.intersectsBox(B)))))); }
     if (hide) { hid++; if (o.boundingSphere !== GONE) o.boundingSphere = GONE; } else if (o.boundingSphere === GONE) delete o.boundingSphere; }
-  INNER.mode = mode; INNER.hid = hid; window.__inner = INNER; // 调试
+  INNER.mode = mode; INNER.hid = hid;
 }
 function fogCullHouse() {
   const m = window.cabin && window.cabin.model; if (!m || !home) return;
@@ -5716,9 +5705,101 @@ function endInside(cb) {
     shadowDirty = true; d2.veil = false; cb(); // 放开黑幕：渲染循环把 #veil 淡回 0
   }, 800);
 }
+let postcardOpen = false;
+function capturePostcardFrame(ctx, x, y, w, h) {
+  const camPos = camera.position.clone(), camQuat = camera.quaternion.clone(), camFov = camera.fov, camAspect = camera.aspect, camNear = camera.near, camMask = camera.layers.mask;
+  const oldPr = renderer.getPixelRatio(), oldSize = renderer.getSize(new THREE.Vector2());
+  const oldHour = sky.hour, oldGoal = sky.goal, oldPlay = sky.play, oldExp = renderer.toneMappingExposure;
+  const oldSnow = cover.uSnow.value, oldWet = cover.uWet.value, oldRain = cover.uRain.value;
+  const oldFogNear = scene.fog.near, oldFogFar = scene.fog.far;
+  const oldIntro = intro, oldEndIn = END_IN.on, oldHeld = held, oldHandVis = hand ? hand.visible : null, oldGearLantern = gear.lantern;
+  const oldD2LampVis = d2.lamp ? d2.lamp.visible : null, oldX3GlowVis = x3.glow ? x3.glow.visible : null;
+  const pplVis = [...people.values()].map((q) => [q, q.root.visible]);
+  const lampSnap = [...toggles].filter(([n]) => LAMPS[n]).map(([n, t]) => [n, t, t.on, t.k]);
+  try {
+    intro = null; END_IN.on = false; held = null; gear.lantern = false;
+    if (hand) hand.visible = false;
+    for (const [q] of pplVis) q.root.visible = false;
+    if (d2.lamp) d2.lamp.visible = false;
+    if (x3.glow) x3.glow.visible = false;
+    if (oldEndIn && END_IN.keep?.lamps) {
+      for (const [n, on] of END_IN.keep.lamps) {
+        const t = toggles.get(n);
+        if (t) { t.on = on; t.k = on ? 1 : 0; for (const p of t.parts) p(t.k); }
+      }
+    }
+    const porch = toggles.get('entry_porch_lamp');
+    if (porch) { porch.on = true; porch.k = 1; for (const p of porch.parts) p(1); }
+    camera.position.set(...END_SHOT.to);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(...END_SHOT.wide.tgt);
+    camera.fov = END_SHOT.wide.fov;
+    camera.aspect = w / h;
+    camera.near = 0.25;
+    camera.layers.enable(OUT_LAYER);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    sky.goal = null; sky.play = false; sky.hour = END_SHOT.hour;
+    cover.uSnow.value = Math.max(oldSnow, 0.85); cover.uWet.value = 0; cover.uRain.value = 0;
+    updateSky(0);
+    scene.fog.near = 26; scene.fog.far = 165;
+    volfog.sunDirty = true;
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    const now = performance.now();
+    const sunD = sun.position.clone().sub(sun.target.position).normalize();
+    innerCull(now); updateHalos(INNER.GONE);
+    renderFrame(now, sunD, true);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(renderer.domElement, x, y, w, h);
+  } finally {
+    intro = oldIntro; END_IN.on = oldEndIn; held = oldHeld; gear.lantern = oldGearLantern;
+    if (hand && oldHandVis !== null) hand.visible = oldHandVis;
+    for (const [q, v] of pplVis) q.root.visible = v;
+    for (const [, t, on, k] of lampSnap) { t.on = on; t.k = k; for (const p of t.parts) p(k); }
+    if (d2.lamp && oldD2LampVis !== null) d2.lamp.visible = oldD2LampVis;
+    if (x3.glow && oldX3GlowVis !== null) x3.glow.visible = oldX3GlowVis;
+    sky.hour = oldHour; sky.goal = oldGoal; sky.play = oldPlay;
+    cover.uSnow.value = oldSnow; cover.uWet.value = oldWet; cover.uRain.value = oldRain;
+    scene.fog.near = oldFogNear; scene.fog.far = oldFogFar;
+    camera.position.copy(camPos); camera.quaternion.copy(camQuat);
+    camera.fov = camFov; camera.aspect = camAspect; camera.near = camNear; camera.layers.mask = camMask;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    renderer.setPixelRatio(oldPr); renderer.setSize(oldSize.x, oldSize.y, false);
+    updateSky(0);
+    renderer.toneMappingExposure = oldExp;
+    volfog.sunDirty = true;
+    const tNow = performance.now();
+    innerCull(tNow); updateHalos(INNER.GONE);
+    renderFrame(tNow);
+  }
+}
+async function openPostcard(now) {
+  if (postcardOpen) return;
+  postcardOpen = true;
+  try {
+    const mod = await import('./js/postcard.js');
+    const seenCount = ['back', 'stay', 'hidden', 'page'].filter((k) => game.found.has('end_' + k)).length;
+    await mod.openPostcardModal({
+      captureFrame: capturePostcardFrame,
+      endingKind: now || game.lastEnd || 'back',
+      seenCount,
+      totalEndings: 4,
+      isZh: lang() === 'zh',
+      touchFP,
+      lbl,
+      onBack: () => { postcardOpen = false; endAsk(now); },
+    });
+  } catch (err) {
+    console.error(err);
+    postcardOpen = false;
+    endAsk(now);
+  }
+}
 function endInHold(E) { // 「遗稿齐了」关掉（翻开遗稿也算）：灯、人复原，切回院子那个机位
   const V = (a) => new THREE.Vector3(...a), t = setInterval(() => {
-    if (!$('dlg').hidden) return; clearInterval(t); END_IN.on = false;
+    if (!$('dlg').hidden || postcardOpen) return; clearInterval(t); END_IN.on = false;
     for (const [n, on] of END_IN.keep.lamps) toggles.get(n).on = on;
     for (const [q, v] of END_IN.keep.ppl) q.root.visible = v;
     camera.fov = E.fov; camera.updateProjectionMatrix(); camera.position.copy(V(E.to)); controls.target.copy(V(E.tgt)); fly = null; controls.enabled = true; shadowDirty = true;
@@ -5733,7 +5814,7 @@ function endHome() { // 通关后按结局摆自家屋子（叙事评审 11-04 #
 }
 function endAsk(now) { // 通关后刷新：不问「继续上次」，告诉玩家终章、后记解锁了。now = 刚放完的那个结局
   dialog(['The Papers Complete', '遗稿齐了'], ['', ''],
-    [['Read the Papers', '翻开遗稿', () => { journalReturnEnd = now; $('jBtn').click(); }], ...(game.snap.length ? [['Back to the Other Porch', '回到另一间屋的门廊下', backToPorch]] : []), ...(LOG ? [['Copy Log', '复制记录', () => { const t = window.__logText(); (navigator.clipboard?.writeText(t) || Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }); }]] : []), ['Begin Again', '重新开始', () => confirmRestart(() => endAsk(now))]]);
+    [['Read the Papers', '翻开遗稿', () => { journalReturnEnd = now; $('jBtn').click(); }], ['Postcard', '保存明信片', () => openPostcard(now)], ...(game.snap.length ? [['Back to the Other Porch', '回到另一间屋的门廊下', backToPorch]] : []), ...(LOG ? [['Copy Log', '复制记录', () => { const t = window.__logText(); (navigator.clipboard?.writeText(t) || Promise.reject()).catch(() => { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }); }]] : []), ['Begin Again', '重新开始', () => confirmRestart(() => endAsk(now))]]);
   const p = document.createElement('p'), f = game.found; // 四个结局排一行（同遗稿里的顺序）：看过的写名字，刚放完的加粗，没看过的「？？」淡一点；不加说明，让人想点「回到另一间屋的门廊下」
   p.innerHTML = [['back', 'endBack'], ['stay', 'endStay'], ['hidden', 'endHidden'], ['page', 'endPage']].map(([k, t]) => f.has('end_' + k) ? (k === now ? '<b>' : '') + lbl(END_TITLE[t][0], END_TITLE[t][1].replace(/^.*· /, '')) + (k === now ? '</b>' : '') : `<span style="opacity:.45">${lbl('??', '？？')}</span>`).join('　·　');
   $('dlg').querySelector('.row').before(p);
@@ -5768,7 +5849,7 @@ function updateDay3(dt) {
   if (x3.glow) x3.glow.visible = false;
   const w = people.get('person_woman'); if (w && w.root.visible) { w.root.visible = false; w.hit.visible = false; } // 这边屋里没有人
   const rk = toggles.get('loft_rocking_chair'); if (rk && rocker.g && rocker.t > 3) rk.click(); // 摇椅一直在摇
-  const kt = window.cabinWater?.kettle; if (kt && !kt.on) { kt.on = true; kt.t = 0; } // 水壶一直冒白气（xEcho）
+  if (kettle && !kettle.on) { kettle.on = true; kettle.t = 0; } // 水壶一直冒白气（xEcho）
   x3.light.visible = outdoors(camera.position);
   if (x3.light.visible) updatePlume(x3.light, dt, 1);
   if (!fp || d2.veil) return;
@@ -5792,7 +5873,6 @@ function deskCheck() { // 第 1 天：人在屋里、书桌那页纸进了画面
 // 小地图罗盘的指针（动机评审 #4，11-10）：第 1、2 天稳稳指北；第 3 天离 ✕ 越近越转不住、越转越快，到了 ✕ 那间乱指不停。不写字，画面先发生（日志里「罗盘越转越快，最后不再指任何方向」）。
 // 单独一个 DOM 元素压在底图那朵罗盘上（底图只在 mmDirty 时重画），每帧只改 transform；位置 0.3 秒对一次小地图的框（宽度随鸟瞰 / 第一人称 / 手机变）
 const MMN = { cx: 940 / 1024, cy: 86 / 1024, r: 46 / 1024, a: 0, v: 0, w: 0, d: 0, tgt: 0, jt: 0, rt: 0, el: null }; // cx、cy、r：罗盘在底图上的位置和外圈半径（占宽的比例，同 mapPaint 里 W - 84, 86, 46）
-window.cabinCompass = MMN; // 调试：d = 离 ✕ 多远，w = 角速度（弧度/秒，平滑过）
 function mmNeedle(c, dt) {
   let e = MMN.el;
   if (!e) { e = MMN.el = document.createElement('div'); e.id = 'mmNeedle'; e.style.cssText = 'position:fixed;z-index:7;pointer-events:none;opacity:.9;left:0;top:0';
@@ -6868,7 +6948,7 @@ function lampSnow() { // 提着的灯照亮身边 3m 内的飞雪（雪片着色
   if (!L || !L.intensity) { snowLamp.uLamp.value.w = 0; return; }
   L.getWorldPosition(_gv); snowLamp.uLamp.value.set(_gv.x, _gv.y, _gv.z, L.intensity); snowLamp.uLampC.value.copy(L.color).multiplyScalar(0.95);
 }
-const NIGHT_OUT = window.__nightOut = { k: 0, sky: 0.22, fog: 0.35, lamp: 2.6, range: 7 }; // 第 2 天夜里第一人称在屋外：月光、天光、环境光 × sky，雾色 × fog；提着的灯 power × lamp、照 range 米（屋里 1 倍、2.5m）
+const NIGHT_OUT = { k: 0, sky: 0.22, fog: 0.35, lamp: 2.6, range: 7 }; // 第 2 天夜里第一人称在屋外：月光、天光、环境光 × sky，雾色 × fog；提着的灯 power × lamp、照 range 米（屋里 1 倍、2.5m）
 function nightOut(dt) { // 11-13 评审 F3 / W2：原来夜里屋外不提灯也看得清门廊、电线杆、树影，「雾里什么也照不见」站不住。updateSky 之后调（它每帧把这几样设回天色表的值）
   const on = fp && game.day === 2 && game.night && !x3.shifted && outdoors(camera.position) ? 1 : 0;
   NIGHT_OUT.k += (on - NIGHT_OUT.k) * Math.min(1, dt * 2.5); const k = NIGHT_OUT.k, m = 1 - (1 - NIGHT_OUT.sky) * k;
@@ -7899,7 +7979,7 @@ function withinAimReach(name, distance) {
 function fpHover(n) {
   const now = performance.now(), dt = Math.max(1, now - hv.t) / 1000, near = withinAimReach(n, pick.dist); // 树梢上的烟多远都出名字和准星环（原来 3m 内才出，烟在 40m 外，准星对上了也没反应）
   const w = Math.hypot(angDiff(hv.yaw, fp.yaw) * Math.cos(fp.pitch), fp.pitch - hv.pitch) / dt; hv.yaw = fp.yaw; hv.pitch = fp.pitch; hv.t = now;
-  aim = near; window.__hv = { near, w }; // 调试 / 无头测试
+  aim = near;
   if (near !== hv.cand || w > HOV.turn) { hv.cand = near; hv.since = now; }
   if (hv.cand && now - hv.since >= HOV.ring && (hv.on || now - hv.off >= HOV.ringGap)) hv.ring = now; // 灭了至少 0.3 秒才再亮（r3 #6：只加长 ringKeep 只是把「灭一下又亮」挪到更宽的空隙上）；名字多挂的时间 keep 和 ringKeep 一样长，不会名字还在环却被 ringGap 锁着（r4 #5）
   const on = !!near && now - hv.ring <= HOV.ringKeep; if (hv.on && !on) hv.off = now; hv.on = on;
@@ -7956,7 +8036,7 @@ function startDockIntro() {
   placeMan(m, pm.x, pm.z, yaw); placeMan(w, pw.x, pw.z, yaw); m.root.position.y = floorAt(pm.x, pm.z); w.root.position.y = floorAt(pw.x, pw.z);
   m.tasks = [...along(D0, -0.25), ['walk', ...SL.man], ['face', SL.man[0], SL.man[1] - 5]]; w.tasks = [...along(D0 + 1.2, 0.5), ['walk', ...SL.woman], ['face', SL.woman[0], SL.woman[1] - 5]];
   intro = { dock: true, slice: true, t0: performance.now(), guide, Lg, E, fw, P, S, TE, m, w, off0: null, d0: 0, smoke: introSmoke() };
-  window.__introMinD = 1e9; camera.fov = 60; camera.updateProjectionMatrix(); controls.enabled = false;
+  camera.fov = 60; camera.updateProjectionMatrix(); controls.enabled = false;
   updateDockIntro(intro.t0);
 }
 // 叙事 r2 #5：开场落地前，远处第 2 天那柱「方向不对」的烟（D2.lamp）先露几秒，不配字、不转镜头；小屋炉子这时是冷的，画面上唯一一柱烟在林子里。和第 2 天同一个 makePlume(75)（同一个着色器程序），开场第一帧就建好（uAmt 0 全丢弃），不在半路现编译
@@ -7986,7 +8066,6 @@ function updateDockIntro(now) {
   look.lerp(_slD.copy(cp).add(new THREE.Vector3(0, 4 * Math.tan(SL_PITCH), -4)), 1 - sm(r, 0, 12)); // 最后 12m 视线慢慢抬到 SL_PITCH，停下时朝门（同 sliceStart）
   camera.lookAt(look); camera.fov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(58, 62, h), fpFov(), 1 - sm(r, 0, 14)); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   const hide = I.hidden || (I.passed && g > -1.2); I.hidden = hide; if (m.root.visible === hide) m.root.visible = !hide;
-  if (!hide && r < 30) window.__introMinD = Math.min(window.__introMinD, cp.distanceTo(_slD.copy(mp).setY(mp.y + 1.55))); // 调试：镜头离他的头最近多远（他显示着的时候）
   const rem = Math.hypot(mp.x - SL.man[0], mp.z - SL.man[1]);
   if (I.t >= I.TE && ((rem < 0.08 && m.tasks.length <= 1) || I.t - I.TE > 2.0)) endIntro(false);
 }
@@ -8218,7 +8297,6 @@ function updateTitleColor() {
   titleT += (goal - titleT) * 0.35;
   titleEl.style.setProperty('--t', titleT.toFixed(3)); curEl.style.setProperty('--t', titleT.toFixed(3)); // 鼠标同标题颜色
 }
-window.cabinTitle = { bgLum, get t() { return titleT; } }; // 调试：无头测试比较估计亮度和实测
 
 const UP = new THREE.Vector3(0, 1, 0);
 // 屋外仰望天空：相机最低离地 40cm。往下拖到贴地后 OrbitControls 的「虚拟位置」继续往地下转，

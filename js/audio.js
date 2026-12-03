@@ -246,4 +246,3 @@ export function sfxToggle(name, on, from) { // from：不是你动的（她开�
 // 其它短音：paper 翻纸、book 开书、pick 拿起、place 放下
 export function sfx(n, vol = 0.6) { play(n, vol, { rate: 0.95 + Math.random() * 0.1 }); }
 share({ sfxToggle: () => sfxToggle, sfx: () => sfx, npcRung: () => npcRung });
-window.cabinAudio = { get ctx() { return ctx; }, buf, lv, get inK() { return inK; }, get duck() { return duck; }, get music() { return music && { name: music.name, gain: musG.gain.value, mk, mduck, mcut, loop: music.src.loop, loopStart: music.src.loopStart, loopEnd: music.src.loopEnd, dur: music.src.buffer.duration }; }, get muted() { return muted; }, onIce, get ice() { return ice; } }; // 调试 / 无头测试读状态

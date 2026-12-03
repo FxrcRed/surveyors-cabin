@@ -915,4 +915,4 @@ function updateFire(dt) {
 
 
 share({ LAMPS: () => LAMPS, toggles: () => toggles, DOORS: () => DOORS }); // time-of-day.js、weather.js 用
-export { LAMPS, POWER, ELECTRIC, toggles, DOORS, swapSoftProps, splitParts, setupToggles, setupFire, setupWaterFx, toggle, fire, rocker, toggleOf, updateToggles, updateFire, updateLantern, updateRocker, updateWaterFx, updateHalos };
+export { LAMPS, POWER, ELECTRIC, toggles, DOORS, swapSoftProps, splitParts, setupToggles, setupFire, setupWaterFx, toggle, fire, rocker, kettle, toggleOf, updateToggles, updateFire, updateLantern, updateRocker, updateWaterFx, updateHalos };

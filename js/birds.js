@@ -84,4 +84,3 @@ export function updateBirds(dt) {
   mesh.instanceMatrix.needsUpdate = true;
   if (birds.t > f.dur) { birds.f = null; mesh.visible = false; birds.next = R(...GAP); }
 }
-window.cabinBirds = { birds, mesh, launch, ok, geo, get tris() { return geo.attributes.position.count / 3; } }; // 调试 / 无头测试
