@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { loadHQTextures, installMaterials, installInteriorMaterials } from './hq-materials.js';
+import { loadHQTextures, installMaterials, installInteriorMaterials, patchLateOutdoor } from './hq-materials.js';
 import { makeInterior } from './hq-interior.js';
 import { renderer, scene, camera, hemi } from './core.js';
 import { skyDome, skyU, indoorU } from './time-of-day.js';
-import { cover, roofWx, setRainNightLighting } from './weather.js';
+import { cover, roofWx, setRainNightLighting, wx } from './weather.js';
 import { volfog, volDrawHDR } from './volfog.js';
 import { makePorch, porchLookup } from './hq-porch.js';
+import { createHQWorldAssets } from './hq-world-assets.js';
+import { createLanternShadowSystem } from './hq-brook-lantern.js';
 
 import { finishInteriorHalos } from './interact.js';
 
@@ -13,7 +15,7 @@ const MIRROR_LAYER = 12;
 const clamp = THREE.MathUtils.clamp;
 const smooth = THREE.MathUtils.smoothstep;
 
-function makeSkyProbe(rainNight) {
+function makeSkyProbe(rainNight, twilight = { value: 0 }) {
   const cube = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
   const eye = new THREE.CubeCamera(0.1, 10, cube), sky = new THREE.Scene();
   // Probe only the sky. Normalization leaves the 24-hour environment intensity
@@ -21,17 +23,22 @@ function makeSkyProbe(rainNight) {
   const gain = { value: 1 };
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, toneMapped: false, depthWrite: false,
-    uniforms: { ...skyU, uGain: gain, uRainNight: rainNight },
+    uniforms: { ...skyU, uGain: gain, uRainNight: rainNight, uTwilight: twilight },
     vertexShader: `varying vec3 dir;
       void main(){ dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
     fragmentShader: `varying vec3 dir; uniform vec3 uHor,uTop,uSunDir,uMoonDir,uSunCol;
-      uniform float uSunUp,uNight,uGain,uRainNight; uniform vec4 uCloud;
+      uniform float uSunUp,uNight,uGain,uRainNight,uTwilight; uniform vec4 uCloud;
       void main(){
         vec3 d=normalize(dir);
         vec3 c=mix(uHor,uTop,pow(max(d.y,0.0),0.55));
         float s=max(0.0,dot(d,uSunDir)), m=max(0.0,dot(d,uMoonDir));
         c+=uSunCol*uSunUp*(0.28*pow(s,8.0)+0.75*pow(s,100.0))*(1.0-0.75*uCloud.x);
         c+=vec3(0.13,0.18,0.24)*pow(m,25.0)*uNight;
+        // Cool twilight blue zenith + gentle warm amber horizon glow for winter dusk IBL.
+        float twZenith=smoothstep(0.02,0.65,d.y);
+        float twHor=exp(-pow(max(d.y,0.0)*4.8,2.0))*pow(max(0.0,dot(normalize(vec3(d.x,0.0,d.z)),normalize(vec3(0.65,0.0,-0.76)))),2.5);
+        c=mix(c, c*mix(vec3(0.95,0.92,1.12),vec3(0.76,0.88,1.22),twZenith), 0.72*uTwilight);
+        c+=vec3(0.24,0.145,0.075)*twHor*uTwilight*(1.0-0.65*uNight);
         // A broad break in the cloud deck gives rounded wet timbers a grazing strip of sky.
         float opening=pow(max(0.0,dot(d,normalize(vec3(-0.75,0.32,-0.60)))),8.0);
         c+=vec3(0.026,0.029,0.034)*opening*uRainNight;
@@ -45,7 +52,7 @@ function makeSkyProbe(rainNight) {
   function update(now, force) {
     if (!force && now - lastAt < 1800) return;
     const signature = [...skyU.uHor.value.toArray(), ...skyU.uTop.value.toArray(),
-      ...skyU.uSunDir.value.toArray(), ...skyU.uMoonDir.value.toArray(), skyU.uSunUp.value, skyU.uCloud.value.x, rainNight.value];
+      ...skyU.uSunDir.value.toArray(), ...skyU.uMoonDir.value.toArray(), skyU.uSunUp.value, skyU.uCloud.value.x, rainNight.value, twilight.value];
     lastAt = now;
     if (!force && signature.every((v, i) => Math.abs(v - last[i]) < (i < 6 ? 0.004 : 0.065))) return;
     gain.value = clamp(0.65 / Math.max(0.015, skyU.uHor.value.g), 0.8, 32);
@@ -171,20 +178,32 @@ function makePost(sceneTarget, porch, layers = new Map()) {
   }
   const source = { value: null }, pixel = { value: new THREE.Vector2() };
   const mist = pass('porch-mist', `varying vec2 uv0; uniform sampler2D src,tDepth;
-    uniform mat4 invProj, camWorld; uniform float amount;
+    uniform mat4 invProj, camWorld; uniform float amount, lanternAtmo, groundMist, uGroundY;
+    uniform vec3 uLanternPos, uMistCol; uniform float uLanternPower;
     ${porchLookup}
     void main() {
       vec3 c=texture2D(src,uv0).rgb;
-      vec4 hit=invProj*vec4(uv0*2.0-1.0,texture2D(tDepth,uv0).r*2.0-1.0,1.0);
+      float depthVal=texture2D(tDepth,uv0).r;
+      vec4 hit=invProj*vec4(uv0*2.0-1.0,depthVal*2.0-1.0,1.0);
       vec3 o=camWorld[3].xyz, ray=mat3(camWorld)*(hit.xyz/hit.w);
       float farT=length(ray); ray/=max(0.0001,farT);
+      float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+      // Low ground-hugging mist veil pooling around distant forest trunks (never affects cabin foreground).
+      if (groundMist > 0.005 && depthVal < 0.9999) {
+        vec3 hitP = o + ray * farT;
+        float distMask = smoothstep(11.5, 27.0, farT) * (1.0 - smoothstep(60.0, 150.0, farT));
+        float hAbove = hitP.y - uGroundY;
+        float hBand = exp(-max(0.0, hAbove) * 0.68) * smoothstep(-1.2, 0.15, hAbove);
+        float drift = 0.74 + 0.26 * sin(hitP.x * 0.22 + hitP.z * 0.17) * cos(hitP.x * 0.11 - hitP.z * 0.26);
+        float veil = clamp(groundMist * distMask * hBand * drift * 0.56, 0.0, 0.52);
+        c = mix(c, uMistCol, veil);
+      }
       vec3 offset=o-uPorchPos;
       const float radius=2.35;
       float mid=-dot(offset,ray), h=radius*radius-dot(offset+mid*ray,offset+mid*ray);
       if(h>0.0 && uPorchPower>0.0 && amount>0.0005) {
         float a=max(0.0,mid-sqrt(h)), b=min(farT,mid+sqrt(h));
         if(b>a) {
-          float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
           float stepT=(b-a)/12.0, sum=0.0;
           for(int i=0;i<12;i++) {
             vec3 p=o+(a+(float(i)+jitter)*stepT)*ray, d=p-uPorchPos;
@@ -198,10 +217,33 @@ function makePost(sceneTarget, porch, layers = new Map()) {
           c+=vec3(1.0,0.46,0.16)*amount*uPorchPower*sum*stepT;
         }
       }
+      if(uLanternPower>0.005 && lanternAtmo>0.0005) {
+        vec3 lOff=o-uLanternPos;
+        const float lRad=4.45;
+        float lMid=-dot(lOff,ray), lH=lRad*lRad-dot(lOff+lMid*ray,lOff+lMid*ray);
+        if(lH>0.0) {
+          float la=max(0.0,lMid-sqrt(lH)), lb=min(farT,lMid+sqrt(lH));
+          if(lb>la) {
+            float lStep=(lb-la)/14.0, lSum=0.0;
+            for(int i=0;i<14;i++) {
+              float t=la+(float(i)+jitter)*lStep;
+              vec3 p=o+t*ray, d=p-uLanternPos;
+              float d2=dot(d,d), edge=1.0-smoothstep(0.02,1.0,d2/(lRad*lRad));
+              edge*=edge;
+              float camClear=smoothstep(0.26,1.05,t);
+              float wisp=0.68+0.32*sin(p.x*1.6+p.z*1.2)*cos(p.y*2.1-p.x*1.3);
+              lSum+=camClear*edge*wisp*exp(-0.34*d2)/(0.32+d2);
+            }
+            c+=vec3(1.0,0.56,0.19)*lanternAtmo*uLanternPower*lSum*lStep;
+          }
+        }
+      }
       gl_FragColor=vec4(c,1.);
     }`, { ...porch, src: source, tDepth: { value: sceneTarget.depthTexture },
-      invProj: { value: camera.projectionMatrixInverse }, camWorld: { value: camera.matrixWorld }, amount: { value: 0 } });
-  const fixtures = [...layers].filter(([name])=>/^(ceiling_light_|hall_pendant_|stove_fire$)/.test(name))
+      invProj: { value: camera.projectionMatrixInverse }, camWorld: { value: camera.matrixWorld },
+      amount: { value: 0 }, lanternAtmo: { value: 0 }, groundMist: { value: 0 }, uGroundY: { value: 0 },
+      uMistCol: { value: new THREE.Color(0.55, 0.62, 0.70) } });
+  const fixtures = [...layers].filter(([name])=>/^(ceiling_light_|hall_pendant_|wall_lamp$|stove_fire$)/.test(name))
     .map(([name,group])=>({light:group.children.find(o=>o.isPointLight),fire:name==='stove_fire'}))
     .filter(f=>f.light);
   const centers = Array.from({length: Math.max(1,fixtures.length)},()=>new THREE.Vector4());
@@ -218,7 +260,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       for(int i=0;i<${centers.length};i++){
         if(i>=count)break;
         vec4 lamp=centers[i]; bool fire=lamp.w<0.;
-        float radius=fire?.28:.32;
+        bool isWall=!fire && lamp.y<1.85;
+        float radius=fire?.28:(isWall?.62:.32);
         float proximity=1.;
         vec3 d=lamp.xyz-o;
         float mid=dot(d,ray);
@@ -244,6 +287,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
         }else{
           bool downstairs=lamp.y<2.2;
           float capY=downstairs?min(lamp.y-.01,2.12):lamp.y-.01;
+          if(downstairs && lamp.y<1.85) capY=min(lamp.y+.34,2.12);
           float baseY=downstairs?lamp.y-radius:2.25;
           if(abs(ray.y)<1e-5){
             if(o.y<baseY || o.y>capY)continue;
@@ -262,14 +306,16 @@ function makePost(sceneTarget, porch, layers = new Map()) {
         }else{
           bool downstairs=lamp.y<2.2;
           float capY=downstairs?min(lamp.y-.01,2.12):lamp.y-.01;
+          if(downstairs && lamp.y<1.85) capY=min(lamp.y+.34,2.12);
           float baseY=downstairs?lamp.y-radius:2.25;
           float midY=o.y+.5*(a+b)*ray.y;
           clipSoft=smoothstep(0.,.06,capY-midY)*smoothstep(0.,.06,midY-baseY);
         }
         a-=mid; b-=mid;
         float density=(b-a)*(h2-(a*a+a*b+b*b)/3.)/(radius*radius);
+        float wallBoost=(!fire && lamp.y<1.85)?7.2:1.0;
         c+=weight*abs(lamp.w)*density*(h2/(radius*radius))*clipSoft
-          *(fire?vec3(.128,.054,.017):proximity*vec3(.016,.009,.0035));
+          *(fire?vec3(.128,.054,.017):proximity*wallBoost*vec3(.021,.010,.0032));
       }
       gl_FragColor=vec4(c,1.);
     }`, {src:source,tDepth:{value:sceneTarget.depthTexture},invProj:{value:camera.projectionMatrixInverse},
@@ -280,7 +326,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       if(extract>0.5){
         float l=max(c.r,max(c.g,c.b));
         float threshold=1.0-0.38*wetLook*smoothstep(0.04,0.40,c.r-c.b);
-        threshold=mix(threshold,2.15,camIn);
+        threshold=mix(threshold,1.65,camIn);
         float k=clamp(l-threshold+0.45,0.0,0.9);
         c*=max(l-threshold,k*k/1.8)/max(l,1e-5);
       }
@@ -299,7 +345,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       gl_FragColor=vec4(0.38*texture2D(detail,uv0).rgb+0.62*v/16.,1.);
     }`, { src: source, detail: { value: null }, px: pixel });
   const output = pass('hq-display', `varying vec2 uv0; uniform sampler2D src,bloom;
-    uniform float strength,wetLook,phase;
+    uniform float strength,wetLook,phase,mistGrade,twilightGrade,nightBlackout;
     void main(){
       vec3 c=texture2D(src,uv0).rgb;
       if(strength>0.0)c+=strength*texture2D(bloom,uv0).rgb;
@@ -307,11 +353,21 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       vec3 tint=mix(vec3(1.0),vec3(1.035,1.,.965),smoothstep(.10,.95,l));
       float vignette=smoothstep(.15,.92,length(uv0*2.0-1.0)*.75);
       c*=mix(vec3(1.),tint*(1.-.085*vignette),wetLook);
+      float highlight=smoothstep(.06,.85,l);
+      c*=1.+mistGrade*(1.-highlight)*vec3(.015,.009,.055);
+      // Night snow blackout: crush milky violet-gray fog blacks into deep crisp midnight indigo, while preserving warm lantern pop!
+      // Dusk twilight: lift cool icy-blue snow clarity without muddy purple cast.
+      float warmPix=smoothstep(.022,.18,c.r-c.b);
+      float darkBand=1.-smoothstep(.015,.14,l);
+      c=max(vec3(0.),c-vec3(.0055,.0045,.0025)*nightBlackout*darkBand*(1.-warmPix));
+      vec3 coolNight=mix(vec3(-.28,-.06,.34),vec3(.05,.03,-.02),highlight);
+      vec3 warmPop=vec3(.16,.06,-.08)*warmPix;
+      c*=1.+twilightGrade*(coolNight+warmPop);
       gl_FragColor=vec4(toneMapping(c),1.);
       #include <colorspace_fragment>
       float n=fract(52.9829189*fract(dot(gl_FragCoord.xy+phase,vec2(.06711056,.00583715))))-.5;
       gl_FragColor.rgb+=n*(1.+.32*wetLook)/255.;
-    }`, { src: source, bloom: { value: null }, strength: { value: 0 }, wetLook: { value: 0 }, phase: { value: 0 } }, true);
+    }`, { src: source, bloom: { value: null }, strength: { value: 0 }, mistGrade: { value: 0 }, twilightGrade: { value: 0 }, nightBlackout: { value: 0 }, wetLook: { value: 0 }, phase: { value: 0 } }, true);
   function blit(mat, from, to) {
     source.value = from.texture;
     pixel.value.set(1/from.width, 1/from.height);
@@ -319,15 +375,26 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     renderer.setRenderTarget(to);
     renderer.render(view,eye);
   }
-  function draw(size, tier, outdoors, now, warm, disableBloom = false, camIn = 0) {
+  const mistTint = new THREE.Color(0.96, 1.03, 1.14);
+  function draw(size, tier, outdoors, now, warm, disableBloom = false, camIn = 0, groundY = 0) {
     let input = volfog.active ? fogged : sceneTarget;
     const snowy = 1 - smooth(cover.uSnow.value, 0.02, 0.35);
     const rainyNight = outdoors ? porch.uRainNight.value * snowy : 0;
     const density = Math.max(cover.uRain.value, 1 - smooth(scene.fog.far, 25, 110));
-    const local = volfog.on && volfog.tier < 2 && tier < 2 && (warm ||
-      (outdoors && porch.uPorchPower.value > 0.01 && density > 0.01 && camera.position.distanceToSquared(porch.uPorchPos.value) < 625));
+    const amount = Math.max((0.0015 + 0.088 * rainyNight) * density, porch.uPorchAtmo?.value ?? 0);
+    const lanternAtmo = outdoors ? (porch.uLanternAtmo?.value ?? 0) : 0;
+    const lanternLocal = outdoors && (porch.uLanternPower?.value ?? 0) > 0.01 && lanternAtmo > 0.0005 &&
+      camera.position.distanceToSquared(porch.uLanternPos.value) < 625;
+    const porchLocal = outdoors && porch.uPorchPower.value > 0.01 && amount > 0.0005 &&
+      camera.position.distanceToSquared(porch.uPorchPos.value) < 625;
+    const dayFog = outdoors ? (1 - camIn) * (porch.uMist?.value ?? 0) * (1 - 0.85 * skyU.uNight.value) : 0;
+    const local = volfog.on && volfog.tier < 2 && tier < 2 && (warm || porchLocal || lanternLocal || dayFog > 0.05);
     if (local) {
-      mist.uniforms.amount.value = (0.0015 + 0.088 * rainyNight) * density;
+      mist.uniforms.amount.value = porchLocal || warm ? amount : 0;
+      mist.uniforms.lanternAtmo.value = lanternLocal ? lanternAtmo : 0;
+      mist.uniforms.groundMist.value = dayFog;
+      mist.uniforms.uGroundY.value = groundY;
+      mist.uniforms.uMistCol.value.copy(scene.fog.color).lerp(skyU.uHor.value, 0.42).multiply(mistTint);
       // Fogged is available as scratch when the forest fog did not run.
       const rt = input === fogged ? scattered : fogged;
       rt.setSize(size.x,size.y);
@@ -370,9 +437,14 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       blit(expand,bright,up[i]);
       bright = up[i];
     }
-    output.uniforms.strength.value = count ? 0.055 + 0.345 * rainyNight + (volfog.on ? .10 : .08) * camIn : 0;
+    const lanternGlow = outdoors ? Math.min(1, (porch.uLanternAtmo?.value ?? 0) * (porch.uLanternPower?.value ?? 0) * 4) : 0;
+    output.uniforms.strength.value = count ? 0.055 + 0.345 * rainyNight + 0.14 * lanternGlow + (volfog.on ? .10 : .08) * camIn : 0;
     output.uniforms.bloom.value = bright.texture;
     output.uniforms.wetLook.value = rainyNight;
+    const exterior = outdoors ? 1 - camIn : 0;
+    output.uniforms.mistGrade.value = exterior * (porch.uMist?.value ?? 0);
+    output.uniforms.twilightGrade.value = exterior * (porch.uTwilight?.value ?? 0);
+    output.uniforms.nightBlackout.value = exterior * smooth(skyU.uNight.value, 0.35, 0.85) * smooth(cover.uSnow.value, 0.15, 0.65);
     output.uniforms.phase.value = Math.floor(now * 0.024) % 128;
     blit(output,input,null);
     return local;
@@ -402,9 +474,10 @@ async function createHQ(options) {
     return null;
   }
   const rainNight = { value: 0 };
+  const twilight = { value: 0 };
   let probe;
   try {
-    probe = makeSkyProbe(rainNight);
+    probe = makeSkyProbe(rainNight, twilight);
   } catch (error) {
     renderer.setRenderTarget(previous);
     sceneTarget.dispose();
@@ -413,6 +486,7 @@ async function createHQ(options) {
     return null;
   }
   const porch = makePorch(options, rainNight);
+  porch.uniforms.uTwilight = twilight;
   const mirror = makeMirror(options);
   const exterior = installMaterials({ ...options, textures, cover, fit: roofWx.fit,
     groundY: options.ground.position.y, atlas: probe.texture, mirror: mirror.uniforms, porch: porch.uniforms });
@@ -434,17 +508,74 @@ async function createHQ(options) {
   // Dither is applied once after ACES, including frames where fog is skipped.
   skyDome.material.onBeforeCompile = sh => {
     sh.uniforms.uRainNight = rainNight;
-    sh.fragmentShader = 'uniform float uRainNight;\n' + sh.fragmentShader
+    sh.uniforms.uTwilight = porch.uniforms.uTwilight;
+    sh.uniforms.uMistSky = porch.uniforms.uMist;
+    sh.fragmentShader = 'uniform float uRainNight, uTwilight, uMistSky;\n' + sh.fragmentShader
       .replace('col = mix(col, cc, ca);', `float cloudBreak = max(dot(d, normalize(vec3(0.90, 0.22, -0.32))), 0.0);
         cc *= 1.0 + 0.14 * uRainNight * pow(cloudBreak, 6.0) * (1.0 - 0.70 * n);
-        col = mix(col, cc, ca);`)
+        // Subtle luminous cool silver-blue overcast breaks for daytime misty/foggy skies instead of flat gray-pink.
+        float dayMist = uMistSky * (1.0 - smoothstep(0.15, 0.75, uNight)) * (1.0 - 0.85 * uTwilight);
+        if (dayMist > 0.01) {
+          // Layered morning mist cloud gradients (bright upper sky clearing + soft silver-blue cloud billows, never a flat gray curtain!)
+          vec2 mP = d.xz / (max(d.y, 0.03) + 0.16) * 1.35 + uCloudOff * 0.9;
+          float m1 = texture2D(uCloudTex, mP * 0.17).r;
+          float m2 = texture2D(uCloudTex, mat2(0.8,-0.6,0.6,0.8) * mP * 0.36 + vec2(0.31, 0.52)).r;
+          float mCloud = smoothstep(0.24, 0.78, m1 * 0.64 + m2 * 0.36);
+          float softBreak = (1.0 - mCloud) * smoothstep(0.03, 0.55, d.y);
+          float horVeil = exp(-pow(max(d.y, 0.0) * 4.5, 2.0));
+          float zenithCool = smoothstep(0.08, 0.68, d.y);
+          vec3 coolTint = mix(vec3(0.95, 1.03, 1.13), vec3(0.84, 0.94, 1.08), zenithCool);
+          vec3 cloudTone = mix(vec3(0.82, 0.88, 0.96), vec3(1.16, 1.21, 1.28), softBreak);
+          cc = mix(cc, cc * coolTint * cloudTone + vec3(0.16, 0.19, 0.23) * softBreak, 0.88 * dayMist);
+          col = mix(col, col * coolTint * mix(vec3(0.92, 0.96, 1.02), vec3(1.14, 1.18, 1.24), softBreak) + vec3(0.14, 0.17, 0.21) * horVeil, 0.84 * dayMist);
+        }
+        float twDusk = uTwilight * (1.0 - 0.65 * uNight);
+        if (twDusk > 0.01) {
+          // Volumetric multi-layer twilight cloud deck using the existing uCloudTex (0 extra samplers!):
+          // deep slate-indigo cloud bellies lit from behind by warm amber dusk glow along the right horizon!
+          vec2 cP = d.xz / (max(d.y, 0.02) + 0.12) * 1.45 + uCloudOff * 1.2;
+          float c1 = texture2D(uCloudTex, cP * 0.16).r;
+          float c2 = texture2D(uCloudTex, mat2(0.8,-0.6,0.6,0.8) * cP * 0.34 + vec2(0.41, 0.17)).r;
+          float c3 = texture2D(uCloudTex, cP * 0.72 - vec2(0.23, 0.61)).r;
+          float cDens = smoothstep(0.28, 0.78, c1 * 0.56 + c2 * 0.30 + c3 * 0.14);
+          // Sample slightly toward the dusk horizon azimuth (0.68, -0.73) for backlit cloud silver/amber rims
+          vec2 cSunP = (d.xz + vec2(0.18, -0.19)) / (max(d.y, 0.02) + 0.12) * 1.45 + uCloudOff * 1.2;
+          float cLit = 1.0 - smoothstep(0.32, 0.80, texture2D(uCloudTex, cSunP * 0.16).r * 0.68 + c2 * 0.32);
+          float twAz = pow(max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(0.68, 0.0, -0.73)))), 1.8);
+          float twBand = exp(-pow(max(d.y - 0.01, 0.0) * 3.8, 2.0)) * (0.22 + 0.78 * twAz);
+          float highFade = smoothstep(0.01, 0.22, d.y);
+          vec3 duskSky = mix(vec3(0.14, 0.14, 0.18), vec3(0.055, 0.068, 0.105), smoothstep(0.04, 0.62, d.y));
+          duskSky += vec3(0.58, 0.34, 0.14) * twBand * (1.0 - 0.35 * cDens);
+          vec3 cloudDark = mix(vec3(0.065, 0.070, 0.095), vec3(0.038, 0.046, 0.072), smoothstep(0.08, 0.55, d.y));
+          vec3 cloudRim = vec3(0.46, 0.29, 0.16) * (0.28 + 0.72 * twAz) * exp(-max(d.y, 0.0) * 2.4)
+                        + vec3(0.12, 0.13, 0.17) * (1.0 - twAz * 0.5);
+          vec3 volCloud = mix(cloudDark, cloudRim, clamp(cLit * 0.75 + (1.0 - cDens) * 0.35, 0.0, 1.0));
+          vec3 duskComposite = mix(duskSky, volCloud, cDens * highFade * 0.90);
+          col = mix(col, duskComposite, 0.88 * twDusk);
+          cc = mix(cc, volCloud, 0.88 * twDusk);
+        }
+        col = mix(col, cc, ca * (1.0 - 0.75 * twDusk));`)
       .replace(/^\s*gl_FragColor\.rgb \+= .*\/ 255\.0;.*$/m, '');
   };
   skyDome.material.needsUpdate = true;
   const post = makePost(sceneTarget, porch.uniforms, options.layers);
+  const worldAssets = createHQWorldAssets({
+    groundY: options.ground.position.y,
+    cover,
+    textures,
+    envMap: probe.texture,
+    exterior,
+    layers: options.layers,
+    fit: roofWx.fit,
+    roofWx,
+    outdoor: options.outdoor,
+  });
+  const lanternSys = createLanternShadowSystem(porch.uniforms, cover, textures, probe.texture, exterior, options.layers, worldAssets.rockGeo);
+  const lanternLight = options.layers.get('entry_lantern')?.children.find(o => o.isPointLight) || null;
+  const lateOutdoor = { brook: false, bush: false, seen: new WeakSet(), lastAt: -Infinity };
   const size = new THREE.Vector2();
   const stats = { texturesReady: true, tier: 0, mirrorActive: false, mirrorWidth: 0, environmentMaterials: exterior.size, reason: 'initial' };
-  let slow = 0, lastIntensity = NaN;
+  let slow = 0, lastIntensity = NaN, lastExteriorSize = -1;
   let trees;
   function setTrees(swap) {
     trees = swap;
@@ -477,6 +608,12 @@ async function createHQ(options) {
     return true;
   }
   function draw(outdoors, groundY, sunD, now, { capture = false, warm = false, disableBloom = false, casterMotion = false } = {}) {
+    if (outdoors && (!lateOutdoor.brook || !lateOutdoor.bush) && (capture || warm || now - lateOutdoor.lastAt > 400)) {
+      lateOutdoor.lastAt = now;
+      patchLateOutdoor(scene, porch.uniforms, textures, cover, probe.texture, exterior, lateOutdoor);
+    }
+    worldAssets.update(now, outdoors, capture, warm);
+    Object.assign(stats, worldAssets.stats);
     if (trees && (outdoors || warm)) {
       trees.update(camera.position, camera, capture || warm);
       stats.spruceCount = trees.count;
@@ -486,9 +623,19 @@ async function createHQ(options) {
     }
     renderer.getDrawingBufferSize(size);
     if (sceneTarget.width !== size.x || sceneTarget.height !== size.y) sceneTarget.setSize(size.x, size.y);
+    const far = scene.fog?.far ?? Infinity;
+    const dryAir = 1 - smooth(wx.cur.rain, 0, 0.35);
+    const mist = dryAir * Math.max(smooth(wx.cur.fogK, 0.5, 0.9), 1 - smooth(far, 45, 95));
+    const denseFog = 1 - smooth(far, 26, 70);
+    const darkness = 1 - smooth(skyU.uSunDir.value.y, 0, 0.22);
+    const snow = smooth(Math.max(wx.cur.snow, cover.uSnow.value), 0.02, 0.35);
+    porch.uniforms.uMist.value = Math.max(mist, 0.25 * dryAir * smooth(wx.cur.cloud, 0.45, 0.85));
+    porch.uniforms.uTwilight.value = dryAir * darkness * Math.max(mist, snow);
+    porch.uniforms.uPorchAtmo.value = Math.max(mist * (0.018 + 0.008 * denseFog), 0.064 * dryAir * darkness * snow);
     if (outdoors || warm) probe.update(now, capture || warm);
-    if (lastIntensity !== scene.environmentIntensity) {
+    if (lastIntensity !== scene.environmentIntensity || lastExteriorSize !== exterior.size) {
       lastIntensity = scene.environmentIntensity;
+      lastExteriorSize = exterior.size;
       for (const mat of exterior) mat.envMapIntensity = lastIntensity;
     }
     const p=camera.position;
@@ -498,6 +645,21 @@ async function createHQ(options) {
     interior.uniforms.uEntrySky.value.copy(skyU.uHor.value).lerp(skyU.uTop.value,.35)
       .multiplyScalar(1.5*skyU.uSunUp.value);
     const tier = capture || warm ? 0 : stats.tier;
+    let lanPower = 0;
+    if (lanternLight && lanternLight.intensity > 0.005) {
+      let anc = lanternLight;
+      while (anc && anc.visible) anc = anc.parent;
+      if (!anc) {
+        lanternLight.getWorldPosition(porch.uniforms.uLanternPos.value);
+        const lp = porch.uniforms.uLanternPos.value;
+        const lanOut = Math.abs(lp.x) > 1.92 || Math.abs(lp.z) > 1.92 || lp.y > 4.2;
+        if (outdoors && lanOut) lanPower = lanternLight.intensity;
+      }
+    }
+    porch.uniforms.uLanternPower.value = lanPower;
+    porch.uniforms.uLanternAtmo.value = lanPower > 0 ? Math.max(0.018 * mist, 0.088 * darkness * Math.max(snow, denseFog)) : 0;
+    lanternSys.update(outdoors, now, capture, warm);
+    Object.assign(stats, lanternSys.stats);
     porch.update(performance.now(), tier, warm, capture);
     interior.update(performance.now(), tier, capture, warm, casterMotion);
     Object.assign(stats, interior.stats);
@@ -505,8 +667,8 @@ async function createHQ(options) {
     stats.mirrorActive = !!mirror.uniforms.uMirrorReady.value;
     stats.mirrorWidth = stats.mirrorActive ? mirror.uniforms.uMirror.value.image.width : 0;
     post.fogged.setSize(size.x, size.y);
-    const tris = volDrawHDR(sceneTarget, outdoors, groundY, sunD, now, warm, post.fogged);
-    stats.localMist = post.draw(size, tier, outdoors, now, warm, disableBloom, camIn);
+    const tris = volDrawHDR(sceneTarget, outdoors, groundY, sunD, now, warm, post.fogged, rainNight.value);
+    stats.localMist = post.draw(size, tier, outdoors, now, warm, disableBloom, camIn, groundY);
     stats.indoorAirLights = post.airLights;
     stats.bloomLevels = disableBloom ? 0 : 3 - tier;
     stats.porchShadowUpdates = porch.renders;

@@ -246,7 +246,8 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren }) {
     for (const lamp of lamps) {
       if (!lamp.light.intensity || !shown(lamp.light)) continue;
       lamp.light.getWorldPosition(location);
-      const weight = (roomOf(location) === room ? 2 : 1) * (lamp === key ? 1.4 : 1);
+      const isWallFocus = lamp.name === 'wall_lamp' && room === 0;
+      const weight = (roomOf(location) === room ? 2 : 1) * (lamp === key ? 1.4 : 1) * (isWallFocus ? 1.75 : 1);
       const score = weight * lamp.light.intensity / (.6 + location.distanceToSquared(camera.position));
       if (score > bestScore) {
         best = lamp;

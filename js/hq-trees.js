@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { HQ_FADE_FRAG_DECL, HQ_FADE_VERT_DECL, makeDefaultFadeUniforms, makeSpruceAssets } from './hq-spruce-geometry.js';
 import { FOG_LAYER, volfog } from './volfog.js';
 
-const LIMIT = 650;
-// Near-field HQ zone: full HQ within ~46 m, crisp 6 m complementary screen-door
-// dissolve organically staggered by ±5 m (41–57 m) into original low-poly beyond.
-const R_INNER = 46;
-const R_OUTER = 52;
+const LIMIT = 720;
+// Each planting offsets the 68-80 m complementary dissolve by up to 5 m.
+const R_INNER = 68;
+const R_OUTER = 80;
 const JITTER = 5;
 const HIDE_MARGIN = 0.75;
 const FULL_HQ_CUTOFF = R_INNER - JITTER - HIDE_MARGIN;
@@ -313,11 +312,16 @@ export function createSpruceSwap(
     const shifted = !lastOrigin.equals(origin.matrixWorld);
 
     // Always keep GPU fade uniforms synced smoothly every frame (6 floats).
+    // In heavy fog (fog.far < 45m), push the screen-door dither band safely past visibility range so
+    // distant trees against dark night skies never show checkerboard dither artifacts!
     const introState = getIntroState ? getIntroState() : null;
     const globalBlend = computeGlobalBlend(eye, introState);
+    const fogFar = scene.fog?.far ?? Infinity;
+    const rIn = fogFar < 45 ? 92 : R_INNER;
+    const rOut = fogFar < 45 ? 106 : R_OUTER;
     fadeUniforms.uHqEye.value.set(eye.x, eye.z);
     fadeUniforms.uHqShift.value.set(-origin.matrixWorld.elements[12], -origin.matrixWorld.elements[14]);
-    fadeUniforms.uHqBand.value.set(R_INNER, R_OUTER, globalBlend, JITTER);
+    fadeUniforms.uHqBand.value.set(rIn, rOut, globalBlend, JITTER);
     lastGlobalBlend = globalBlend;
 
     const blendMode = globalBlend <= 0.001 ? 0 : globalBlend >= 0.999 ? 2 : 1;

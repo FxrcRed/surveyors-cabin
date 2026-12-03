@@ -13,7 +13,8 @@ float porchVisibility(vec3 delta, float bias) {
   float d = length(delta);
   if (uPorchShadow < 0.5 || d < 0.04 || d > ${RANGE.toFixed(1)}) return 1.0;
   float hit = textureCube(uPorchDepth, delta).r * ${RANGE.toFixed(1)};
-  return smoothstep(d - bias - 0.024, d - bias, hit);
+  float edge = 0.024 + 0.032 * smoothstep(0.6, 5.0, d);
+  return smoothstep(d - bias - edge, d - bias, hit);
 }`;
 
 function shown(object) {
@@ -52,7 +53,8 @@ export function makePorch({ layers, people }, rainNight) {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
   const eye = new THREE.CubeCamera(0.02, RANGE, target);
   const uniforms = {
-    uRainNight: rainNight,
+    uRainNight: rainNight, uPorchAtmo: { value: 0 }, uMist: { value: 0 }, uTwilight: { value: 0 },
+    uLanternPos: { value: new THREE.Vector3() }, uLanternPower: { value: 0 }, uLanternAtmo: { value: 0 },
     uPorchDepth: { value: target.texture }, uPorchPos: { value: new THREE.Vector3() },
     uPorchPower: { value: 0 }, uPorchShadow: { value: 0 }, uDoorSpill: { value: 0 },
   };
@@ -71,13 +73,24 @@ export function makePorch({ layers, people }, rainNight) {
     fragmentShader: `uniform vec3 uPorchPos; varying vec3 worldP;
       void main(){ gl_FragColor = vec4(vec3(min(1.0,length(worldP-uPorchPos)/${RANGE.toFixed(1)})),1.0); }`
   });
+  const capDistanceMat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, toneMapped: false, uniforms: { uPorchPos: uniforms.uPorchPos },
+    vertexShader: distanceMat.vertexShader,
+    fragmentShader: `uniform vec3 uPorchPos; varying vec3 worldP;
+      void main(){
+        // Keep the lantern top hood shading the eave above, but never let its
+        // thin wire cage or bottom pan cast a hard black disc/spokes onto snow.
+        if (worldP.y < uPorchPos.y + 0.03) discard;
+        gl_FragColor = vec4(vec3(min(1.0,length(worldP-uPorchPos)/${RANGE.toFixed(1)})),1.0);
+      }`
+  });
   const casters = new THREE.Scene();
   casters.background = new THREE.Color(1, 1, 1);
   const members = [], bones = new Map(), actorPos = new THREE.Vector3();
-  function add(source, actor) {
+  function add(source, actor, mat = distanceMat) {
     if (!source.isMesh || source.isInstancedMesh || source.material?.transparent) return;
-    const proxy = source.isSkinnedMesh ? new THREE.SkinnedMesh(source.geometry, distanceMat)
-      : new THREE.Mesh(source.geometry, distanceMat);
+    const proxy = source.isSkinnedMesh ? new THREE.SkinnedMesh(source.geometry, mat)
+      : new THREE.Mesh(source.geometry, mat);
     if (source.isSkinnedMesh) {
       proxy.skeleton = source.skeleton;
       proxy.bindMatrix.copy(source.bindMatrix);
@@ -98,8 +111,8 @@ export function makePorch({ layers, people }, rainNight) {
   }
   for (const [name, group] of layers) if (shellLayer.test(name)) group.traverse(o => add(o, null));
   // This GLB merges the porch bracket, cap and posts into one metal mesh.
-  // The glass, candle, wick and flame have separate materials.
-  light.parent.traverse(o => { if (o.material?.name === 'mat_doghouse_dark') add(o, null); });
+  // Cast only the upper hood/bracket so the bottom pan & thin posts do not stamp a dark ring on snow.
+  light.parent.traverse(o => { if (o.material?.name === 'mat_doghouse_dark') add(o, null, capDistanceMat); });
   const actors = Array.from(people.values(), p => ({ root: p.root, near: false, posing: false }));
   for (const actor of actors) actor.root.traverse(o => add(o, actor));
   let dirty = true, next = 0, renders = 0;
@@ -107,7 +120,9 @@ export function makePorch({ layers, people }, rainNight) {
     const pos = uniforms.uPorchPos.value;
     light.getWorldPosition(pos);
     const power = shown(light) ? light.intensity : 0;
-    light.distance = THREE.MathUtils.lerp(baseReach, RANGE, rainNight.value);
+    const spread = THREE.MathUtils.smoothstep(uniforms.uPorchAtmo.value, 0, 0.024);
+    const mistReach = THREE.MathUtils.lerp(baseReach, 7.5, spread);
+    light.distance = THREE.MathUtils.lerp(mistReach, RANGE, rainNight.value);
     uniforms.uPorchPower.value = power;
     uniforms.uDoorSpill.value = wallU.x * Math.min(2.8, 0.50 * power + (entry && shown(entry) ? entry.intensity * 0.62 : 0));
     uniforms.uPorchShadow.value = tier < 3 && (power > 0 || warm) ? 1 : 0;

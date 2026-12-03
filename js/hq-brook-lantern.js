@@ -1,0 +1,676 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { scene, camera, renderer } from './core.js';
+
+const OUT_LAYER = 5;
+
+function toNonIdx(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (!g.attributes.normal) g.computeVertexNormals();
+  return g;
+}
+
+function makeRng(seed) {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// High-detail wooden water wheel matching exact radius (0.70m) & 8-paddle angles of BROOK.wheel.
+function buildDetailedWheelGeometry(r = 0.70) {
+  const parts = [];
+  const segs = 24;
+
+  for (const side of [-0.185, 0.185]) {
+    for (let i = 0; i < segs; i++) {
+      const a = ((i + 0.5) / segs) * Math.PI * 2;
+      const chord = 2 * (r - 0.045) * Math.sin(Math.PI / segs) * 1.03;
+      const block = new THREE.BoxGeometry(0.058, 0.084, chord);
+      block.translate(side, r - 0.045, 0);
+      block.rotateX(a);
+      parts.push(toNonIdx(block));
+    }
+    const innerRim = new THREE.TorusGeometry(r - 0.115, 0.022, 6, 24).rotateY(Math.PI / 2).translate(side, 0, 0);
+    parts.push(toNonIdx(innerRim));
+  }
+
+  for (let j = 0; j < 8; j++) {
+    const a = (j / 8) * Math.PI * 2;
+    for (const py of [-0.072, 0.072]) {
+      const plank = new THREE.BoxGeometry(0.41, 0.138, 0.036);
+      plank.translate(0, r - 0.12 + py, 0);
+      plank.rotateX(a);
+      parts.push(toNonIdx(plank));
+    }
+    for (const s of [-0.155, 0.155]) {
+      const gus = new THREE.BoxGeometry(0.032, 0.25, 0.058);
+      gus.translate(s, r - 0.12, -0.015);
+      gus.rotateX(a);
+      parts.push(toNonIdx(gus));
+    }
+    for (const side of [-0.175, 0.175]) {
+      const spoke = new THREE.BoxGeometry(0.048, r - 0.08, 0.054);
+      spoke.translate(side, (r - 0.08) * 0.5, 0);
+      spoke.rotateX(a + Math.PI / 8);
+      parts.push(toNonIdx(spoke));
+    }
+  }
+
+  parts.push(toNonIdx(new THREE.CylinderGeometry(0.118, 0.118, 0.48, 12).rotateZ(Math.PI / 2)));
+  for (const s of [-0.21, 0.21]) {
+    parts.push(toNonIdx(new THREE.CylinderGeometry(0.134, 0.134, 0.048, 12).rotateZ(Math.PI / 2).translate(s, 0, 0)));
+  }
+
+  const merged = mergeGeometries(parts, false);
+  merged.computeBoundingSphere();
+  merged.computeBoundingBox();
+  return merged;
+}
+
+// High-resolution 512x512 weathered wool blanket texture + soft woven normal map (zero blocky pixels!).
+function makeWoolClothTextures() {
+  const N = 512;
+  const R = makeRng(613);
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+
+  // Deep aged madder/oxblood wool base
+  g.fillStyle = '#5a1915';
+  g.fillRect(0, 0, N, N);
+
+  // Soft painterly organic weathering, darkened damp creases & worn pale-taupe wool patches
+  for (let i = 0; i < 90; i++) {
+    const x = R() * N, y = R() * N, rad = 28 + R() * 95;
+    const kind = R();
+    const col = kind < 0.45 ? '30,8,7' : kind < 0.78 ? '115,34,26' : '150,126,112';
+    const alpha = kind < 0.45 ? 0.24 : kind < 0.78 ? 0.18 : 0.16;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, `rgba(${col},${alpha})`);
+    gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr;
+    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+
+  // Fine woven herringbone/twill threads (1px soft lines -> crisp close-up fabric, never blocky!)
+  for (let i = 0; i < N; i += 2) {
+    const a1 = 0.06 + 0.06 * Math.sin(i * 0.17);
+    g.strokeStyle = i % 4 === 0 ? `rgba(22,6,5,${a1 + 0.06})` : `rgba(175,85,68,${a1})`;
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, i); g.lineTo(N, i); g.stroke();
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, N); g.stroke();
+  }
+  // Subtle dark worn plaid band near edges
+  g.fillStyle = 'rgba(26,7,6,0.22)';
+  g.fillRect(0, N * 0.16, N, 14);
+  g.fillRect(0, N * 0.80, N, 14);
+  g.fillRect(N * 0.18, 0, 12, N);
+  g.fillRect(N * 0.78, 0, 12, N);
+
+  const diffTex = new THREE.CanvasTexture(c);
+  diffTex.colorSpace = THREE.SRGBColorSpace;
+  diffTex.anisotropy = 8;
+  diffTex.needsUpdate = true;
+  return diffTex;
+}
+
+// Build a draped folded red wool cloth that CONFORMS EXACTLY to the crate lid + battens and
+// hangs smoothly down over the front & right crate sides with natural gravity folds (ZERO floating or clipping!).
+function buildCrateDrapedCloth(sx, topY, hs, cover, textures, envMap) {
+  const tex = makeWoolClothTextures();
+
+  // Crate top sits at topY + 0.030; battens run along X at z = -0.26 and z = +0.26 with top at topY + 0.070.
+  // Place cloth spanning X in [sx - 0.04, sx + 0.48] (wrapping over right edge at sx + 0.44)
+  // and Z in [-0.14, +0.46] (crossing front batten at z=0.26 and draping down the front wall past z=0.42!).
+  const segX = 28, segZ = 34;
+  const clothW = 0.46, clothL = 0.62;
+  const geo = new THREE.PlaneGeometry(clothW, clothL, segX, segZ);
+  geo.rotateX(-Math.PI / 2);
+
+  // Cloth local origin placed at (cx0, 0, cz0) in host local space
+  const cx0 = sx + hs * 0.22;
+  const cz0 = 0.16;
+  const lidTop = topY + 0.032;
+  const lidEdgeZ = 0.425;
+  const lidEdgeX = sx + hs * 0.445;
+
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    // Local offsets on the cloth sheet
+    const lx = p.getX(i), lz = p.getZ(i);
+    // Slight organic irregular cloth border
+    const u = lx / (clothW * 0.5), v = lz / (clothL * 0.5);
+    let wx = cx0 + lx + 0.012 * Math.sin(v * 5.2 + 0.6);
+    let wz = cz0 + lz + 0.010 * Math.cos(u * 4.4 - 0.4);
+
+    // Exact conforming surface height over crate lid + front batten (z in [0.22, 0.30], height +0.044) with generous clearance
+    const overFrontBatten = Math.exp(-Math.pow((wz - 0.26) / 0.082, 2)) * 0.062;
+    const overBackBatten = Math.exp(-Math.pow((wz + 0.26) / 0.082, 2)) * 0.062;
+    const battenBump = Math.max(overFrontBatten, overBackBatten);
+
+    // Natural pinched cloth folds running gently lengthwise along Z
+    const foldWave = (0.015 * Math.sin(u * 9.5 + v * 1.4) + 0.008 * Math.cos(u * 17.0 - v * 2.2)) * (0.45 + 0.55 * (1 - Math.abs(u) * 0.5));
+    let wy = lidTop + battenBump + 0.012 + Math.max(0, foldWave);
+
+    // Smooth gravity drape down over front edge (wz > lidEdgeZ)
+    if (wz > lidEdgeZ) {
+      const drop = wz - lidEdgeZ;
+      const rad = 0.028;
+      if (drop < rad * Math.PI * 0.5) {
+        const ang = drop / rad;
+        wz = lidEdgeZ + Math.sin(ang) * rad;
+        wy = wy - rad * (1 - Math.cos(ang));
+      } else {
+        const straight = drop - rad * Math.PI * 0.5;
+        wz = lidEdgeZ + rad + 0.006 * Math.sin(u * 10.0) * Math.min(1, straight * 6);
+        wy = wy - rad - straight * 1.15;
+      }
+    }
+    // Smooth gravity drape down over right edge if overhanging
+    const overRight = hs * (wx - lidEdgeX);
+    if (overRight > 0) {
+      const rad = 0.024;
+      wx = lidEdgeX + hs * Math.min(overRight, rad);
+      wy -= overRight * 1.05;
+    }
+
+    p.setXYZ(i, wx, wy, wz);
+  }
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.98,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+    envMap,
+  });
+  mat.envMapIntensity = scene.environmentIntensity;
+  mat.customProgramCacheKey = () => 'hq-crate-cloth-v4';
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSnow = cover.uSnow;
+    sh.uniforms.uClothNor = { value: textures.wood.nor_gl };
+    sh.vertexShader = 'varying vec3 vCCW, vCCN;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vCCW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vCCN = normalize(mat3(modelMatrix) * objectNormal);`);
+    sh.fragmentShader = `uniform float uSnow;
+uniform sampler2D uClothNor;
+varying vec3 vCCW, vCCN;
+float ccHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float ccN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ccHash(i),ccHash(i+vec2(1,0)),f.x),mix(ccHash(i+vec2(0,1)),ccHash(i+vec2(1,1)),f.x),f.y);}
+` + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // Heavy dead-matte weathered madder-red wool blanket: rich dark fold crevices + delicate fine frost rime
+          // on highest ridges only (ZERO blotchy white marble or glossy plastic sheen!).
+          vec2 uvC = vMapUv * 14.0;
+          float micro = ccN(vMapUv * 68.0) * 0.65 + ccN(vMapUv * 140.0) * 0.35;
+          float weave = 0.5 + 0.5 * sin(vMapUv.x * 240.0) * sin(vMapUv.y * 240.0);
+          float up = clamp(normalize(vCCN).y, 0.0, 1.0);
+          float foldAO = mix(0.54, 1.04, smoothstep(0.15, 0.88, up));
+          diffuseColor.rgb *= vec3(0.84, 0.72, 0.68) * foldAO * (0.88 + 0.22 * weave);
+          float rimDust = smoothstep(0.74, 0.97, up) * smoothstep(0.56, 0.90, micro) * smoothstep(0.25, 0.85, uSnow);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.78, 0.84), rimDust * 0.24);
+        }`)
+      .replace('#include <lights_physical_fragment>', `{
+        vec3 cn = texture2D(uClothNor, vMapUv * 6.0).xyz * 2.0 - 1.0;
+        vec3 cp = mat3(viewMatrix) * vec3(cn.x, 0.0, cn.y);
+        normal = normalize(normal + 0.16 * (cp - normal * dot(normal, cp)));
+        roughnessFactor = 0.98;
+      }
+      #include <lights_physical_fragment>
+      // Crush dielectric F0 on wool fibers so close lantern never creates plastic highlights
+      material.specularColor = vec3(0.008);
+      material.specularF90 = 0.18;`);
+  };
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.userData.noHL = true;
+  mesh.raycast = () => {};
+  mesh.layers.set(OUT_LAYER);
+  return { mesh, mat };
+}
+
+// Fix brook_soil (the inner creek bank strip): bind outdoor sky probe envMap so it NEVER reflects bright warm
+// indoor RoomEnvironment at night (which caused the glaring flat beige ribbon!), match surrounding terrain snow
+// color & relief seamlessly across the outer edge, and add dark icy frozen slush right along the water lip.
+// IMPORTANT: Never patch brook_bank (it shares ground.material / base_forest_leaves_02 which sits at 12 samplers!).
+function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) {
+  brookGroup.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    // Ensure ALL non-ground brook meshes (brook_soil, d2_rag, crate, wheel, etc.) use the sky envMap
+    for (const mat of [].concat(o.material)) {
+      if (mat?.isMeshStandardMaterial && o.name !== 'brook_water' && o.name !== 'brook_bank' && envMap && mat.envMap !== envMap) {
+        mat.envMap = envMap;
+        mat.envMapIntensity = scene.environmentIntensity;
+        mat.needsUpdate = true;
+        if (exterior) exterior.add(mat);
+      }
+    }
+    if (o.name !== 'brook_soil' || o.material.userData?.hqSoilPatched) return;
+    o.material.userData.hqSoilPatched = true;
+    const mat = o.material;
+    const prev = mat.onBeforeCompile;
+    const prevKey = mat.customProgramCacheKey?.() || 'soil';
+    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v2';
+    mat.onBeforeCompile = function (sh, r) {
+      if (prev) prev.call(this, sh, r);
+      sh.uniforms.uSoilNor = { value: textures.mud.nor_gl };
+      sh.uniforms.uSoilRough = { value: textures.mud.rough };
+      sh.uniforms.uSoilSnow = cover.uSnow;
+      sh.vertexShader = 'varying vec3 vBsW, vBsN;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vBsW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vBsN = normalize(mat3(modelMatrix) * objectNormal);`);
+      sh.fragmentShader = `uniform sampler2D uSoilNor, uSoilRough;
+uniform float uSoilSnow;
+varying vec3 vBsW, vBsN;
+` + sh.fragmentShader
+        .replace('#include <lights_physical_fragment>', `{
+          vec2 sUV = vBsW.xz * 0.68;
+          vec3 sNor = texture2D(uSoilNor, sUV).xyz * 2.0 - 1.0;
+          float sR = texture2D(uSoilRough, sUV).r;
+          float wSnow = smoothstep(0.15, 0.72, uSoilSnow);
+          float nBreak = 0.5 + 0.5 * sin(vBsW.x * 2.3 + vBsW.z * 1.9) * cos(vBsW.z * 3.7 - vBsW.x * 2.6);
+          // Match exact cool snow crest/trough modulation of wetGround so brook_soil blends invisibly into brook_bank!
+          vec3 snowMatch = mix(vec3(0.80, 0.89, 1.02), vec3(1.12, 1.14, 1.17), smoothstep(0.18, 0.82, nBreak * 0.65 + sR * 0.35));
+          float waterEdge = 1.0 - smoothstep(-0.02, 0.16 + 0.14 * nBreak, vE);
+          // Near water lip: dark wet frozen bank slush/ice crust; upper bank: seamless cool winter snow
+          diffuseColor.rgb *= mix(vec3(1.0), snowMatch, wSnow * (1.0 - waterEdge));
+          vec3 wetSlush = mix(vec3(0.055, 0.068, 0.095), vec3(0.20, 0.25, 0.34), sR * nBreak);
+          diffuseColor.rgb = mix(diffuseColor.rgb, wetSlush, waterEdge * wSnow * 0.82);
+          vec3 sp = mat3(viewMatrix) * vec3(sNor.x * 0.35, 0.0, sNor.y * 0.35);
+          normal = normalize(normal + 0.60 * (sp - normal * dot(normal, sp)));
+          roughnessFactor = mix(0.56 + 0.24 * sR, 0.20 + 0.18 * sR, waterEdge * wSnow);
+        }
+        #include <lights_physical_fragment>
+        material.specularColor = mix(material.specularColor, vec3(0.036), smoothstep(0.15, 0.72, uSoilSnow));`);
+    };
+    mat.needsUpdate = true;
+  });
+}
+
+// Scatter angular frost-crusted ice rocks along the waterwheel brook banks to break up hard ribbon edges!
+function addBrookEdgeRocks(host, wheel, rockGeo, cover, textures, envMap, exterior) {
+  if (!rockGeo || host.userData.hqEdgeRocks) return;
+  host.userData.hqEdgeRocks = true;
+  const R = makeRng(307);
+  const ay = wheel.position.y;
+  const waterY = ay - 0.52;
+
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0x4b5156,
+    roughness: 0.52,
+    metalness: 0.05,
+    envMap,
+  });
+  rockMat.customProgramCacheKey = () => 'hq-brook-edge-ice-rock-v1';
+  rockMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSnow = cover.uSnow;
+    sh.uniforms.uRNor = { value: textures.mud.nor_gl };
+    sh.vertexShader = 'varying vec3 vERW, vERN;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 wp = instanceMatrix * vec4(transformed, 1.0);
+        vERW = (modelMatrix * wp).xyz;
+        vERN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);`);
+    sh.fragmentShader = 'uniform float uSnow;\nuniform sampler2D uRNor;\nvarying vec3 vERW, vERN;\n' + sh.fragmentShader
+      .replace('#include <lights_physical_fragment>', `{
+        vec3 n = normalize(vERN);
+        vec3 dn = texture2D(uRNor, vERW.xz * 1.1).xyz * 2.0 - 1.0;
+        float wetEdge = 1.0 - smoothstep(-0.1, 0.55, n.y);
+        float snowCap = smoothstep(0.48, 0.86, n.y + 0.14 * dn.x) * smoothstep(0.18, 0.82, uSnow);
+        diffuseColor.rgb = mix(diffuseColor.rgb * (0.36 + 0.36 * (0.5 + 0.5 * dn.y)), vec3(0.56, 0.62, 0.74), snowCap * 0.72);
+        vec3 rp = mat3(viewMatrix) * vec3(dn.x, dn.y * 0.4, dn.x);
+        normal = normalize(normal + 0.85 * (rp - normal * dot(normal, rp)));
+        roughnessFactor = mix(0.68, 0.14, wetEdge * 0.88);
+      }
+      #include <lights_physical_fragment>`);
+  };
+  if (exterior) exterior.add(rockMat);
+
+  // Place a few sparse, deeply embedded wet creek stones breaking up bank edges naturally (never a neat row!)
+  const specs = [
+    [-1.18, waterY - 0.05, -3.4, 0.38, 0.14, 0.32, 0.7],
+    [-1.02, waterY - 0.06, -1.9, 0.28, 0.12, 0.24, 2.3],
+    [ 1.15, waterY - 0.05, -2.7, 0.34, 0.13, 0.28, 1.4],
+    [ 1.28, waterY - 0.06,  1.6, 0.32, 0.12, 0.26, 3.9],
+    [-1.12, waterY - 0.05,  2.4, 0.36, 0.14, 0.30, 5.1],
+    [ 1.05, waterY - 0.06,  3.5, 0.26, 0.11, 0.24, 0.4],
+    [-1.35, waterY - 0.04, -4.5, 0.42, 0.16, 0.34, 2.9],
+  ];
+  const im = new THREE.InstancedMesh(rockGeo, rockMat, specs.length);
+  const o = new THREE.Object3D();
+  specs.forEach(([x, y, z, sx, sy, sz, yaw], i) => {
+    o.position.set(x, y, z);
+    o.rotation.set((R() - 0.5) * 0.25, yaw, (R() - 0.5) * 0.25);
+    o.scale.set(sx, sy, sz);
+    o.updateMatrix();
+    im.setMatrixAt(i, o.matrix);
+  });
+  im.computeBoundingSphere();
+  im.castShadow = true;
+  im.receiveShadow = true;
+  im.userData.noHL = true;
+  im.raycast = () => {};
+  im.layers.set(OUT_LAYER);
+  host.add(im);
+}
+
+// Build detailed individual-plank crate lid, battens, corner trim, iron bands, conforming red wool cloth & bank rocks.
+function buildDetailedCrateOverlays(brookGroup, wheel, woodMat, cover, textures, porch, envMap, exterior, rockGeo) {
+  const host = wheel.parent;
+  if (!host || host.userData.hqBrookUpgraded) return false;
+  host.userData.hqBrookUpgraded = true;
+
+  // 1) Replace water wheel geometry with our detailed multi-part wheel & enable shadow casting!
+  wheel.geometry = buildDetailedWheelGeometry(0.70);
+  wheel.castShadow = true;
+  wheel.receiveShadow = true;
+
+  // 2) Seamless brook_soil sky-env & slush blend + sparse natural bank boulders
+  enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior);
+  addBrookEdgeRocks(host, wheel, rockGeo, cover, textures, envMap, exterior);
+
+  const staticMesh = host.children.find(c => c.isMesh && c !== wheel && c.material === wheel.material);
+  if (!staticMesh) return true;
+  staticMesh.castShadow = true;
+  staticMesh.receiveShadow = true;
+
+  const posAttr = staticMesh.geometry.attributes.position;
+  let maxAbsX = 0, hs = 1;
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    if (Math.abs(x) > maxAbsX) { maxAbsX = Math.abs(x); hs = Math.sign(x) || 1; }
+  }
+  const sx = hs * (maxAbsX - 0.44);
+  let topY = -Infinity, botY = Infinity;
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i), y = posAttr.getY(i), z = posAttr.getZ(i);
+    if (Math.abs(x - sx) < 0.48 && Math.abs(z) < 0.48) {
+      if (y > topY) topY = y;
+      if (y < botY) botY = y;
+    }
+  }
+  if (!isFinite(topY)) return true;
+
+  const crateParts = [];
+  const ironParts = [];
+
+  // Weathered planked lid boards with 9mm deep gaps & subtle uneven board thickness
+  const nBoards = 6;
+  const lidW = 0.88, lidD = 0.84;
+  const bw = (lidW - (nBoards - 1) * 0.009) / nBoards;
+  for (let i = 0; i < nBoards; i++) {
+    const bx = sx - lidW * 0.5 + bw * 0.5 + i * (bw + 0.009);
+    const tiltH = ((i % 2) - 0.5) * 0.005;
+    const b = new THREE.BoxGeometry(bw, 0.036, lidD);
+    b.translate(bx, topY + 0.012 + tiltH, 0);
+    crateParts.push(toNonIdx(b));
+  }
+  // Two iconic weathered transverse battens across crate lid
+  for (const bz of [-0.26, 0.26]) {
+    const batten = new THREE.BoxGeometry(lidW + 0.03, 0.044, 0.078);
+    batten.translate(sx, topY + 0.048, bz);
+    crateParts.push(toNonIdx(batten));
+    for (const nx of [-0.34, 0.0, 0.34]) {
+      const nail = new THREE.CylinderGeometry(0.010, 0.010, 0.012, 6);
+      nail.translate(sx + nx, topY + 0.072, bz);
+      ironParts.push(toNonIdx(nail));
+    }
+  }
+  const wallH = Math.max(0.45, topY - botY - 0.04);
+  const wallMidY = topY - wallH * 0.5 - 0.02;
+  for (const cx of [-0.36, 0.36]) {
+    for (const cz of [-0.32, 0.32]) {
+      const post = new THREE.BoxGeometry(0.068, wallH + 0.04, 0.068);
+      post.translate(sx + cx, wallMidY, cz);
+      crateParts.push(toNonIdx(post));
+    }
+  }
+  const rows = 4;
+  const rh = wallH / rows;
+  for (let r = 0; r < rows; r++) {
+    const ry = botY + (r + 0.5) * rh;
+    for (const sz of [-0.325, 0.325]) {
+      const slat = new THREE.BoxGeometry(0.72, rh - 0.014, 0.026);
+      slat.translate(sx, ry, sz);
+      crateParts.push(toNonIdx(slat));
+    }
+    for (const ex of [-0.365, 0.365]) {
+      const slat = new THREE.BoxGeometry(0.026, rh - 0.014, 0.64);
+      slat.translate(sx + ex, ry, 0);
+      crateParts.push(toNonIdx(slat));
+    }
+  }
+  const ay = wheel.position.y;
+  const postX = hs * (Math.abs(sx) - 1.15);
+  ironParts.push(toNonIdx(new THREE.BoxGeometry(0.16, 0.09, 0.16).translate(postX, ay + 0.02, 0)));
+  ironParts.push(toNonIdx(new THREE.CylinderGeometry(0.062, 0.062, 0.20, 10).rotateZ(Math.PI / 2).translate(postX, ay, 0)));
+
+  const crateMesh = new THREE.Mesh(mergeGeometries(crateParts, false), woodMat);
+  crateMesh.name = 'hq_generator_crate';
+  crateMesh.castShadow = true;
+  crateMesh.receiveShadow = true;
+  crateMesh.userData.noHL = true;
+  crateMesh.raycast = () => {};
+  crateMesh.layers.set(OUT_LAYER);
+  host.add(crateMesh);
+
+  const ironMat = new THREE.MeshStandardMaterial({
+    color: 0x353436,
+    roughness: 0.52,
+    metalness: 0.72,
+    envMap,
+  });
+  const ironMesh = new THREE.Mesh(mergeGeometries(ironParts, false), ironMat);
+  ironMesh.name = 'hq_generator_iron';
+  ironMesh.castShadow = true;
+  ironMesh.receiveShadow = true;
+  ironMesh.userData.noHL = true;
+  ironMesh.raycast = () => {};
+  ironMesh.layers.set(OUT_LAYER);
+  host.add(ironMesh);
+  if (exterior) exterior.add(ironMat);
+
+  // 3) Conforming high-res draped wool cloth over the crate top-right & front wall
+  const cloth = buildCrateDrapedCloth(sx, topY, hs, cover, textures, envMap);
+  host.add(cloth.mesh);
+  if (exterior) exterior.add(cloth.mat);
+
+  // 4) Enable shadow casting on overhead power cable & build an exact-path shadow proxy from __brookWire.pts
+  // so the 2048 spot shadow map ALWAYS rasterizes the foreground cable's crisp shadow across the snow!
+  scene.traverse(o => {
+    if (o.isMesh && o.geometry?.type === 'TubeGeometry') {
+      o.castShadow = true;
+    }
+  });
+  const wirePts = window.__brookWire?.pts;
+  const proxyParts = [];
+  if (wirePts && wirePts.length >= 2) {
+    const spans = Math.min(wirePts.length - 1, 3);
+    for (let i = 0; i < spans; i++) {
+      const a = wirePts[i].clone(), b = wirePts[i + 1].clone();
+      const mid = a.clone().lerp(b, 0.5);
+      mid.y -= Math.min(0.45, a.distanceTo(b) * 0.032);
+      const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+      proxyParts.push(toNonIdx(new THREE.TubeGeometry(curve, 24, 0.026, 6, false)));
+    }
+  } else if (window.__brook?.wireA) {
+    const wireStart = window.__brook.wireA.clone();
+    const wireEnd = new THREE.Vector3(2.25, 2.75, 1.55);
+    const mid = wireStart.clone().lerp(wireEnd, 0.5);
+    mid.y -= 0.45;
+    proxyParts.push(toNonIdx(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(wireStart, mid, wireEnd), 24, 0.026, 6, false)));
+  }
+  if (proxyParts.length) {
+    const shadowWireMat = new THREE.MeshStandardMaterial({ color: 0x1a191a, roughness: 0.8, colorWrite: false, depthWrite: false });
+    const shadowWire = new THREE.Mesh(mergeGeometries(proxyParts, false), shadowWireMat);
+    shadowWire.name = 'hq_wire_shadow_proxy';
+    shadowWire.castShadow = true;
+    shadowWire.receiveShadow = false;
+    shadowWire.raycast = () => {};
+    shadowWire.layers.set(OUT_LAYER);
+    brookGroup.updateWorldMatrix(true, false);
+    shadowWire.applyMatrix4(brookGroup.matrixWorld.clone().invert());
+    brookGroup.add(shadowWire);
+  }
+
+  return true;
+}
+
+// Enhance snowFx particles in desktop HQ: warm golden lantern illumination out to 8.2m + soft glowing bokeh flakes.
+function enhanceSnowParticles(porch) {
+  let patched = false;
+  scene.traverse(o => {
+    if (!o.isPoints || !o.material?.isShaderMaterial || !o.material.uniforms?.uLamp) return;
+    if (o.material.userData?.hqSnowPatched) { patched = true; return; }
+    o.material.userData.hqSnowPatched = true;
+    const m = o.material;
+    m.uniforms.uHqLanPos = porch.uLanternPos;
+    m.uniforms.uHqLanPow = porch.uLanternPower;
+    m.uniforms.uHqPorchPos = porch.uPorchPos;
+    m.uniforms.uHqPorchPow = porch.uPorchPower;
+    m.vertexShader = 'uniform vec3 uHqLanPos, uHqPorchPos;\nuniform float uHqLanPow, uHqPorchPow;\nvarying float vWarm, vFlakeSeed;\n' + m.vertexShader
+      .replace('vL = vec3(0.0);', 'vL = vec3(0.0);\n        vWarm = 0.0;\n        vFlakeSeed = aSeed.w;')
+      .replace(/\}\s*$/, `        if (uHqLanPow > 0.01) {
+          float dl2 = distance(p, uHqLanPos);
+          float q2 = clamp(1.0 - pow(dl2 / 8.5, 2.2), 0.0, 1.0);
+          float glow = uHqLanPow * q2 * q2 / max(dl2 * dl2 * 0.36, 0.22);
+          vL = max(vL, vec3(2.15, 1.24, 0.42) * glow);
+          vWarm = max(vWarm, clamp(glow * 0.90, 0.0, 1.0));
+        }
+        if (uHqPorchPow > 0.01) {
+          float dp2 = distance(p, uHqPorchPos);
+          float qp2 = clamp(1.0 - pow(dp2 / 7.0, 2.2), 0.0, 1.0);
+          float pg = uHqPorchPow * qp2 * qp2 / max(dp2 * dp2 * 0.55, 0.35);
+          vL += vec3(1.25, 0.72, 0.26) * pg;
+          vWarm = max(vWarm, clamp(pg * 0.65, 0.0, 1.0));
+        }
+        gl_PointSize = min(uScale * (0.042 + 0.038 * aSeed.w + 0.028 * vWarm) / max(d, 0.1), 32.0);
+      }`);
+    m.fragmentShader = 'varying float vWarm, vFlakeSeed;\n' + m.fragmentShader
+      .replace('a *= smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5));', `
+        vec2 pc = gl_PointCoord - 0.5;
+        float pr = length(pc);
+        float core = smoothstep(0.50, 0.06, pr);
+        float ang = atan(pc.y, pc.x) + vFlakeSeed * 6.283;
+        float star = 0.85 + 0.32 * cos(ang * 6.0) * smoothstep(0.08, 0.32, pr);
+        a *= core * mix(1.0, star, vWarm * 0.80) * (0.68 + 0.32 * vWarm);`);
+    m.needsUpdate = true;
+    patched = true;
+  });
+  return patched;
+}
+
+// Enhance handheld entry_lantern mesh: mark glass as lampGlass so interact.js caps emissive at 0.16 (never 2.5 white block!)
+// and tint the glass warm translucent amber so the flickering candle flame glows clearly inside.
+function enhanceHandheldLantern(layers) {
+  const lan = layers?.get?.('entry_lantern');
+  if (!lan || lan.userData.hqLanternPolished) return;
+  lan.userData.hqLanternPolished = true;
+  lan.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    const m = o.material;
+    const n = m.name || '';
+    if (/glass|globe|pane/i.test(n) || m.userData?.lampGlass || (m.transparent && m.opacity < 0.98) || (m.userData?.glow && !/flame|wick|bulb/i.test(n))) {
+      m.userData.lampGlass = true;
+      m.transparent = true;
+      m.opacity = 0.24;
+      m.roughness = 0.14;
+      m.color?.setHex(0xd69648);
+      if (m.emissive) { m.emissive.setHex(0xd47822); m.emissiveIntensity = Math.min(m.emissiveIntensity || 0.16, 0.18); }
+      m.needsUpdate = true;
+    } else if (/wax|candle/i.test(n)) {
+      m.color?.setHex(0xc4a472);
+      if (m.emissive) { m.emissive.setHex(0x884410); m.emissiveIntensity = 0.18; }
+      m.needsUpdate = true;
+    } else if (/flame|wick|bulb/i.test(n) && m.emissive) {
+      m.emissive.setHex(0xffb444);
+      m.emissiveIntensity = 1.85;
+      m.needsUpdate = true;
+    }
+  });
+}
+
+// Create desktop HQ handheld lantern 2048 shadow-casting SpotLight (idle cost = 0!).
+function createLanternShadowSystem(porch, cover, textures, envMap, exterior, layers, rockGeo) {
+  const spot = new THREE.SpotLight(0xffa442, 0, 16.0, 1.34, 0.56, 1.50);
+  spot.castShadow = true;
+  spot.shadow.autoUpdate = false;
+  spot.shadow.needsUpdate = false;
+  spot.shadow.mapSize.set(2048, 2048);
+  spot.shadow.camera.near = 0.22;
+  spot.shadow.camera.far = 16.0;
+  spot.shadow.bias = -0.00035;
+  spot.shadow.normalBias = 0.010;
+  spot.shadow.radius = 1.8;
+  spot.layers.enableAll();
+  scene.add(spot);
+  scene.add(spot.target);
+
+  const lastPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const lastDir = new THREE.Vector3();
+  const curDir = new THREE.Vector3();
+  const targetPos = new THREE.Vector3();
+  let brookDone = false;
+  let snowDone = false;
+  let shadowRenders = 0;
+
+  enhanceHandheldLantern(layers);
+
+  function update(outdoors, now, capture, warm) {
+    if (!snowDone) snowDone = enhanceSnowParticles(porch);
+    if (!brookDone && window.__brook?.wheel && window.__brook?.group) {
+      brookDone = buildDetailedCrateOverlays(
+        window.__brook.group,
+        window.__brook.wheel,
+        window.__brook.wheel.material,
+        cover,
+        textures,
+        porch,
+        envMap,
+        exterior,
+        rockGeo
+      );
+    }
+
+    const lanPow = outdoors ? (porch.uLanternPower?.value ?? 0) : 0;
+    if (lanPow > 0.02) {
+      spot.position.copy(porch.uLanternPos.value);
+      camera.getWorldDirection(curDir);
+      targetPos.copy(spot.position).addScaledVector(curDir, 4.6);
+      targetPos.y = Math.min(targetPos.y - 0.72, spot.position.y - 0.48);
+      spot.target.position.copy(targetPos);
+      spot.target.updateMatrixWorld();
+
+      spot.intensity = Math.min(lanPow * 3.4, 14.5);
+
+      const moved = spot.position.distanceToSquared(lastPos) > 0.0004 || curDir.angleTo(lastDir) > 0.015;
+      if (moved || capture || warm) {
+        lastPos.copy(spot.position);
+        lastDir.copy(curDir);
+        spot.shadow.needsUpdate = true;
+        renderer.shadowMap.needsUpdate = true;
+        shadowRenders++;
+      }
+    } else if (spot.intensity !== 0) {
+      spot.intensity = 0;
+      spot.shadow.needsUpdate = false;
+      lastPos.set(Infinity, Infinity, Infinity);
+    }
+  }
+
+  return {
+    update,
+    get stats() { return { lanternShadowActive: spot.intensity > 0, lanternShadowRenders: shadowRenders, brookHQ: brookDone }; },
+  };
+}
+
+export { createLanternShadowSystem };
