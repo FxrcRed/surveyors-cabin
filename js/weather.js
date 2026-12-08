@@ -198,15 +198,17 @@ function applyWeather(dt) { // 在 applySky 之后：天空/光照按天气压�
   skyU.uTop.value.lerp(skyU.uHor.value, c.fogK * 0.85); // 浓雾里天顶也是雾色
   if (c.cool > 0.001) for (const v of [skyU.uHor.value, skyU.uTop.value]) v.lerp(_cool.setRGB(0.80, 0.93, 1.16).multiplyScalar(0.3 * v.r + 0.59 * v.g + 0.11 * v.b), c.cool); // 阴天黄昏的漫射光偏蓝：雾和天往冷蓝灰靠（亮度不变），屋外只剩门廊灯一处暖色
   scene.fog.color.copy(skyU.uHor.value);
-  sun.intensity *= 1 - 0.92 * c.cloud;
+  // 阴天、薄雾、雨雪时云雾阻断直射阳光：按总遮挡快速压低直射强度（杜绝阴天晴天硬影），去掉去饱和 1.3× 反增亮，同时保留充足阴天柔和天光
+  const overcast = Math.min(1, c.cloud + c.fogK * 0.32);
+  sun.intensity *= Math.pow(Math.max(0, 1 - overcast), 2.1);
   hemi.color.lerp(greyOf(hemi.color, 1), c.cloud * 0.7);
   if (c.cool > 0.001) hemi.color.lerp(_cool.setRGB(0.80, 0.93, 1.16).multiplyScalar(0.3 * hemi.color.r + 0.59 * hemi.color.g + 0.11 * hemi.color.b), c.cool);
   if (c.snow > 0.001) hemi.color.lerp(_cool.setRGB(0.80, 0.93, 1.16).multiplyScalar(0.3 * hemi.color.r + 0.59 * hemi.color.g + 0.11 * hemi.color.b), 0.3 * Math.min(1, c.snow / 0.45)); // 11-13 美术 #3：下雪的阴天天光偏冷一点（亮度不变）；只动半球光，天和雾不动
-  sun.color.lerp(greyOf(sun.color, 1.3), c.cloud * 0.9); // 阴天、雨雪里直射光被云层散成漫射，没有夕阳那种饱和橙红（11-05 art #9：雪天黄昏树冠成锈红褐色）；1.3 补回去饱和损失的亮度
+  sun.color.lerp(greyOf(sun.color, 1.0), c.cloud * 0.9); // 阴天、雨雪里直射光去饱和但不额外增亮
   hemi.groundColor.lerp(_snowB.copy(hemi.color).multiplyScalar(0.75), THREE.MathUtils.smoothstep(cover.uSnow.value, 0.3, 0.85)); // 地上有雪时，从下往上的反光是雪（反照率约 0.8 × 天光，中性灰白），不是褐土：树冠、灌木底面不再发褐
   if (rainNightLighting) rainNightLighting(c.rain, skyU.uNight.value);
-  hemi.intensity *= 1 - 0.3 * c.cloud;
-  scene.environmentIntensity *= 1 - 0.3 * c.cloud;
+  hemi.intensity *= 1 - 0.16 * c.cloud - 0.16 * c.rain;
+  scene.environmentIntensity *= 1 - 0.18 * c.cloud - 0.16 * c.rain;
   skyU.uSunUp.value *= 1 - c.cloud; skyU.uNight.value *= (1 - c.cloud) ** 2 * (1 - c.fogK); // 阴天、雨雪、雾夜：星星月亮压掉
   // 天上的云（11-13，天穹着色器画）：晴天也有零散几朵（0.15），阴天成片；雨雪云底低（z）、越厚越暗（y）；浓雾里看不到天（w）。随风往东北漂
   skyU.uCloud.value.set(0.15 + 0.85 * c.cloud, THREE.MathUtils.clamp((c.cloud - 0.6) / 0.4 + c.rain * 0.3, 0, 1), Math.min(1, c.rain + c.snow), 1 - THREE.MathUtils.smoothstep(c.fogK, 0.45, 0.95));
@@ -534,9 +536,9 @@ function updateRoofWeather(dt) {
       S.amt += ds / F.len * S.th * 1.3;
       if (S.s >= F.len - 1e-4) S.s = -1;
     }
-    S.amt = Math.max(0, S.amt - dt * (snowing ? 0 : melt * 0.3));
+    S.amt = Math.max(0, S.amt - dt * (snowing ? 0 : melt * 1.1));
     const h = Math.min(0.55, S.amt);
-    S.pile.visible = h > 0.01; S.pile.scale.set(0.2 + 1.1 * h, h, F.zL * 0.95);
+    S.pile.visible = h > 0.01 && (snowing || cover.uSnow.value > 0.03); S.pile.scale.set(0.2 + 1.1 * h, h, F.zL * 0.95);
   }
   const cp = camera.position, ax = Math.abs(cp.x); // 相机在屋顶下面：屋顶雪全不画（见 roofUnder）
   roofUnder.value = ax < F.ex + 0.05 && Math.abs(cp.z - F.zc) < F.zL / 2 + 0.05 && cp.y < F.top - F.slope * ax + 0.02 ? 1 : 0;

@@ -117,10 +117,18 @@ function clerkLook(root) {
   const hair = new Map(), cloth = new Map();
   root.traverse((o) => {
     if (!o.isMesh) return; const m0 = o.material, C = CLERK_CLOTH[o.name];
+    if (/^MI_Clerk_Hair/.test(m0.name)) {
+      if (!hair.has(m0)) {
+        const mh = m0.clone();
+        if (m0.name === 'MI_Clerk_Hair_Cards') { mh.side = THREE.DoubleSide; mh.alphaTest = 0.24; mh.transparent = false; mh.depthWrite = true; }
+        hair.set(m0, mh);
+      }
+      o.material = hair.get(m0); return;
+    }
     if (/^MI_Hair/.test(m0.name)) { if (!hair.has(m0)) hair.set(m0, Object.assign(m0.clone(), { color: CLERK_HAIR.clone() })); o.material = hair.get(m0); return; }
     if (m0.name === 'MI_Superhero_Female') {
-      o.material = m0.clone(); o.material.normalScale.multiplyScalar(0.55);
-      o.material.roughnessMap = null; o.material.roughness = 0.84;
+      o.material = m0.clone(); o.material.normalScale.multiplyScalar(0.75);
+      if (o.material.roughnessMap) { o.material.roughness = 1.0; } else { o.material.roughness = 0.58; }
       return;
     }
     if (!C || !m0.map) return;

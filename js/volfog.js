@@ -26,16 +26,24 @@ const FS_VERT = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; g
 const FOG_FRAG = `precision highp float; precision highp sampler3D;
 uniform sampler2D tDepth, tSun, tWater; uniform sampler3D tNoise; uniform mat4 uInvP, uCamW, uSunVP; uniform vec3 uCam, uSunDir, uSunC, uAmb, uBoxMin, uBoxMax; uniform vec2 uWO, uWS; uniform float uD, uW, uBase, uFall, uTop, uMax, uG, uT; varying vec2 vUv;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+const mat3 fogRot1 = mat3( 0.80, -0.48,  0.36,  0.60,  0.64, -0.48,  0.00,  0.60,  0.80);
+const mat3 fogRot2 = mat3( 0.36,  0.80, -0.48, -0.48,  0.60,  0.64,  0.80,  0.00,  0.60);
 float dens(vec3 p){
   if (all(greaterThan(p, uBoxMin)) && all(lessThan(p, uBoxMax))) return 0.0; // 小屋里没有雾（门开着时从屋里看出去照样有）
   float h = max(p.y - uBase, 0.0);                          // 世界高度。林间雾：贴地最浓、往上慢慢淡（树干中段还在，树冠高度只剩薄薄一层），雾顶 uTop 在树冠上沿
   vec2 wu = vec2((p.x - uWO.x) * uWS.x, (uWO.y - p.z) * uWS.y);
   float wm = (wu.x > 0.0 && wu.y > 0.0 && wu.x < 1.0 && wu.y < 1.0) ? textureLod(tWater, wu, 2.5).r : 0.0; // 水面遮罩（湖、河），取模糊的一级：晨雾从岸上漂出去一点，边缘是软的
-  float nA = texture(tNoise, p * 0.005 + vec3(uT * 0.0012, 0.0, uT * 0.0006)).r;   // 大尺度低频（雾块几十米），慢慢漂
-  float nB = texture(tNoise, p * 0.022 - vec3(uT * 0.0020, 0.0, uT * 0.0008)).r - 0.5; // 只给边缘一点起伏，不出细碎团块
-  float land = uD * exp(-h * uFall) * (1.0 - smoothstep(0.5 * uTop, uTop, h)) * smoothstep(0.28, 0.68, nA + nB * 0.35)
+  // 非轴对齐旋转 + 低频域扭曲 + 互质尺度叠加 3D 梯度噪声，彻底打碎俯视湖面时的周期棋盘格点阵
+  float w1 = texture(tNoise, p * 0.0023 + vec3(uT * 0.0005, 0.0, uT * 0.0003)).r - 0.5;
+  float w2 = texture(tNoise, fogRot1 * p * 0.0031 + vec3(0.37, 0.19, uT * 0.0004)).r - 0.5;
+  vec3 pw = p + vec3(w1 * 38.0, w2 * 5.0, w2 * 38.0);
+  float nA = texture(tNoise, pw * 0.0033 + vec3(uT * 0.0009, 0.0, uT * 0.0005)).r;
+  float nB = texture(tNoise, fogRot2 * pw * 0.0079 - vec3(uT * 0.0014, 0.0, uT * 0.0007)).r;
+  float nC = texture(tNoise, fogRot1 * p * 0.0195 + vec3(uT * 0.0018, 0.0, -uT * 0.0011)).r - 0.5;
+  float billow = nA * 0.58 + nB * 0.42 + nC * 0.18;
+  float land = uD * exp(-h * uFall) * (1.0 - smoothstep(0.5 * uTop, uTop, h)) * smoothstep(0.30, 0.74, billow)
     * mix(0.4, 1.0, smoothstep(6.0, 36.0, length(p.xz - (uBoxMin.xz + uBoxMax.xz) * 0.5))) * (1.0 - 0.85 * wm); // 小屋四周的雾淡一些，开场落地时小屋看得清
-  float wat = uW * wm * exp(-h * 0.5) * (1.0 - smoothstep(3.0, 7.0, h)) * smoothstep(0.30, 0.74, nA + nB * 0.15);   // 水面晨雾：贴水一层，大片、边缘宽而软
+  float wat = uW * wm * exp(-h * 0.48) * (1.0 - smoothstep(3.0, 7.5, h)) * smoothstep(0.26, 0.72, billow);   // 水面晨雾：贴水大片有机飘散，无规律点阵
   return land + wat;
 }
 float sunVis(vec3 p){ vec3 s = (uSunVP * vec4(p, 1.0)).xyz * 0.5 + 0.5; if (min(s.x, s.y) < 0.0 || max(s.x, s.y) > 1.0) return 1.0; return s.z <= texture(tSun, s.xy).r + 0.0015 ? 1.0 : 0.0; }
@@ -73,13 +81,37 @@ void main(){ vec3 c = ${hdr ? 'texture(tColor, vUv).rgb' : 'srgbDec(texture(tCol
 const clip = { value: new THREE.Vector2() }, blurU = { tFog: { value: null }, tDepth: U.tDepth, uDir: { value: new THREE.Vector2() }, uClip: clip };
 const compU = { tColor: { value: null }, tFog: { value: null }, tDepth: U.tDepth, uFogSize: { value: new THREE.Vector2() }, uClip: clip };
 
-function noise3D(N) { // 可平铺的三层值噪声，雾只采它，不在着色器里现算
-  const data = new Uint8Array(N * N * N); let s = 19; const lat = new Float32Array(N * N * N).map(() => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const at = (x, y, z, p) => lat[(x % p) * (N / p | 0) + ((y % p) * (N / p | 0)) * N + ((z % p) * (N / p | 0)) * N * N];
-  const f = (t) => t * t * (3 - 2 * t), l = (a, b, t) => a + (b - a) * t, vn = (x, y, z, p) => { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), u = f(x - X), v = f(y - Y), w = f(z - Z);
-    return l(l(l(at(X, Y, Z, p), at(X + 1, Y, Z, p), u), l(at(X, Y + 1, Z, p), at(X + 1, Y + 1, Z, p), u), v), l(l(at(X, Y, Z + 1, p), at(X + 1, Y, Z + 1, p), u), l(at(X, Y + 1, Z + 1, p), at(X + 1, Y + 1, Z + 1, p), u), v), w); };
+function noise3D(N) { // 可平铺的四层 3D Perlin 梯度噪声：彻底消除 Value Noise 的轴对齐棋盘格斑点
+  const data = new Uint8Array(N * N * N);
+  const G = [[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]];
+  let s = 19793;
+  const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0);
+  const perm = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) perm[i] = i;
+  for (let i = 255; i > 0; i--) { const j = rnd() % (i + 1), t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const l = (a, b, t) => a + (b - a) * t;
+  const grad = (ix, iy, iz, p, dx, dy, dz) => {
+    const x = ((ix % p) + p) % p, y = ((iy % p) + p) % p, z = ((iz % p) + p) % p;
+    const g = G[perm[(perm[(perm[x & 255] + y) & 255] + z) & 255] % 12];
+    return g[0] * dx + g[1] * dy + g[2] * dz;
+  };
+  const pn = (x, y, z, p) => {
+    const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
+    const fx = x - X, fy = y - Y, fz = z - Z, u = fade(fx), v = fade(fy), w = fade(fz);
+    return l(
+      l(l(grad(X, Y, Z, p, fx, fy, fz), grad(X + 1, Y, Z, p, fx - 1, fy, fz), u),
+        l(grad(X, Y + 1, Z, p, fx, fy - 1, fz), grad(X + 1, Y + 1, Z, p, fx - 1, fy - 1, fz), u), v),
+      l(l(grad(X, Y, Z + 1, p, fx, fy, fz - 1), grad(X + 1, Y, Z + 1, p, fx - 1, fy, fz - 1), u),
+        l(grad(X, Y + 1, Z + 1, p, fx, fy - 1, fz - 1), grad(X + 1, Y + 1, Z + 1, p, fx - 1, fy - 1, fz - 1), u), v), w);
+  };
+  const oct = [[4, 0.50], [8, 0.27], [16, 0.15], [32, 0.08]];
   for (let k = 0, i = 0; k < N; k++) for (let j = 0; j < N; j++) for (let h = 0; h < N; h++, i++) {
-    let v = 0, a = 0.55, p = 6, A = 0; for (let o = 0; o < 3; o++) { v += a * vn(h / N * p, j / N * p, k / N * p, p); A += a; a *= 0.5; p = Math.min(N, p * 2); } data[i] = Math.min(255, v / A * 255); }
+    let v = 0;
+    for (const [p, a] of oct) v += a * pn(h / N * p, j / N * p, k / N * p, p);
+    data[i] = Math.max(0, Math.min(255, Math.round((0.5 + 0.62 * v) * 255)));
+  }
   const t = new THREE.Data3DTexture(data, N, N, N); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.needsUpdate = true; return t;
 }
 function build(hdr) {
@@ -96,7 +128,7 @@ function build(hdr) {
   const o = { type: THREE.HalfFloatType, depthBuffer: false }; fogA = new THREE.WebGLRenderTarget(4, 4, o); fogB = new THREE.WebGLRenderTarget(4, 4, o);
   const S = 1024; sunRT = new THREE.WebGLRenderTarget(S, S, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(S, S, THREE.UnsignedIntType) }); U.tSun.value = sunRT.depthTexture;
   sunCam = new THREE.OrthographicCamera(-80, 80, 80, -80, 1, 400); sunCam.layers.set(FOG_LAYER); shadowOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
-  U.tNoise.value = noise3D(48); volfog.built = true;
+  U.tNoise.value = noise3D(64); volfog.built = true;
 }
 // 水面遮罩：湖和河的网格从正上方画一张白色俯视图（2m 一格，带 mipmap），雾按它在水面上放晨雾。找不到水就重试几次（开了没水的场景不会白画）
 function buildWater() {
@@ -145,7 +177,7 @@ function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination =
   let k = 0;
   if (volfog.on && volfog.tier < 2 && (outdoors || force)) {
     k = force ? 1 : sstep(55, 110, far);
-    if (hdr) k = THREE.MathUtils.lerp(1, k, rainNight);
+    if (hdr) k = Math.max(k, sstep(96, 48, far) * (1 - rainNight) * 0.90);
   }
   volfog.active = k > 0;
   if (!volfog.active) { renderer.setRenderTarget(hdr); renderer.render(scene, camera); volfog.mainCalls = renderer.info.render.calls; return renderer.info.render.triangles; }

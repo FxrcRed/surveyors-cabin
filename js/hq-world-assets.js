@@ -77,10 +77,11 @@ function makeShrubTexture(anisotropy) {
         g.save();
         g.translate(lx, ly);
         g.rotate(la);
-        const shade = 0.78 + 0.28 * t + (R() - 0.5) * 0.18;
-        const r = Math.round(clamp(178 * shade + (R() - 0.5) * 16, 128, 242));
-        const gr = Math.round(clamp(206 * shade + (R() - 0.5) * 16, 152, 250));
-        const b = Math.round(clamp(166 * shade + (R() - 0.5) * 14, 118, 232));
+        const shade = 0.76 + 0.24 * t + (R() - 0.5) * 0.16;
+        // Keep texture bright neutral-cool leaf value since BUSHES instanceColor supplies the dark boreal green tint.
+        const r = Math.round(clamp(182 * shade + (R() - 0.5) * 16, 128, 226));
+        const gr = Math.round(clamp(206 * shade + (R() - 0.5) * 16, 148, 242));
+        const b = Math.round(clamp(166 * shade + (R() - 0.5) * 14, 114, 210));
         g.fillStyle = `rgb(${r},${gr},${b})`;
         g.beginPath();
         g.moveTo(0, 0);
@@ -88,8 +89,8 @@ function makeShrubTexture(anisotropy) {
         g.bezierCurveTo(ll * 0.74, lw * 0.75, ll * 0.32, lw, 0, 0);
         g.closePath();
         g.fill();
-        g.strokeStyle = 'rgba(240,248,225,0.28)';
-        g.lineWidth = 1.2;
+        g.strokeStyle = 'rgba(162,184,142,0.18)';
+        g.lineWidth = 1.0;
         g.beginPath();
         g.moveTo(2, 0);
         g.lineTo(ll * 0.85, 0);
@@ -118,8 +119,8 @@ function makeShrubTexture(anisotropy) {
     if (x < 16 || x > N - 16 || y < 16 || y > N - 16) continue;
     const la = a + (R() - 0.5) * 0.9;
     const ll = 12 + 16 * R();
-    const s = 0.82 + 0.28 * R();
-    g.strokeStyle = `rgb(${Math.round(170 * s)},${Math.round(198 * s)},${Math.round(158 * s)})`;
+    const s = 0.78 + 0.22 * R();
+    g.strokeStyle = `rgb(${Math.round(172 * s)},${Math.round(196 * s)},${Math.round(156 * s)})`;
     g.lineWidth = 2.6 + R() * 2.2;
     g.beginPath();
     g.moveTo(x, y);
@@ -318,38 +319,38 @@ function makeHQBushGeometry(seed = 17) {
     vOff += (segY + 1) * (segX + 1);
   }
 
-  // Dense, rounded evergreen shrub cushion: low outward-arching skirt + domed crown (zero spiky vertical paper blades!)
+  // Organic feathered boreal woodland shrub: outward-arching skirt + irregular upward-fanning leafy crown (no smooth bowler-hat dome!).
   for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + (R() - 0.5) * 0.30;
-    const rad = 0.16 + R() * 0.16;
+    const a = (i / 16) * Math.PI * 2 + (R() - 0.5) * 0.34;
+    const rad = 0.14 + R() * 0.18;
     addSprig(
-      Math.cos(a) * rad, 0.08 + R() * 0.06, Math.sin(a) * rad,
-      a + Math.PI * 0.5 + (R() - 0.5) * 0.30,
-      0.78 + R() * 0.34,
-      (R() - 0.5) * 0.30,
-      0.86 + R() * 0.16, 0.78 + R() * 0.16, 0.36, 0.56
+      Math.cos(a) * rad, 0.04 + R() * 0.08, Math.sin(a) * rad,
+      a + Math.PI * 0.5 + (R() - 0.5) * 0.38,
+      0.56 + R() * 0.38,
+      (R() - 0.5) * 0.32,
+      0.74 + R() * 0.22, 0.72 + R() * 0.24, 0.26, 0.62
     );
   }
   for (let i = 0; i < 14; i++) {
-    const a = ((i + 0.5) / 14) * Math.PI * 2 + (R() - 0.5) * 0.30;
-    const rad = 0.10 + R() * 0.12;
+    const a = ((i + 0.5) / 14) * Math.PI * 2 + (R() - 0.5) * 0.36;
+    const rad = 0.08 + R() * 0.16;
     addSprig(
-      Math.cos(a) * rad, 0.28 + R() * 0.10, Math.sin(a) * rad,
-      a + (R() - 0.5) * 0.40,
-      0.62 + R() * 0.32,
-      (R() - 0.5) * 0.28,
-      0.82 + R() * 0.16, 0.74 + R() * 0.14, 0.34, 0.68
+      Math.cos(a) * rad, 0.18 + R() * 0.14, Math.sin(a) * rad,
+      a + (R() - 0.5) * 0.48,
+      0.34 + R() * 0.36,
+      (R() - 0.5) * 0.30,
+      0.70 + R() * 0.22, 0.76 + R() * 0.28, 0.22, 0.72
     );
   }
   for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + R() * 0.45;
-    const rad = R() * 0.10;
+    const a = (i / 12) * Math.PI * 2 + R() * 0.52;
+    const rad = R() * 0.12;
     addSprig(
-      Math.cos(a) * rad, 0.48 + R() * 0.10, Math.sin(a) * rad,
+      Math.cos(a) * rad, 0.32 + R() * 0.16, Math.sin(a) * rad,
       a,
-      0.84 + R() * 0.34,
-      (R() - 0.5) * 0.24,
-      0.72 + R() * 0.14, 0.66 + R() * 0.14, 0.28, 0.78
+      0.18 + R() * 0.38,
+      (R() - 0.5) * 0.28,
+      0.62 + R() * 0.20, 0.68 + R() * 0.30, 0.16, 0.82
     );
   }
 
@@ -433,27 +434,39 @@ function makeHQBushMaterial(shrubTex, cover, envMap) {
         vHBNorm = normalize(hbNm * objectNormal);`);
     sh.fragmentShader = 'uniform float uSnow, uWet;\nvarying vec3 vHBWorld, vHBNorm;\n' + sh.fragmentShader
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        // Foliage cards use upward-biased two-sided shading so backfaces catch sky IBL instead of crushing black.
-        normal = normalize(mix(normal, mat3(viewMatrix) * normalize(vHBNorm), 0.72));`)
+        // Keep two-sided bush normals facing the viewer hemisphere (NEVER invert backfaces behind the view ray,
+        // which previously forced dotNV -> 0 and F90 = 1.0 white sky glare in rain!).
+        {
+          vec3 hbView = normalize(vViewPosition);
+          vec3 hbTarget = mat3(viewMatrix) * normalize(vHBNorm);
+          hbTarget = normalize(hbTarget + hbView * max(0.0, 0.38 - dot(hbTarget, hbView)));
+          normal = normalize(mix(normal, hbTarget, 0.52));
+        }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec3 wn = normalize(vHBNorm);
           float smoothN = 0.5 + 0.5 * sin(vHBWorld.x * 3.8 + vHBWorld.z * 3.2) * cos(vHBWorld.y * 4.4 - vHBWorld.x * 2.7);
           float fineN = 0.5 + 0.5 * sin(vHBWorld.x * 11.2 - vHBWorld.z * 9.5 + vHBWorld.y * 8.1);
-          // Rich deep evergreen foliage under overcast/misty IBL
-          diffuseColor.rgb *= mix(vec3(0.95, 1.12, 0.88), vec3(1.38, 1.48, 1.20), smoothN);
-          diffuseColor.rgb *= 1.0 - 0.18 * uWet;
+          // Unified deep cool-boreal shrub foliage matching HQ spruce reflectance (compensating for dark BUSHES instanceColor so shrubs never crush to black!).
+          diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.012, 0.018, 0.011)) * mix(vec3(1.85, 2.05, 1.72), vec3(2.45, 2.65, 2.15), smoothN);
+          diffuseColor.rgb *= 1.0 - 0.20 * uWet;
           // Soft puffy snow pillows resting ONLY on rounded upward-facing dome tops (rich dark pine green underneath!)
           float domeTop = smoothstep(0.50, 0.92, wn.y + 0.22 * (smoothN - 0.52) + 0.10 * (fineN - 0.5));
           float pillowBreak = smoothstep(0.28, 0.78, smoothN * 0.62 + fineN * 0.38);
           float snowCov = smoothstep(0.16, 0.88, uSnow) * domeTop * (0.38 + 0.62 * pillowBreak);
-          // Ground-matched cool overcast snow palette (never stark blown-out pure white)
           vec3 snowCol = mix(vec3(0.66, 0.75, 0.89), vec3(0.86, 0.90, 0.96), smoothstep(0.42, 0.92, wn.y));
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snowCov * 0.84, 0.0, 0.78));
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.42, uWet * 0.75);
-        roughnessFactor = mix(roughnessFactor, 0.68, smoothstep(0.15, 0.85, uSnow) * smoothstep(0.15, 0.72, normalize(vHBNorm).y));`);
+        {
+          float leafVar = 0.5 + 0.5 * sin(vHBWorld.x * 14.0 + vHBWorld.z * 11.0);
+          roughnessFactor = mix(0.84 + 0.08 * leafVar, 0.62 + 0.12 * leafVar, uWet);
+          roughnessFactor = mix(roughnessFactor, 0.74, smoothstep(0.15, 0.85, uSnow) * smoothstep(0.15, 0.72, normalize(vHBNorm).y));
+        }`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        // Waxy boreal leaves have low dielectric grazing reflection (prevents wet white-card glare!).
+        material.specularColor = vec3(mix(0.012, 0.020, uWet));
+        material.specularF90 = mix(0.22, 0.36, uWet);`);
   };
   return mat;
 }
@@ -648,16 +661,24 @@ function buildYardGroundCover(groundY, cover, envMap, layers) {
           vGCW = (modelMatrix * gcWp).xyz;`);
       sh.fragmentShader = 'uniform float uSnow, uWet;\nvarying vec3 vGCW;\n' + sh.fragmentShader
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-          // Keep thin forest foliage and fallen leaves sky-facing on both sides for natural translucency.
-          normal = normalize(mix(normal, mat3(viewMatrix) * vec3(0.0, 1.0, 0.0), 0.72));`)
+          // Prevent backface normal inversion on thin yard herbs & fallen leaves (fixes wet grazing white patches).
+          {
+            vec3 gcView = normalize(vViewPosition);
+            vec3 gcUp = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+            gcUp = normalize(gcUp + gcView * max(0.0, 0.35 - dot(gcUp, gcView)));
+            normal = normalize(mix(normal, gcUp, 0.48));
+          }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           float gcHide = smoothstep(${snowFadeStart.toFixed(2)}, ${snowFadeEnd.toFixed(2)}, uSnow);
           if (gcHide > 0.92) discard;
-          diffuseColor.rgb *= 1.0 - 0.20 * uWet;
+          diffuseColor.rgb *= 1.0 - 0.24 * uWet;
           float frost = smoothstep(0.08, ${snowFadeStart.toFixed(2)}, uSnow) * 0.65;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.82, 0.92), frost);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, 0.32, uWet * 0.78);`);
+          roughnessFactor = mix(0.84, 0.58, uWet);`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          material.specularColor = vec3(mix(0.012, 0.022, uWet));
+          material.specularF90 = mix(0.22, 0.36, uWet);`);
     };
     return m;
   }
@@ -1219,6 +1240,8 @@ function enhanceChoppingBlock(layers, cover, textures, envMap, exterior) {
       }
       snowM.needsUpdate = true;
       o.material = snowM;
+      o.userData.hqSnowRing = true;
+      o.visible = cover.uSnow.value > 0.06;
       // Tuck snow ring softly into the snow plane so it reads as a gentle drift rather than a sharp cutout collar
       o.scale.set(1.06, 1.06, 0.36);
       o.position.y = -0.022;
@@ -1375,6 +1398,7 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
         o.material = bushMat;
         o.castShadow = true;
         o.receiveShadow = true;
+        o.layers.enable(12);
         bushCount += o.count || 1;
         return;
       }
@@ -1438,6 +1462,21 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
       }
       const atOrigin = Math.hypot(yard.group.position.x, yard.group.position.z) < 5;
       yard.group.visible = outdoors && atOrigin && cover.uSnow.value < 0.62;
+      const blk = layers?.get?.('d2_block');
+      if (blk) {
+        const showSnowRing = cover.uSnow.value > 0.06;
+        blk.traverse(o => { if (o.userData?.hqSnowRing && o.visible !== showSnowRing) o.visible = showSnowRing; });
+      }
+      if (roofWx?.sides && envMap) {
+        for (const s of roofWx.sides) {
+          if (s.pile?.material && s.pile.material.envMap !== envMap) {
+            s.pile.material.envMap = envMap;
+            s.pile.material.envMapIntensity = scene.environmentIntensity;
+            s.pile.material.needsUpdate = true;
+            if (exterior) exterior.add(s.pile.material);
+          }
+        }
+      }
     },
     get stats() {
       return { hqBushCount: bushCount, hqRockCount: rockCount, hqPrintCount: printCount };

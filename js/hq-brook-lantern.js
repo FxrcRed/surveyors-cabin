@@ -259,39 +259,64 @@ function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) 
     const mat = o.material;
     const prev = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey?.() || 'soil';
-    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v2';
+    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v4';
     mat.onBeforeCompile = function (sh, r) {
       if (prev) prev.call(this, sh, r);
+      sh.uniforms.uSoilColor = { value: textures.mud.diff };
       sh.uniforms.uSoilNor = { value: textures.mud.nor_gl };
       sh.uniforms.uSoilRough = { value: textures.mud.rough };
       sh.uniforms.uSoilSnow = cover.uSnow;
+      sh.uniforms.uSoilWet = cover.uWet;
       sh.vertexShader = 'varying vec3 vBsW, vBsN;\n' + sh.vertexShader
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vBsW = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vBsN = normalize(mat3(modelMatrix) * objectNormal);`);
-      sh.fragmentShader = `uniform sampler2D uSoilNor, uSoilRough;
-uniform float uSoilSnow;
+      sh.fragmentShader = `uniform sampler2D uSoilColor, uSoilNor, uSoilRough;
+uniform float uSoilSnow, uSoilWet;
 varying vec3 vBsW, vBsN;
 ` + sh.fragmentShader
         .replace('#include <lights_physical_fragment>', `{
-          vec2 sUV = vBsW.xz * 0.68;
-          vec3 sNor = texture2D(uSoilNor, sUV).xyz * 2.0 - 1.0;
-          float sR = texture2D(uSoilRough, sUV).r;
+          // Match exact 2K woodland soil UV tiling & dual-rotation of wetGround so brook_soil continues the forest floor!
+          mat2 sTurn = mat2(0.8, 0.6, -0.6, 0.8);
+          vec2 sUV = vBsW.xz / 1.48;
+          vec2 sUV2 = sTurn * sUV * 0.57 + vec2(0.31, 0.73);
           float wSnow = smoothstep(0.15, 0.72, uSoilSnow);
-          float nBreak = 0.5 + 0.5 * sin(vBsW.x * 2.3 + vBsW.z * 1.9) * cos(vBsW.z * 3.7 - vBsW.x * 2.6);
+          float nBreak = 0.5 + 0.5 * sin(vBsW.x * 2.1 + vBsW.z * 1.7) * cos(vBsW.z * 3.1 - vBsW.x * 2.3);
+          float nFine = 0.5 + 0.5 * sin(vBsW.x * 7.4 - vBsW.z * 6.1) * cos(vBsW.z * 8.9 + vBsW.x * 5.3);
+          float altW = mix(0.22, 0.62, nBreak);
+          vec3 soilScan = mix(texture2D(uSoilColor, sUV).rgb, texture2D(uSoilColor, sUV2).rgb, altW) * (0.78 + 0.42 * nBreak);
+          vec3 sNor = mix(texture2D(uSoilNor, sUV).xyz * 2.0 - 1.0, texture2D(uSoilNor, sUV2).xyz * 2.0 - 1.0, altW);
+          float sR = mix(texture2D(uSoilRough, sUV).r, texture2D(uSoilRough, sUV2).r, altW);
+          float waterEdge = 1.0 - smoothstep(-0.02, 0.14 + 0.12 * nBreak, vE);
+          // All-weather organic bank transition: textured wet dark silt/pebbles near water -> boreal humus/moss matching ground.
+          float dryK = 1.0 - wSnow;
+          if (dryK > 0.001) {
+            float upperBlend = smoothstep(0.06 + 0.08 * nFine, 0.36 + 0.12 * nBreak, vE);
+            vec3 darkEarth = soilScan * vec3(0.58, 0.48, 0.37) * 0.60;
+            vec3 deepMoss = soilScan * vec3(0.36, 0.44, 0.30) * 0.56 + vec3(0.004, 0.007, 0.003);
+            vec3 forestMatch = mix(darkEarth, deepMoss, smoothstep(0.26, 0.78, nBreak * 0.62 + nFine * 0.38) * 0.72);
+            vec3 wetSilt = soilScan * vec3(0.42, 0.37, 0.30) * 0.44;
+            vec3 bankCol = mix(darkEarth * 0.82, wetSilt, waterEdge * 0.85);
+            bankCol = mix(bankCol, forestMatch, upperBlend * 0.90);
+            bankCol *= 1.0 - 0.36 * uSoilWet * (1.0 - 0.25 * waterEdge);
+            diffuseColor.rgb = mix(diffuseColor.rgb, bankCol, dryK * 0.96);
+          }
           // Match exact cool snow crest/trough modulation of wetGround so brook_soil blends invisibly into brook_bank!
           vec3 snowMatch = mix(vec3(0.80, 0.89, 1.02), vec3(1.12, 1.14, 1.17), smoothstep(0.18, 0.82, nBreak * 0.65 + sR * 0.35));
-          float waterEdge = 1.0 - smoothstep(-0.02, 0.16 + 0.14 * nBreak, vE);
-          // Near water lip: dark wet frozen bank slush/ice crust; upper bank: seamless cool winter snow
           diffuseColor.rgb *= mix(vec3(1.0), snowMatch, wSnow * (1.0 - waterEdge));
           vec3 wetSlush = mix(vec3(0.055, 0.068, 0.095), vec3(0.20, 0.25, 0.34), sR * nBreak);
           diffuseColor.rgb = mix(diffuseColor.rgb, wetSlush, waterEdge * wSnow * 0.82);
-          vec3 sp = mat3(viewMatrix) * vec3(sNor.x * 0.35, 0.0, sNor.y * 0.35);
-          normal = normalize(normal + 0.60 * (sp - normal * dot(normal, sp)));
-          roughnessFactor = mix(0.56 + 0.24 * sR, 0.20 + 0.18 * sR, waterEdge * wSnow);
+          vec3 sp = mat3(viewMatrix) * vec3(sNor.x * 0.62, 0.0, sNor.y * 0.62);
+          normal = normalize(normal + 0.82 * (sp - normal * dot(normal, sp)));
+          // Keep non-snow banks authentic matte/damp soil (0.50..0.88), NEVER glossy concrete!
+          float wetSoilR = mix(0.74 + 0.16 * sR, 0.46 + 0.20 * sR, max(waterEdge * 0.75, uSoilWet * 0.60));
+          roughnessFactor = mix(wetSoilR, mix(0.56 + 0.24 * sR, 0.24 + 0.18 * sR, waterEdge), wSnow);
         }
         #include <lights_physical_fragment>
-        material.specularColor = mix(material.specularColor, vec3(0.036), smoothstep(0.15, 0.72, uSoilSnow));`);
+        material.specularColor = mix(material.specularColor, vec3(0.036), smoothstep(0.15, 0.72, uSoilSnow));`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        // Suppress bright sky-probe grazing glare on tilted damp soil banks so they read as dark earth, not grey concrete.
+        reflectedLight.indirectSpecular *= mix(0.26, 1.0, smoothstep(0.15, 0.72, uSoilSnow));`);
     };
     mat.needsUpdate = true;
   });

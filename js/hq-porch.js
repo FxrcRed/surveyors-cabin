@@ -13,8 +13,36 @@ float porchVisibility(vec3 delta, float bias) {
   float d = length(delta);
   if (uPorchShadow < 0.5 || d < 0.04 || d > ${RANGE.toFixed(1)}) return 1.0;
   float hit = textureCube(uPorchDepth, delta).r * ${RANGE.toFixed(1)};
-  float edge = 0.024 + 0.032 * smoothstep(0.6, 5.0, d);
+  float edge = 0.022 + 0.028 * smoothstep(0.6, 5.0, d);
   return smoothstep(d - bias - edge, d - bias, hit);
+}
+float porchVisibilitySoft(vec3 delta, vec3 wN, float bias) {
+  float d0 = length(delta);
+  if (uPorchShadow < 0.5 || d0 < 0.04 || d0 > ${RANGE.toFixed(1)}) return 1.0;
+  vec3 dir0 = delta / d0;
+  float ndotl = dot(wN, -dir0);
+  float slope = sqrt(max(0.0, 1.0 - ndotl * ndotl));
+  vec3 offDelta = delta + wN * clamp(0.006 + (0.008 + 0.018 * slope) * (d0 / 2.5), 0.006, 0.045);
+  float d = length(offDelta);
+  vec3 dir = offDelta / max(d, 1e-4);
+  vec3 up = abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 tx = normalize(cross(up, dir)), ty = cross(dir, tx);
+  float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  vec3 r1 = tx * ca + ty * sa, r2 = -tx * sa + ty * ca;
+  float spread = mix(0.010, 0.0055, smoothstep(0.8, 5.5, d));
+  float edge = 0.018 + 0.024 * smoothstep(0.6, 5.0, d);
+  float sum = smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir).r * ${RANGE.toFixed(1)}) * 0.20;
+  vec3 d1 = (r1 + r2) * 0.70710678, d2 = (r1 - r2) * 0.70710678;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir + r1 * spread).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir - r1 * spread).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir + r2 * spread).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir - r2 * spread).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir + d1 * (spread * 0.58)).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir - d1 * (spread * 0.58)).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir + d2 * (spread * 0.58)).r * ${RANGE.toFixed(1)}) * 0.10;
+  sum += smoothstep(d - bias - edge, d - bias, textureCube(uPorchDepth, dir - d2 * (spread * 0.58)).r * ${RANGE.toFixed(1)}) * 0.10;
+  return sum;
 }`;
 
 function shown(object) {
@@ -49,7 +77,7 @@ export function makePorch({ layers, people }, rainNight) {
   light.userData.decay0 = 8 + (light.userData.decay0 ?? (light.decay % 16));
   retirePorchHalo(light);
   light.color.setHex(0xffbb78);
-  const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType,
+  const target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType,
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
   const eye = new THREE.CubeCamera(0.02, RANGE, target);
   const uniforms = {

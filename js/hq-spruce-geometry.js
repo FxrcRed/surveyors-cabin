@@ -48,8 +48,8 @@ float hqComputeFade(vec2 worldXZ) {
   float d = length(worldXZ - uHqEye) + (h1 - 0.5) * 2.0 * uHqBand.w;
   float distFade = 1.0 - smoothstep(uHqBand.x, uHqBand.y, d);
   if (globalBlend >= 0.999) return distFade;
-  float stagger = h2 * 0.52;
-  float introWave = smoothstep(stagger, stagger + 0.48, globalBlend);
+  float stagger = h2 * 0.84;
+  float introWave = smoothstep(stagger, stagger + 0.16, globalBlend);
   return distFade * introWave;
 }
 `;
@@ -77,13 +77,12 @@ function needleTexture(T) {
   const S = 1024, H = 512;
   const image = canvas(S, S), ctx = image.getContext('2d', { willReadFrequently: true });
 
-  // Rich dark boreal pine inner needles transitioning to softer sage tips so sub-twigs
-  // show genuine depth and feathery open gaps rather than a solid uniform triangular card.
+  // Rich deep boreal pine palette unified across near spruces, distant forest & woodland shrubs.
   const palettes = [
-    ['#364833', '#495e43', '#5f7656', '#798e6b', '#93a47f', '#aeb994'],
-    ['#32422f', '#45583f', '#5a6f52', '#748766', '#8d9c7a', '#a7b28e'],
-    ['#3a4e36', '#4e6547', '#667e5b', '#809571', '#9aa984', '#b4bf9a'],
-    ['#354632', '#485d42', '#5e7555', '#788d6a', '#91a27e', '#abb793'],
+    ['#233322', '#31442e', '#43583d', '#576d4f', '#6d8263', '#849678'],
+    ['#202f20', '#2e402b', '#3f5339', '#52674b', '#677b5e', '#7e8f72'],
+    ['#263824', '#354a32', '#485f41', '#5c7453', '#728868', '#899c7d'],
+    ['#223221', '#30432d', '#42573c', '#566c4e', '#6c8062', '#829476'],
   ];
 
   function drawSprayTile(ox, oy, styleIdx, seed) {
@@ -102,19 +101,19 @@ function needleTexture(T) {
       if (length < 1) return;
       const ux = dx / length, uy = dy / length;
       line(ctx, x, y, x + dx, y + dy, (weathered ? 2.6 : 2.1) * scale, weathered ? '#574632' : '#4f3f2d');
-      const step = (weathered ? 3.2 : young ? 2.5 : 2.8) * scale;
+      const step = (weathered ? 2.6 : young ? 2.1 : 2.3) * scale;
       const count = Math.ceil(length / step);
       for (let i = 0; i < count; i++) {
         for (const side of [-1, 1]) {
-          if (random() < (weathered ? 0.24 : 0.14)) continue;
+          if (random() < (weathered ? 0.11 : 0.06)) continue;
           const t = (i + random()) / count;
-          const n = (5.0 + 7.0 * random()) * scale * (young ? 1.10 : spire ? 0.90 : 1.0) * (1.08 - 0.36 * t);
-          const ahead = n * (spire ? 0.58 + 0.42 * random() : 0.36 + 0.56 * random());
+          const n = (6.2 + 7.8 * random()) * scale * (young ? 1.12 : spire ? 0.94 : 1.04) * (1.10 - 0.32 * t);
+          const ahead = n * (spire ? 0.56 + 0.40 * random() : 0.34 + 0.52 * random());
           const px = x + t * dx, py = y + t * dy;
-          // Darker inner needles near the twig base, brighter tips along outer feathery edges
-          const shade = Math.min(5, Math.max(0, Math.floor(t * 3.2 + random() * 2.6)));
+          // Darker inner needles near the twig base, softer sage tips along outer feathery edges
+          const shade = Math.min(5, Math.max(0, Math.floor(t * 3.0 + random() * 2.5)));
           line(ctx, px, py, px + ux * ahead - side * uy * n, py + uy * ahead + side * ux * n,
-            (1.25 + random() * 0.85) * scale, foliage[shade]);
+            (1.65 + random() * 1.05) * scale, foliage[shade]);
         }
       }
     }
@@ -131,27 +130,25 @@ function needleTexture(T) {
         (weathered ? 8.8 : 7.4) * (1 - t) + 1.2, '#4c3c2b');
     }
 
-    // Irregular fingered sub-branches with organic gaps (never a straight-edged solid triangle!)
-    const pairs = weathered ? 14 : young ? 18 : spire ? 16 : 16;
-    const maxW = spire ? 154 : young ? 198 : weathered ? 186 : 192;
+    // Lush layered lateral shoots with organic feathery notches (full body, never skeletal!)
+    const pairs = weathered ? 18 : young ? 22 : spire ? 19 : 20;
+    const maxW = spire ? 172 : young ? 214 : weathered ? 202 : 208;
     for (const side of [-1, 1]) {
       for (let j = 0; j < pairs; j++) {
-        // Intentional gaps between lateral shoot clusters break up the card silhouette organically
-        if (j > 1 && j < pairs - 2 && random() < (weathered ? 0.28 : 0.16)) continue;
-        const t = (j + 0.18 + 0.68 * random()) / (pairs + 0.8);
-        const x = axis(t), y = oy + 490 - t * 458;
-        // Scalloped width envelope (sinusoidal lobe modulation breaks up linear triangle edges!)
-        const lobe = 0.62 + 0.38 * Math.sin(t * Math.PI * 3.8 + side * 1.4 + styleIdx);
-        const width = maxW * Math.pow(1 - t * 0.92, spire ? 0.82 : young ? 0.56 : 0.64) * lobe * (0.58 + 0.54 * random());
+        if (j > 1 && j < pairs - 2 && random() < (weathered ? 0.12 : 0.06)) continue;
+        const t = (j + 0.15 + 0.65 * random()) / (pairs + 0.7);
+        const x = axis(t), y = oy + 492 - t * 462;
+        const lobe = 0.72 + 0.28 * Math.sin(t * Math.PI * 3.8 + side * 1.4 + styleIdx);
+        const width = maxW * Math.pow(1 - t * 0.88, spire ? 0.78 : young ? 0.52 : 0.58) * lobe * (0.72 + 0.42 * random());
         const dx = side * width;
-        const dy = -width * (spire ? 0.46 + random() * 0.44 : 0.24 + random() * 0.52);
-        shoot(x, y, dx, dy, young ? 1.08 : 1.02);
-        const twigs = (young ? 3 : 2) + Math.floor(width / 28);
+        const dy = -width * (spire ? 0.44 + random() * 0.38 : 0.22 + random() * 0.46);
+        shoot(x, y, dx, dy, young ? 1.12 : 1.06);
+        const twigs = (young ? 4 : 3) + Math.floor(width / 26);
         for (let k = 1; k <= twigs; k++) {
           const f = (k - 0.32 * random()) / (twigs + 0.5);
-          const len = (14 + 34 * (1 - f)) * (0.62 + 0.76 * random());
-          const angle = Math.atan2(dy, dx) + side * (k % 2 ? -0.88 : 0.58);
-          shoot(x + dx * f, y + dy * f, len * Math.cos(angle), len * Math.sin(angle), 0.90);
+          const len = (18 + 38 * (1 - f)) * (0.68 + 0.68 * random());
+          const angle = Math.atan2(dy, dx) + side * (k % 2 ? -0.82 : 0.54);
+          shoot(x + dx * f, y + dy * f, len * Math.cos(angle), len * Math.sin(angle), 0.96);
         }
       }
     }
@@ -171,7 +168,7 @@ function needleTexture(T) {
   texture.mipmaps = [image];
 
   // Preserve silhouette alpha coverage across mip levels without compounding.
-  const cutoff = Math.ceil(255 * 0.40);
+  const cutoff = Math.ceil(255 * 0.36);
   const base = ctx.getImageData(0, 0, S, S).data;
   let hits = 0;
   for (let i = 3; i < base.length; i += 4) if (base[i] >= cutoff) hits++;
@@ -211,33 +208,33 @@ function barkTexture(T) {
   return texture;
 }
 
-// Eight distinct boreal spruce silhouettes so neighboring trees never look cloned,
-// while respecting eye-level yard/trail clearance (baseH >= 0.22, span <= 0.275).
+// Eight lush, realistic northern boreal spruce archetypes with low cascading skirts
+// (baseH 0.10-0.21) and rich angled volume so eye-level views behind the cabin look full, never bare.
 const ARCHETYPES = [
-  // 0: Classic balanced northern spire
-  { seed: 9057, tiers: 14, baseH: 0.24, span: 0.248, taper: 0.80, widthK: 0.98, liftBase: -0.38, archBase: 0.16,
-    bendX: 0.009, bendZ: 0.006, bendFreq: 4.8, asym: 0.09, windA: 0.4, drop: 0.05, trunkR: 0.024, crownTop: 0.038, pool: [0, 2, 3] },
-  // 1: Old-growth lush layered skirt (also used for landmark spruces — dense smaller boughs, zero giant flat cards)
-  { seed: 1019, tiers: 18, baseH: 0.21, span: 0.230, taper: 0.72, widthK: 0.86, liftBase: -0.42, archBase: 0.19,
-    bendX: 0.012, bendZ: -0.007, bendFreq: 3.9, asym: 0.12, windA: 1.8, drop: 0.05, trunkR: 0.026, crownTop: 0.044, pool: [0, 1, 2] },
-  // 2: High-skirted interior forest giant (tall bare lower trunk)
-  { seed: 3271, tiers: 12, baseH: 0.35, span: 0.256, taper: 0.74, widthK: 1.02, liftBase: -0.32, archBase: 0.15,
-    bendX: -0.011, bendZ: 0.009, bendFreq: 5.2, asym: 0.11, windA: 2.9, drop: 0.10, trunkR: 0.025, crownTop: 0.042, pool: [0, 1, 3] },
-  // 3: Wind-swept asymmetric spruce (curved trunk + leeward-biased boughs)
-  { seed: 5843, tiers: 14, baseH: 0.26, span: 0.252, taper: 0.78, widthK: 0.96, liftBase: -0.40, archBase: 0.18,
-    bendX: 0.025, bendZ: 0.012, bendFreq: 2.8, asym: 0.32, windA: 0.7, drop: 0.14, trunkR: 0.023, crownTop: 0.040, pool: [1, 0, 3] },
-  // 4: Weathered & gapped old spruce (irregular tiers + broken-branch notches)
-  { seed: 7417, tiers: 13, baseH: 0.29, span: 0.264, taper: 0.73, widthK: 1.00, liftBase: -0.44, archBase: 0.20,
-    bendX: -0.018, bendZ: -0.014, bendFreq: 4.3, asym: 0.22, windA: 4.1, drop: 0.24, trunkR: 0.025, crownTop: 0.044, pool: [1, 1, 0] },
+  // 0: Classic full northern spruce
+  { seed: 9057, tiers: 18, baseH: 0.12, span: 0.305, taper: 0.76, widthK: 1.24, liftBase: -0.34, archBase: 0.18,
+    bendX: 0.009, bendZ: 0.006, bendFreq: 4.8, asym: 0.09, windA: 0.4, drop: 0.03, trunkR: 0.024, crownTop: 0.052, pool: [0, 2, 3] },
+  // 1: Old-growth lush layered skirt (also used for landmark spruces)
+  { seed: 1019, tiers: 20, baseH: 0.10, span: 0.295, taper: 0.70, widthK: 1.18, liftBase: -0.38, archBase: 0.20,
+    bendX: 0.012, bendZ: -0.007, bendFreq: 3.9, asym: 0.11, windA: 1.8, drop: 0.02, trunkR: 0.026, crownTop: 0.056, pool: [0, 1, 2] },
+  // 2: Tall interior timber spruce (moderate skirt, full mid-crown)
+  { seed: 3271, tiers: 16, baseH: 0.21, span: 0.315, taper: 0.72, widthK: 1.28, liftBase: -0.30, archBase: 0.16,
+    bendX: -0.011, bendZ: 0.009, bendFreq: 5.2, asym: 0.10, windA: 2.9, drop: 0.05, trunkR: 0.025, crownTop: 0.054, pool: [0, 1, 3] },
+  // 3: Wind-swept asymmetric spruce
+  { seed: 5843, tiers: 17, baseH: 0.14, span: 0.310, taper: 0.75, widthK: 1.24, liftBase: -0.36, archBase: 0.19,
+    bendX: 0.022, bendZ: 0.011, bendFreq: 2.8, asym: 0.24, windA: 0.7, drop: 0.06, trunkR: 0.023, crownTop: 0.052, pool: [1, 0, 3] },
+  // 4: Weathered mature spruce (gentle silhouette notches, still lush)
+  { seed: 7417, tiers: 17, baseH: 0.17, span: 0.325, taper: 0.71, widthK: 1.26, liftBase: -0.39, archBase: 0.20,
+    bendX: -0.016, bendZ: -0.012, bendFreq: 4.3, asym: 0.16, windA: 4.1, drop: 0.08, trunkR: 0.025, crownTop: 0.056, pool: [1, 1, 0] },
   // 5: Dense low-skirted full spruce (bushy lush silhouette)
-  { seed: 2633, tiers: 15, baseH: 0.22, span: 0.266, taper: 0.68, widthK: 1.07, liftBase: -0.30, archBase: 0.14,
-    bendX: 0.006, bendZ: -0.005, bendFreq: 5.5, asym: 0.07, windA: 5.2, drop: 0.02, trunkR: 0.022, crownTop: 0.050, pool: [2, 0, 2] },
-  // 6: Slender alpine pole spruce (narrow crisp spire, upturned tips)
-  { seed: 8191, tiers: 14, baseH: 0.31, span: 0.212, taper: 0.88, widthK: 0.92, liftBase: -0.24, archBase: 0.12,
-    bendX: 0.008, bendZ: 0.010, bendFreq: 6.1, asym: 0.10, windA: 3.4, drop: 0.08, trunkR: 0.021, crownTop: 0.034, pool: [3, 0, 3] },
-  // 7: Broad-shouldered irregular crown (fuller upper-mid body, S-curve)
-  { seed: 4481, tiers: 13, baseH: 0.25, span: 0.268, taper: 0.64, widthK: 1.04, liftBase: -0.36, archBase: 0.17,
-    bendX: -0.015, bendZ: 0.016, bendFreq: 3.4, asym: 0.21, windA: 2.1, drop: 0.15, trunkR: 0.025, crownTop: 0.052, pool: [0, 2, 1] },
+  { seed: 2633, tiers: 19, baseH: 0.10, span: 0.335, taper: 0.66, widthK: 1.34, liftBase: -0.28, archBase: 0.15,
+    bendX: 0.006, bendZ: -0.005, bendFreq: 5.5, asym: 0.07, windA: 5.2, drop: 0.02, trunkR: 0.023, crownTop: 0.062, pool: [2, 0, 2] },
+  // 6: Slender alpine spruce (crisp narrow spire, rich density)
+  { seed: 8191, tiers: 18, baseH: 0.18, span: 0.275, taper: 0.84, widthK: 1.20, liftBase: -0.22, archBase: 0.13,
+    bendX: 0.008, bendZ: 0.010, bendFreq: 6.1, asym: 0.09, windA: 3.4, drop: 0.04, trunkR: 0.022, crownTop: 0.048, pool: [3, 0, 3] },
+  // 7: Broad-shouldered mature spruce (full upper-mid crown)
+  { seed: 4481, tiers: 17, baseH: 0.15, span: 0.340, taper: 0.64, widthK: 1.30, liftBase: -0.34, archBase: 0.18,
+    bendX: -0.014, bendZ: 0.014, bendFreq: 3.4, asym: 0.16, windA: 2.1, drop: 0.06, trunkR: 0.025, crownTop: 0.064, pool: [0, 2, 1] },
 ];
 
 // Map local bough UV (u, v in 0..1) into one of the four 2x2 atlas tiles with safe border padding.
@@ -268,46 +265,46 @@ function geometry(T, spec, shapeIdx) {
   for (let tier = 0; tier < tiers; tier++) {
     const frac = tier / (tiers - 1);
     const h = spec.baseH + (topH - spec.baseH) * frac + 0.016 * (random() - 0.5);
-    const branches = 7 - Math.floor(2.4 * frac) + (random() < 0.35 ? 1 : 0);
+    const branches = 7 - Math.floor(2.2 * frac) + (random() < 0.30 ? 1 : 0);
     const phase = 2.39996 * tier + 0.9 * random();
     const mature = 1 - T.MathUtils.smoothstep(h, 0.62, 0.88);
     const spread = 1 + 0.24 * mature;
     for (let b = 0; b < branches; b++) {
       // Natural branch dropout creates silhouette notches instead of a sterile cone.
       if (tier > 0 && tier < tiers - 2 && random() < spec.drop) continue;
-      const angle = phase + 2 * Math.PI * (b + 0.45 * (random() - 0.5)) / branches;
+      const angle = phase + 2 * Math.PI * (b + 0.42 * (random() - 0.5)) / branches;
       const dx = Math.cos(angle), dz = Math.sin(angle);
       const windFactor = 1 + spec.asym * Math.cos(angle - spec.windA);
-      const baseY = h + 0.020 * (random() - 0.5);
-      const env = Math.pow(Math.max(0.02, 1 - h), spec.taper);
-      const len = spec.span * env * windFactor * (0.68 + 0.44 * random());
-      const width = len * (0.30 + 0.18 * random()) * spec.widthK;
-      const lift = spec.liftBase + 0.84 * h + 0.20 * (random() - 0.5);
-      const twist = (random() - 0.5) * 0.46;
-      const arch = spec.archBase + 0.18 * random();
-      const underTilt = (random() < 0.5 ? 1 : -1) * (0.28 + 0.24 * random());
+      const baseY = h + 0.018 * (random() - 0.5);
+      const env = Math.pow(Math.max(0.03, 1 - h), spec.taper);
+      const len = spec.span * env * windFactor * (0.76 + 0.36 * random());
+      const width = len * (0.44 + 0.18 * random()) * spec.widthK;
+      const lift = spec.liftBase + 0.80 * h + 0.18 * (random() - 0.5);
+      const twist = (random() - 0.5) * 0.42;
+      const arch = spec.archBase + 0.16 * random();
+      // Substantial 35-55 deg cross-angled drape on layer 1 gives rich vertical foliage volume at eye level!
+      const underTilt = (random() < 0.5 ? 1 : -1) * (0.58 + 0.34 * random());
       const tile = h > 0.76 ? 3 : spec.pool[Math.floor(random() * spec.pool.length)];
       const flipU = random() < 0.5;
       // Subtle per-bough organic tint so adjacent limbs read as separate foliage clusters.
-      const boughWarm = 0.93 + 0.14 * random();
+      const boughWarm = 0.94 + 0.12 * random();
       const boughCool = 0.94 + 0.12 * random();
 
       for (let layer = 0; layer < 2; layer++) {
-        // Both layers use 3 arched segments tucked smoothly together so there is NEVER a straight
-        // vertical plane slicing a black intersecting seam line across snow-covered boughs!
-        const segments = 3, start = pos.length / 3;
-        const yLayerOff = layer ? -0.015 * len : 0.0;
-        const angleOff = layer ? (random() - 0.5) * 0.18 : 0.0;
+        // 2 arched segments per layer keep triangle budget <= 1850 while supporting 16-20 lush tiers!
+        const segments = 2, start = pos.length / 3;
+        const yLayerOff = layer ? -0.022 * len : 0.0;
+        const angleOff = layer ? (random() - 0.5) * 0.24 : 0.0;
         const ldx = Math.cos(angle + angleOff), ldz = Math.sin(angle + angleOff);
         for (let j = 0; j <= segments; j++) {
           const t = j / segments;
-          const reach = layer ? 0.12 + 0.82 * t : t;
+          const reach = layer ? 0.08 + 0.88 * t : t;
           const radial = reach * len * spread;
           const y = baseY + yLayerOff + len * (lift * reach - arch * (1 + 0.14 * mature) * Math.sin(Math.PI * reach));
-          const tilt = twist + (layer ? underTilt : -0.10 + 0.22 * t);
+          const tilt = twist + (layer ? underTilt : -0.14 + 0.26 * t);
           for (const side of [-1, 1]) {
-            const tipTaper = 1.0 - 0.44 * Math.pow(t, 2.0);
-            const w = width * spread * (layer ? 0.74 + 0.06 * mature : 0.96) * (0.82 + 0.18 * Math.sin(t * Math.PI)) * tipTaper * side;
+            const tipTaper = 1.0 - 0.34 * Math.pow(t, 2.0);
+            const w = width * spread * (layer ? 0.88 + 0.08 * mature : 1.0) * (0.84 + 0.16 * Math.sin(t * Math.PI)) * tipTaper * side;
             const px = bendX(h) + ldx * radial - ldz * w * Math.cos(tilt);
             const py = Math.min(0.995, y + w * Math.sin(tilt));
             const pz = bendZ(h) + ldz * radial + ldx * w * Math.cos(tilt);
@@ -403,14 +400,14 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
   const trunkMat = new THREE.MeshStandardMaterial({ map: bark, bumpMap: bark, bumpScale: 0.012, roughness: 0.93 });
   attachSpruceFade(trunkMat, fadeUniforms, true, 'hq-spruce-trunk');
 
-  const cutout = { map, side: THREE.DoubleSide, alphaTest: 0.40 };
+  const cutout = { map, side: THREE.DoubleSide, alphaTest: 0.36 };
   const makeCrownMat = fadeOn => {
     const mat = new THREE.MeshStandardMaterial({
       ...cutout,
       bumpMap: map,
       bumpScale: 0.0022,
       vertexColors: true,
-      roughness: 0.87,
+      roughness: 0.89,
     });
     attachSpruceFade(mat, fadeUniforms, fadeOn, fadeOn ? 'hq-spruce-crown' : 'hq-spruce-landmark-crown', (sh, rootExpr) => {
       sh.uniforms.uSpruceSnow = snow;
@@ -454,7 +451,10 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
             diffuseColor.rgb = mix(diffuseColor.rgb, snowTint, snowCover * 0.90);
           }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor *= mix(1.0, 0.78, sampledDiffuseColor.g);`);
+          roughnessFactor *= mix(1.0, 0.84, sampledDiffuseColor.g);`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          material.specularColor = vec3(0.015);
+          material.specularF90 = 0.32;`);
     });
     return mat;
   };

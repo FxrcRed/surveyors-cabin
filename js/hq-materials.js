@@ -148,7 +148,7 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         float pores = texture2D(uGrainAO, grainUV).r;
         float grainR = texture2D(uGrainRough, grainUV).r;
         // Roof roughness clusters near white and the wood scan near mid-gray.
-        float coarsePore = 1.0 - smoothstep(${roof ? '0.06, 0.22' : '0.055, 0.19'}, broadGrain);
+        float coarsePore = 1.0 - smoothstep(${roof ? '0.035, 0.115' : '0.055, 0.19'}, broadGrain);
         float crevice = 1.0 - smoothstep(${roof ? '0.90, 0.99' : '0.66, 0.87'}, pores);
         float groove = clamp(0.48 * smoothstep(${roof ? '0.958, 0.992' : '0.485, 0.542'}, grainR)
           + 0.28 * crevice + 0.32 * coarsePore, 0.0, 1.0);
@@ -163,13 +163,13 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         // On dry wood keep the source albedo in the scan's deepest grooves.
         timberTone = mix(max(1.0, timberTone), timberTone, weathering);
         diffuseColor.rgb *= mix(1.0, timberTone, exterior * ${end ? '0.55' : '1.0'});
-        float stain = ${roof ? '0.24 * coarsePore' : '(0.14 + 0.38 * (1.0 - smoothstep(0.12, 1.25, soilH))) * coarsePore'};
-        diffuseColor.rgb *= 1.0 - exterior * weathering * stain * vec3(0.82, 0.72, 0.88);
-        ${roof ? `// Restrained damp roof moss hugging only the upper ridge & sparse weathered shingle seams (never turns whole roof green!).
+        float stain = ${roof ? '0.20 * coarsePore' : '(0.14 + 0.38 * (1.0 - smoothstep(0.12, 1.25, soilH))) * coarsePore'};
+        diffuseColor.rgb *= 1.0 - exterior * weathering * stain * ${roof ? 'vec3(0.88, 0.86, 0.84)' : 'vec3(0.82, 0.72, 0.88)'};
+        ${roof ? `// Subtle dark weathered ridge lichen only in damp mist; keep shingles authentic warm weathered cedar brown.
         float roofMossWave = 0.5 + 0.5 * sin(vInP.z * 2.4 + vInP.x * 3.8) * cos(vInP.z * 5.1 - abs(vInP.x) * 3.2);
-        float ridgeBias = smoothstep(3.35, 4.18, vInP.y);
-        float roofMoss = exterior * (0.25 + 0.75 * uMist) * smoothstep(0.54, 0.86, roofMossWave * 0.58 + ridgeBias * 0.56 + coarsePore * 0.18) * (1.0 - smoothstep(0.05, 0.35, uRoofSnow));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.102, 0.038) * (0.76 + 0.45 * broadGrain), roofMoss * 0.65);` : ''}
+        float ridgeBias = smoothstep(3.55, 4.22, vInP.y);
+        float roofMoss = exterior * uMist * smoothstep(0.62, 0.90, roofMossWave * 0.52 + ridgeBias * 0.52 + coarsePore * 0.14) * (1.0 - smoothstep(0.05, 0.35, uRoofSnow));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.052, 0.058, 0.036) * (0.78 + 0.40 * broadGrain), roofMoss * 0.18);` : ''}
         ${log ? `// Deepen damp misty log walls slightly so the warm porch lantern pool pops with cinematic contrast.
         float logCreviceDark = smoothstep(0.45, 0.88, abs(inNy));
         diffuseColor.rgb *= 1.0 - exterior * (0.14 * logCreviceDark + 0.12 * (1.0 - smoothstep(0.0, 0.55, soilH)));
@@ -180,8 +180,8 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         ${end ? `// Subtle frost dusting on top edges of exposed protruding log ends in winter snow.
         float endRime = smoothstep(0.38, 0.88, inNy) * smoothstep(0.35, 0.88, uLogSnow) * exterior * (1.0 - 0.55 * groove);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.78, 0.86), endRime * 0.24);` : ''}
-        roughnessFactor = mix(roughnessFactor, ${roof ? '0.32 + 0.44 * groove' : '0.36 + 0.48 * groove'}, exterior * 0.68);
-        roughnessFactor = mix(roughnessFactor, mix(${roof ? '0.18, 0.52' : end ? '0.16, 0.56' : '0.085, 0.49'}, groove), film);
+        roughnessFactor = mix(roughnessFactor, ${roof ? '0.56 + 0.34 * groove' : '0.36 + 0.48 * groove'}, exterior * 0.68);
+        roughnessFactor = mix(roughnessFactor, mix(${roof ? '0.28, 0.58' : end ? '0.16, 0.56' : '0.085, 0.49'}, groove), film);
         #include <lights_physical_fragment>
         // The source GLB has IOR 1 on these woods. Water has F0 about 0.0204.
         ${role === 'log' || end ? 'material.specularColor = mix(material.specularColor, max(vec3(0.032), material.specularColor), inK);' : ''}
@@ -201,10 +201,10 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         float grazing = pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 1.7);
         float skyUp = smoothstep(0.08, 0.72, inNy);
         float mistRoof = uMist * exterior * exposure;
-        reflectedLight.indirectDiffuse += (material.diffuseColor * vec3(0.84, 0.92, 1.02) + vec3(0.020, 0.024, 0.030))
+        reflectedLight.indirectDiffuse += (material.diffuseColor * vec3(0.28, 0.29, 0.30) + vec3(0.005, 0.005, 0.006))
           * mistRoof * skyUp * (1.0 - 0.56 * groove);
-        reflectedLight.indirectSpecular += vec3(0.118, 0.132, 0.152)
-          * mistRoof * (0.34 * skyUp + 0.78 * grazing) * (1.0 - 0.70 * groove);
+        reflectedLight.indirectSpecular += vec3(0.028, 0.030, 0.034)
+          * mistRoof * (0.30 * skyUp + 0.62 * grazing) * (1.0 - 0.72 * groove);
         float skyFilm = uRainNight * film * cloudFace;
         reflectedLight.indirectDiffuse += skyFilm * material.diffuseColor * vec3(0.19, 0.22, 0.25);
         reflectedLight.indirectSpecular += skyFilm * cloudLobe * (1.0 - groove) * vec3(0.018, 0.023, 0.030);` : ''}
@@ -247,7 +247,8 @@ uniform sampler2D uMudColor, uMudNormal, uMudRoughDisp;
 uniform mat4 uMirrorProjection;
 uniform float uMist, uMirrorReady, uYardY, uRainNight;
 ` + sh.fragmentShader
-      .replace('vec3 rip3 =', `float yard = (1.0 - smoothstep(10.0, 17.0, length(vYardWorld.xz)))
+      .replace('vec3 rip3 =', `float yard = 1.0 - smoothstep(14.0, 26.0, length(vYardWorld.xz));
+        float flatYard = (1.0 - smoothstep(10.0, 17.0, length(vYardWorld.xz)))
           * (1.0 - smoothstep(0.04, 0.28, abs(vYardWorld.y - uYardY)));
         // The apron drains diagonally from the porch toward the foreground.
         vec2 sillDelta = vYardWorld.xz - vec2(0.8, 2.2);
@@ -267,7 +268,7 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
         // a pebble can hide the water behind it. Submerged texels stay put.
         vec2 mudDx = dFdx(mudUV), mudDy = dFdy(mudUV);
         vec3 toEye = cameraPosition - vYardWorld;
-        float relief = 0.045 * yard * uWet * ${cobbles ? '0.2' : '1.0'};
+        float relief = 0.045 * flatYard * uWet * ${cobbles ? '0.2' : '1.0'};
         vec2 rayUV = toEye.xz / max(0.02, max(toEye.y, 0.12 * length(toEye))) * (relief / 2.4);
         if (relief > 0.001 && toEye.y > 0.02) {
           float top = max(0.78, waterLevel), prevGap = 1.0, prevZ = top;
@@ -287,7 +288,7 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
         float h = textureGrad(uMudRoughDisp, mudUV, mudDx, mudDy).g;
         float shore = h - waterLevel;
         float aa = 0.045 + 0.022 * loam.x + min(fwidth(shore) * 0.65, 0.035);
-        pud = mix(pud, (1.0 - smoothstep(-aa, aa, shore)) * smoothstep(0.03, 0.14, uWet), yard);
+        pud = mix(pud, (1.0 - smoothstep(-aa, aa, shore)) * smoothstep(0.03, 0.14, uWet), flatYard);
         // The door opens at x=0 on the south wall. Keep dry wear close to its sill.
         vec2 stepOffset = (vYardWorld.xz - vec2(0.,2.35)) * vec2(1.15,.80);
         float wear = 1.0 - smoothstep(.32,1.38,length(stepOffset) + .32*(loam.x-.5));
@@ -303,51 +304,45 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
         float cavity = mix(0.62, 1.04, smoothstep(0.22, 0.62, h));
         float wetRim = (1.0 - smoothstep(0.0, 0.055, shore)) * (1.0 - pud) * uWet;
         ${cobbles
-          ? `// Preserve crisp cobblestone blocks with dark damp mortar seams + organic mossy earth encroaching along path edges!
+          ? `// Preserve authentic grey-brown damp cobblestones calibrated to post-PATH_TONE linear luma (0.02..0.11).
         float cobLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        float cobSeam = 1.0 - smoothstep(0.07, 0.24, cobLuma);
-        float cobTop = smoothstep(0.14, 0.42, cobLuma);
-        diffuseColor.rgb *= mix(0.40, 1.16, cobTop);
-        // Estimate distance from cobblestone path centerline (door sill (0, 2.2) heading diagonally right-forward)
-        vec2 pathDir = normalize(vec2(0.55, 0.835));
-        vec2 pRel = vYardWorld.xz - vec2(0.15, 2.25);
-        float pathLat = abs(pRel.x * pathDir.y - pRel.y * pathDir.x);
-        float edgeEncroach = smoothstep(0.44, 0.86, pathLat + 0.24 * (macro - 0.5) + 0.14 * (loam.x - 0.5)) * mistSoil;
-        vec3 borderMoss = mix(mudColor * vec3(0.68, 0.44, 0.26) * 0.64, vec3(0.036, 0.062, 0.024), smoothstep(0.30, 0.76, macro));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.032, 0.052, 0.020), cobSeam * mistSoil * 0.68 * smoothstep(0.22, 0.75, macro));
-        diffuseColor.rgb = mix(diffuseColor.rgb, mudColor * 0.64, mudMix * cobSeam * 0.58);
-        diffuseColor.rgb = mix(diffuseColor.rgb, borderMoss * cavity, edgeEncroach * 0.76);`
-          : `// Rich damp woodland forest floor: crisp 2K wet dark humus alternating with deep forest moss, fallen-leaf variation & cabin foundation AO.
-        float mossPatch = smoothstep(0.32, 0.74, macro * 0.50 + loam.x * 0.50 - 0.38 * wear);
-        float leafSpeck = smoothstep(0.40, 0.80, sand.x * 0.62 + loam.x * 0.38);
-        vec3 darkEarth = mudColor * vec3(0.76, 0.48, 0.28) * 0.66;
-        vec3 deepMoss = mudColor * vec3(0.24, 0.46, 0.17) * 0.62 + vec3(0.008, 0.022, 0.006);
-        vec3 humusCol = mix(darkEarth, deepMoss, mossPatch);
-        humusCol = mix(humusCol, vec3(0.12, 0.070, 0.032), leafSpeck * 0.48 * (1.0 - 0.40 * mossPatch));
-        vec3 targetSoil = mix(humusCol, mudColor * (1.0 - 0.46 * uWet), uWet);
+        float cobSeam = 1.0 - smoothstep(0.022, 0.068, cobLuma);
+        float cobTop = smoothstep(0.042, 0.115, cobLuma);
+        diffuseColor.rgb *= mix(0.58, 1.18, cobTop);
+        // Restrained dark damp humus & subtle moss tucked strictly inside mortar crevices (never paints stone tops green!).
+        vec3 seamEarth = mix(mudColor * 0.42, vec3(0.026, 0.036, 0.020), smoothstep(0.35, 0.82, macro) * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, seamEarth * cavity, cobSeam * max(mudMix * 0.65, mistSoil * 0.45));`
+          : `// Unified damp boreal woodland floor: muted conifer-needle humus & deep cool olive moss (no blotchy neon green or orange patches).
+        float mossPatch = smoothstep(0.28, 0.78, macro * 0.58 + loam.x * 0.42 - 0.35 * wear);
+        float needleSpeck = smoothstep(0.38, 0.82, sand.x * 0.62 + loam.x * 0.38);
+        vec3 darkEarth = mudColor * vec3(0.58, 0.48, 0.37) * 0.62;
+        vec3 deepMoss = mudColor * vec3(0.36, 0.44, 0.30) * 0.58 + vec3(0.005, 0.008, 0.004);
+        vec3 humusCol = mix(darkEarth, deepMoss, mossPatch * 0.72);
+        humusCol = mix(humusCol, vec3(0.072, 0.056, 0.038), needleSpeck * 0.34 * (1.0 - 0.35 * mossPatch));
+        vec3 targetSoil = mix(humusCol, mudColor * vec3(0.76, 0.72, 0.66) * (1.0 - 0.42 * uWet), uWet * 0.85);
         diffuseColor.rgb = mix(diffuseColor.rgb, targetSoil * cavity, mudMix);
-        // Crisp cabin wall foundation contact shadow AO grounding the timber logs solidly into damp earth
+        // Ground cabin foundation walls solidly into damp earth
         vec2 cabD = max(abs(vYardWorld.xz - vec2(0.0, 0.0)) - vec2(2.08, 2.08), vec2(0.0));
         float cabContact = 1.0 - smoothstep(0.0, 0.72, length(cabD));
-        diffuseColor.rgb *= 1.0 - cabContact * (1.0 - smoothstep(0.05, 0.45, uSnow)) * 0.58;
+        diffuseColor.rgb *= 1.0 - cabContact * (1.0 - smoothstep(0.05, 0.45, uSnow)) * 0.54;
         float farMoss = (1.0 - yard) * mistSoil;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.54, 0.46, 0.36), vec3(0.40, 0.54, 0.34), macro), farMoss * 0.72);`}
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.58, 0.50), vec3(0.52, 0.58, 0.46), macro), farMoss * 0.45);`}
         diffuseColor.rgb *= 1.0 - 0.33 * wetRim * mudMix;
         float grit = mix(textureGrad(uMudRoughDisp, mudUV, mudDx, mudDy).r,
           textureGrad(uMudRoughDisp, altUV, altDx, altDy).r, altMix);
-        roughnessFactor = mix(roughnessFactor, mix(${cobbles ? '0.26 + 0.36 * grit + 0.32 * cobSeam' : '0.34 + 0.46 * grit'}, 0.20 + 0.22 * grit + 0.05 * (loam.x - 0.5) + 0.025 * (sand.x - 0.5), max(uWet, 0.64 * mistSoil)), ${cobbles ? 'max(mudMix, 0.75 * mistSoil)' : 'mudMix'});
+        roughnessFactor = mix(roughnessFactor, mix(${cobbles ? '0.32 + 0.34 * grit + 0.28 * cobSeam' : '0.42 + 0.42 * grit'}, 0.22 + 0.24 * grit + 0.05 * (loam.x - 0.5) + 0.025 * (sand.x - 0.5), max(uWet, 0.52 * mistSoil)), ${cobbles ? 'max(mudMix, 0.65 * mistSoil)' : 'mudMix'});
         vec3 rip3 =`)
       .replace('normal = normalize(normal + ripN', `
-        float apron = yard * (1.0 - sn);
+        float apron = flatYard * (1.0 - sn);
         vec2 texSlope = mix(textureGrad(uMudNormal, mudUV, mudDx, mudDy).xy * 2.0 - 1.0,
           (textureGrad(uMudNormal, altUV, altDx, altDy).xy * 2.0 - 1.0) * turn, altMix);
         vec2 slope = 0.62 * texSlope + 0.24 * (loam.yz * fineTurn) + 0.14 * (sand.yz * turn);
         ${cobbles
-          ? `// Emboss individual cobblestone relief normals directly from source stone luma derivatives!
-        float cobGx = dFdx(cobLuma) * 14.0, cobGy = dFdy(cobLuma) * 14.0;
-        vec3 rockN = normalize(normal + vec3(-cobGx, -cobGy, 0.0) * (1.0 - sn) * 0.55 + mat3(viewMatrix) * vec3(0.09 * slope.x, 0.0, 0.09 * slope.y));
-        normal = normalize(mix(normal, rockN, (0.72 + 0.28 * mistSoil) * (1.0 - sn) * (1.0 - pud)));`
-          : `float reliefGain = mix(0.08, 0.21, max(uWet, 0.90 * mistSoil));
+          ? `// Emboss individual cobblestone relief normals from post-tone stone luma derivatives.
+        float cobGx = dFdx(cobLuma) * 9.0, cobGy = dFdy(cobLuma) * 9.0;
+        vec3 rockN = normalize(normal + vec3(-cobGx, -cobGy, 0.0) * (1.0 - sn) * 0.50 + mat3(viewMatrix) * vec3(0.08 * slope.x, 0.0, 0.08 * slope.y));
+        normal = normalize(mix(normal, rockN, (0.68 + 0.24 * mistSoil) * (1.0 - sn) * (1.0 - pud)));`
+          : `float reliefGain = mix(0.08, 0.20, max(uWet, 0.80 * mistSoil));
         vec3 rockN = normalize(mat3(viewMatrix) * vec3(reliefGain * slope.x, 1.0, reliefGain * slope.y));
         normal = normalize(mix(normal, rockN, mudMix * (1.0 - sn) * (1.0 - pud)));`}
         vec2 wave = cnd(turn * vCovP * 1.85 + vec2(0.15, -0.09) * uCovT).yz * turn;
@@ -380,11 +375,11 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
         float mistGround = drySoil * uMist;
         float mistFresnel = pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 2.6);
         ${cobbles
-          ? `reflectedLight.indirectDiffuse += (material.diffuseColor * vec3(0.52, 0.59, 0.68) + vec3(0.007, 0.009, 0.012)) * mistGround * cavity;
-        reflectedLight.indirectSpecular += vec3(0.030, 0.037, 0.045) * mistGround * mistFresnel * (1.0 - 0.5 * grit);`
-          : `vec3 mossLift = mix(vec3(0.45, 0.62, 0.40), vec3(0.62, 0.72, 0.58), macro);
-        reflectedLight.indirectDiffuse += (material.diffuseColor * mossLift + vec3(0.008, 0.012, 0.010) * smoothstep(0.35, 0.82, macro)) * mistGround * cavity;
-        reflectedLight.indirectSpecular += vec3(0.024, 0.031, 0.038) * mistGround * mistFresnel * (1.0 - 0.6 * grit);`}
+          ? `reflectedLight.indirectDiffuse += (material.diffuseColor * vec3(0.22, 0.23, 0.24) + vec3(0.003, 0.003, 0.004)) * mistGround * cavity;
+        reflectedLight.indirectSpecular += vec3(0.012, 0.013, 0.015) * mistGround * mistFresnel * (1.0 - 0.55 * grit);`
+          : `vec3 mossLift = mix(vec3(0.22, 0.25, 0.20), vec3(0.28, 0.30, 0.26), macro);
+        reflectedLight.indirectDiffuse += (material.diffuseColor * mossLift + vec3(0.003, 0.004, 0.003) * smoothstep(0.35, 0.82, macro)) * mistGround * cavity;
+        reflectedLight.indirectSpecular += vec3(0.010, 0.012, 0.014) * mistGround * mistFresnel * (1.0 - 0.65 * grit);`}
         if (sn > 0.01) {
           float snowDist = length(toEye);
           float snowRim = pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 3.0);
@@ -412,6 +407,7 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
       .replace('radiance = mix(radiance, iblIrradiance * RECIPROCAL_PI * (1.0 + 1.5 * rip), pud * (1.0 - sn));', `
         radiance *= 1.0 + 1.5 * uRainNight * uWet * apron;
         vec4 mp = uMirrorProjection * vec4(vYardWorld, 1.0);
+        float mirrorW = 0.0;
         if (uMirrorReady * apron * pud > 0.001 && mp.w > 0.001) {
           vec2 uv = mp.xy / mp.w * 0.5 + 0.5;
           float nearWater = min(1.0, 3.0 / mp.w);
@@ -434,7 +430,14 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
           // Lift the actual warm facade and lamp returns. Dark silhouettes retain their contrast.
           float amber = smoothstep(0.015, 0.26, reflection.r - reflection.b);
           reflection *= 1.0 + 0.78 * uRainNight * amber;
+          mirrorW = pud * apron * valid;
           radiance = mix(radiance, reflection, pud * apron * valid);
+        }
+        float outerPud = pud * (1.0 - sn) * (1.0 - mirrorW);
+        if (outerPud > 0.001) {
+          // Subdued forest-canopy darkened reflection outside the planar mirror zone so distant puddles never glow bright white.
+          vec3 farPudRef = mix(iblIrradiance * RECIPROCAL_PI * (0.20 + 0.16 * rip), vec3(0.022, 0.028, 0.020), 0.52);
+          radiance = mix(radiance, farPudRef, outerPud * 0.90);
         }`);
   });
 }
@@ -446,7 +449,8 @@ function porchReceiver(material, uniforms) {
     const lighting = sh.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin);
     sh.fragmentShader = porchLookup + '\nuniform float uDoorSpill;\n' + lighting
       .replace('float rOut =', `vec3 porchDelta = rP - uPorchPos;
-        float porchVis = uPorchPower > 0.001 ? porchVisibility(porchDelta, 0.035) : 1.0;
+        vec3 porchWN = normalize(inverseTransformDirection(normal, viewMatrix));
+        float porchVis = uPorchPower > 0.001 ? porchVisibilitySoft(porchDelta, porchWN, 0.020) : 1.0;
         float rOut =`)
       .replace('rL = lightW( pointLight.position );', `rL = lightW( pointLight.position );
         if (isEntryPorch) directLight.color *= porchVis;`)
@@ -477,30 +481,11 @@ function lightRain(uniforms) {
   m.needsUpdate = true;
 }
 
-function enhanceBush(material) {
-  if (material.userData?.hqBushPatched) return;
-  material.userData.hqBushPatched = true;
-  extend(material, 'hq-bush-snow', (sh) => {
-    sh.fragmentShader = sh.fragmentShader
-      .replace('diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.9), crS);', `
-        // Break up low-poly bush facets with organic mossy-needle micro-variation and soft snow pillows.
-        float bNoise = crN(vec2(vCrL.x * 5.5 + vCrL.y * 3.2, vCrL.z * 5.5 - vCrL.y * 2.8) + vCrS * 11.0);
-        float bFine = crN(vec2(vCrL.x * 14.0 - vCrL.z * 9.0, vCrL.y * 13.0) + vCrS * 5.0);
-        diffuseColor.rgb *= 0.82 + 0.36 * bNoise + 0.14 * (bFine - 0.5);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.17, 0.08), 0.40 * smoothstep(0.32, 0.80, bNoise));
-        float softSnow = smoothstep(0.0, 0.26, uSnow * 0.72 - (1.0 - vSnowK) + 0.26 * (bNoise - 0.40)) * 0.94;
-        vec3 bushSnowCol = mix(vec3(0.76, 0.84, 0.95), vec3(0.94, 0.96, 1.0), smoothstep(0.25, 0.80, bNoise));
-        diffuseColor.rgb = mix(diffuseColor.rgb, bushSnowCol, max(crS, softSnow));`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        // Eliminate pitch-black faceted undersides in winter overcast/fog using dynamic sky bounce (uBushB -> 0 at night).
-        float underLift = smoothstep(-0.35, 0.75, vDown);
-        totalEmissiveRadiance += mix(vec3(0.11, 0.17, 0.09), vec3(0.42, 0.49, 0.58), uSnow * 0.78) * uBushB * (0.45 + 0.95 * underLift);`);
-  });
-}
-
 function enhanceBrookWater(material, porch) {
   if (material.userData?.hqBrookWaterPatched) return;
   material.userData.hqBrookWaterPatched = true;
+  material.envMap = null;
+  material.envMapIntensity = 0;
   extend(material, 'hq-brook-water', (sh) => {
     Object.assign(sh.uniforms, {
       uLanternPos: porch.uLanternPos,
@@ -512,13 +497,15 @@ function enhanceBrookWater(material, porch) {
     sh.fragmentShader = 'varying vec3 vBrookWorld;\nuniform vec3 uLanternPos;\nuniform float uLanternPower, uTwilight;\n' + sh.fragmentShader
       .replace('#include <fog_fragment>', `#include <fog_fragment>
       {
-        // Multi-scale flowing capillary ripples for brilliant broken golden reflections on midnight-black winter water.
-        vec2 capUV1 = vec2(vB.x * 6.5 + bend * 1.4, vB.y * 2.6 - uT * 1.6);
-        vec2 capUV2 = vec2(vB.x * 16.0 - bend * 1.1, vB.y * 6.8 - uT * 2.6);
+        // Domain-warped multi-scale capillary ripples for broken golden lantern reflections on dark winter water.
+        vec2 capW = vec2(vB.x + (bend - 0.5) * 0.55, vB.y);
+        mat2 capR = mat2(0.866, -0.5, 0.5, 0.866);
+        vec2 capUV1 = vec2(capW.x * 5.2, capW.y * 2.4 - uT * 1.45);
+        vec2 capUV2 = capR * vec2(capW.x * 11.5, capW.y * 6.2) - vec2(0.4, 2.3) * uT;
         float c0 = bF(capUV1) * 0.54 + bF(capUV2) * 0.46;
-        float cx = bF(capUV1 + vec2(0.12, 0.0)) * 0.54 + bF(capUV2 + vec2(0.24, 0.0)) * 0.46;
-        float cz = bF(capUV1 + vec2(0.0, 0.12)) * 0.54 + bF(capUV2 + vec2(0.0, 0.24)) * 0.46;
-        vec2 cg = vec2(cx - c0, cz - c0) * 4.2 * (1.0 - ice * 0.8);
+        float cx = bF(capUV1 + vec2(0.14, 0.0)) * 0.54 + bF(capUV2 + vec2(0.24, 0.0)) * 0.46;
+        float cz = bF(capUV1 + vec2(0.0, 0.14)) * 0.54 + bF(capUV2 + vec2(0.0, 0.24)) * 0.46;
+        vec2 cg = vec2(cx - c0, cz - c0) * 3.8 * (1.0 - ice * 0.8);
         vec2 gwCap = vec2(vDir.y, -vDir.x) * cg.x + vDir * cg.y;
         vec3 wN = normalize(vec3(-gwCap.x, 1.0, -gwCap.y));
         vec3 wView = normalize(cameraPosition - vBrookWorld);
@@ -527,24 +514,23 @@ function enhanceBrookWater(material, porch) {
         float nearClear = 1.0 - smoothstep(10.0, 26.0, camD);
         // Deep icy midnight-black channel & dark frosted shore ice (NO flat self-lit beige/grey ice sidewalk!)
         float darkNightBrook = uTwilight * (1.0 - ice * 0.65) * nearClear;
-        gl_FragColor.rgb *= mix(1.0, 0.16, darkNightBrook);
+        gl_FragColor.rgb *= mix(1.0, 0.22, darkNightBrook);
         // Darken shore ice at twilight/night to blend seamlessly with surrounding deep indigo snow banks
         float nightIce = uTwilight * max(ice, thin * 0.65) * nearClear;
         float iceGrain = 0.5 + 0.5 * sin(vBrookWorld.x * 7.5 + vBrookWorld.z * 6.2) * cos(vBrookWorld.x * 13.0 - vBrookWorld.z * 11.0);
-        gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.18, 0.24, 0.36) * (0.76 + 0.44 * iceGrain), nightIce);
+        gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.20, 0.26, 0.38) * (0.76 + 0.44 * iceGrain), nightIce);
         // Cool silvery moon-sky glint on dark current & delicate crystalline frost sparkle on shore ice
-        gl_FragColor.rgb += vec3(0.032, 0.064, 0.115) * wFres * (0.35 + 0.65 * c0) * uTwilight * (1.0 - ice) * nearClear;
-        gl_FragColor.rgb += vec3(0.022, 0.038, 0.068) * pow(wFres, 2.5) * (0.35 + 0.65 * iceGrain) * nightIce;
-        // Post-fog brilliant sparkling golden lantern specular ribbons across the dark flowing ripples!
+        gl_FragColor.rgb += vec3(0.028, 0.056, 0.102) * wFres * (0.35 + 0.65 * c0) * uTwilight * (1.0 - ice) * nearClear;
+        gl_FragColor.rgb += vec3(0.020, 0.036, 0.064) * pow(wFres, 2.5) * (0.35 + 0.65 * iceGrain) * nightIce;
+        // Post-fog sparkling golden lantern specular ribbons across the dark flowing ripples!
         if (uLanternPower > 0.005) {
           vec3 toLan = uLanternPos - vBrookWorld;
           float dL = length(toLan);
           vec3 lanDir = toLan / max(dL, 0.001);
           float atten = uLanternPower * smoothstep(16.0, 1.0, dL) / (0.22 + 0.08 * dL * dL) * nearClear;
-          // Evaluate both primary capillary normal and a tilted chop normal for sparkling broken-mirror flakes
           vec3 halfV = normalize(lanDir + wView);
           float ndh = max(0.0, dot(wN, halfV));
-          vec3 chopN = normalize(vec3(-gwCap.x * 1.9 + 0.14 * sin(vBrookWorld.x * 19.0 + vBrookWorld.z * 13.0), 1.0, -gwCap.y * 1.9));
+          vec3 chopN = normalize(vec3(-gwCap.x * 1.85 + 0.14 * sin(vBrookWorld.x * 19.0 + vBrookWorld.z * 13.0), 1.0, -gwCap.y * 1.85));
           float ndh2 = max(0.0, dot(chopN, halfV));
           float crest = smoothstep(0.28, 0.72, c0);
           float glintSpark = (pow(ndh, 24.0) * 10.5 + pow(ndh2, 48.0) * 24.0) * (0.30 + 1.25 * crest);
@@ -596,20 +582,9 @@ uniform float uBrookSnow;
 }
 
 function patchLateOutdoor(scene, porch, textures, cover, atlas, exterior, patchedState) {
-  let foundBrook = patchedState.brook, foundBush = patchedState.bush;
+  let foundBrook = patchedState.brook;
   scene.traverse(o => {
     if (!o.isMesh) return;
-    const mats = [].concat(o.material);
-    for (const m of mats) {
-      if (!m) continue;
-      if (m.userData?.hqBushPatched || m.userData?.hqBushReplaced) {
-        foundBush = true;
-      } else if (m.isMeshLambertMaterial && m.customProgramCacheKey?.() === 'bush' && !patchedState.seen.has(m)) {
-        patchedState.seen.add(m);
-        enhanceBush(m);
-        foundBush = true;
-      }
-    }
     if (o.name === 'brook_water' && o.material?.isMeshStandardMaterial) {
       if (o.material.userData?.hqBrookWaterPatched) {
         foundBrook = true;
@@ -633,8 +608,8 @@ function patchLateOutdoor(scene, porch, textures, cover, atlas, exterior, patche
     }
   });
   patchedState.brook = foundBrook;
-  patchedState.bush = foundBush;
-  return foundBrook && foundBush;
+  patchedState.bush = true;
+  return foundBrook;
 }
 
 function installMaterials({ model, outdoor, receivers, cover, fit, groundY, atlas, mirror, porch, people, textures }) {
@@ -670,19 +645,16 @@ function installMaterials({ model, outdoor, receivers, cover, fit, groundY, atla
   for (const mat of uniqueReceivers) { bind(mat); wetGround(mat, mirror, porch.uRainNight, textures.mud, porch.uMist); shadowReceivers.add(mat); }
   // These roots are explicitly owned by the outdoor world, including terrain,
   // path overlays, vegetation, dock and the brook. Interior materials inherit RoomEnvironment.
-  const bushPatched = new Set(), brookWoodPatched = new Set();
+  const brookWoodPatched = new Set();
   for (const root of outdoor) root?.traverse(o => {
     if (!o.isMesh) return;
-    o.material = Array.isArray(o.material) ? o.material.map(outdoorMaterial) : outdoorMaterial(o.material);
-    for (const m of [].concat(o.material)) {
-      if (m?.isMeshLambertMaterial && m.customProgramCacheKey?.() === 'bush' && !bushPatched.has(m)) {
-        bushPatched.add(m);
-        enhanceBush(m);
-      }
+    // Keep brook_water out of exterior sky-probe envMap so it never turns into bright tin foil in overcast/rain.
+    if (o.name === 'brook_water') {
+      if (o.material?.isMeshStandardMaterial) enhanceBrookWater(o.material, porch);
+      return;
     }
-    if (o.name === 'brook_water' && o.material?.isMeshStandardMaterial) {
-      enhanceBrookWater(o.material, porch);
-    } else if (root.name === 'brook' && o.material?.isMeshStandardMaterial &&
+    o.material = Array.isArray(o.material) ? o.material.map(outdoorMaterial) : outdoorMaterial(o.material);
+    if (root.name === 'brook' && o.material?.isMeshStandardMaterial &&
       !o.material.transparent && !o.isInstancedMesh && !/^brook_(bank|soil|rocks|water)$/.test(o.name) &&
       o.parent?.name !== 'd2_rag' && o.name !== 'd2_rag' && o.material.roughness > 0.9 &&
       !brookWoodPatched.has(o.material)) {
@@ -769,7 +741,7 @@ function installMaterials({ model, outdoor, receivers, cover, fit, groundY, atla
   return exterior;
 }
 
-function installInteriorMaterials(model, uniforms, wood) {
+function installInteriorMaterials(model, uniforms, wood, people = null) {
   const done = new Set();
   model.traverse(o => {
     if (!o.isMesh) return;
@@ -838,14 +810,47 @@ function installInteriorMaterials(model, uniforms, wood) {
       const isWallLampPart = layer === 'wall_lamp';
       extend(m,'interior-'+role+(shade?'-shade':'')+(sinkFinish?'-sink':'')+(splitWood?'-split':'')+(wallLog?'-wall':'')+(brass?'-brass':'')+(stoveIron?'-soot':'')+(firewood?'-fuel':'')+(warmGlass?'-glass':'')+(n==='ceiling_light_bulb'?'-bulb':/^stove_embers/.test(n)?'-embers':glowEmitter?'-emitter':''),sh=>{
         Object.assign(sh.uniforms,uniforms);
-        let f = interiorLookup+'\n'+sh.fragmentShader;
+        let f = interiorLookup + `
+float boxMask(vec3 p, vec3 bmin, vec3 bmax, float feather) {
+  vec3 lo = smoothstep(bmin - feather, bmin + feather, p);
+  vec3 hi = 1.0 - smoothstep(bmax - feather, bmax + feather, p);
+  return lo.x * lo.y * lo.z * hi.x * hi.y * hi.z;
+}
+float roomCavityAO(vec3 p, vec3 wN) {
+  // Architectural wall-floor / wall-ceiling / corner ambient occlusion (0 extra samplers).
+  float wx = smoothstep(0.0, 0.30, 1.74 - abs(p.x));
+  float wz = smoothstep(0.0, 0.30, 1.74 - abs(p.z));
+  float corner = mix(0.68, 1.0, max(wx, wz));
+  float floorD = p.y < 2.20 ? smoothstep(0.0, 0.24, p.y - 0.16) : smoothstep(0.0, 0.24, p.y - 2.24);
+  float ceilD = p.y < 2.20 ? smoothstep(0.0, 0.26, 2.20 - p.y) : smoothstep(0.0, 0.28, (4.20 - 0.72 * abs(p.x)) - p.y);
+  float wallProximity = 1.0 - min(wx, wz);
+  float edgeAO = mix(1.0, 0.72, wallProximity * (1.0 - min(floorD, ceilD)));
+  float partZ = (p.y < 2.20 && p.x < 0.67) ? (1.0 - smoothstep(0.0, 0.22, abs(p.z - 0.775))) : 0.0;
+  float partX = (p.y < 2.20 && p.z > 0.775) ? (1.0 - smoothstep(0.0, 0.22, abs(p.x + 0.575))) : 0.0;
+  float partAO = 1.0 - 0.22 * max(partZ, partX) * (1.0 - min(floorD, ceilD) * 0.65);
+  // Deepen cabinet, wardrobe, dry-sink and washstand cavities so open doors cast rich contrast.
+  float livCab = boxMask(p, vec3(-1.76, 0.18, -0.54), vec3(-1.34, 2.12, 0.75), 0.06)
+    * mix(1.0, 0.52, smoothstep(-1.66, -1.36, p.x));
+  float loftCab = boxMask(p, vec3(-1.76, 2.22, -1.65), vec3(-1.34, 3.60, 1.65), 0.06)
+    * mix(1.0, 0.55, smoothstep(-1.66, -1.36, p.x));
+  float drySink = boxMask(p, vec3(1.22, 0.16, -0.52), vec3(1.76, 0.94, 0.55), 0.06)
+    * mix(0.55, 1.0, smoothstep(1.26, 1.64, p.x));
+  float washCab = boxMask(p, vec3(-1.76, 0.16, 1.24), vec3(-0.56, 0.96, 1.76), 0.06);
+  float cavity = max(max(livCab, loftCab), max(drySink, washCab));
+  float cabAO = mix(1.0, 0.26, cavity);
+  float downFaceAO = mix(1.0, 0.84, 1.0 - smoothstep(-0.85, -0.2, wN.y));
+  return clamp(corner * edgeAO * partAO * cabAO * downFaceAO, 0.22, 1.0);
+}
+` + sh.fragmentShader;
+        f=f.replace('float rOut =', `vec3 inWorldN = normalize(inverseTransformDirection(normal, viewMatrix));
+          float rOut =`);
         f=f.replace('rL = lightW( pointLight.position );',`rL = lightW( pointLight.position );
-          if(distance(rL,uStoveSlot.xyz)<.025) {
-            directLight.color*=fireboxAperture(rP)*interiorVisibility(rP,uStoveSlot);
+          if(distance(rL,uInteriorSlots[0].xyz)<.03) {
+            directLight.color*=fireboxAperture(rP)*interiorVisibility(rP,inWorldN,uInteriorSlots[0]);
             ${stoveIron?'directLight.color*=.28;':''}
             ${firewood?'if(rP.y>.42 && rP.z< -1.18) directLight.color*=.036;':''}
-          } else if(uRoomSlot.w>=0. && distance(rL,uRoomSlot.xyz)<.025) {
-            directLight.color*=interiorVisibility(rP,uRoomSlot);
+          } else {
+            directLight.color*=interiorLampVisibility(rP,inWorldN,rL);
           }
           if(rL.y>1.80 && max(abs(rL.x),abs(rL.z))<1.8)
             directLight.color*=mix(vec3(1.),vec3(1.16,.83,.55),inK);
@@ -867,7 +872,7 @@ function installInteriorMaterials(model, uniforms, wood) {
           .replace('getDirectionalLightInfo( directionalLight, directLight );',
             `getDirectionalLightInfo( directionalLight, directLight );
             if(inK>0.) directLight.color*=mix(1.,entryTransmission(rP,inverseTransformDirection(directLight.direction,viewMatrix)),inK);`)
-          .replace('mix(1.0, uIndoor, inK)', 'mix(1.0, max(.018, .48*uIndoor), inK)')
+          .replace('mix(1.0, uIndoor, inK)', 'mix(1.0, max(.018, .48*uIndoor) * roomCavityAO(rP, inWorldN), inK)')
           .replace('int fk =', `if(inK>0. && uWallDoor.x>0. && rP.z<1.8){
             vec3 skyPoint=vec3(0.,1.75,2.65), ray=rP-skyPoint;
             float entry=entryTransmission(rP,-ray);
@@ -876,10 +881,10 @@ function installInteriorMaterials(model, uniforms, wood) {
               *max(0.,dot(normal,toSky))/(1.+.6*dot(ray,ray));
           }
           int fk =`);
-        // Lamp radiosity follows room transmission, including in daytime kitchens.
-        const dayBounce = sinkFinish ? 'vec3(.114,.091,.065)' : 'vec3(.055,.044,.032)';
+        // Lamp radiosity follows room transmission & physical cavity AO so cabinets and corners hold real depth.
+        const dayBounce = sinkFinish ? 'vec3(.088,.070,.050)' : 'vec3(.042,.034,.024)';
         f=f.replace('uFill * (inK * rU', `mix(uFill,
-          mix(vec3(.105,.070,.042),${dayBounce},smoothstep(.02,.18,uIndoor)),uCamIn) * (inK * max(.18,rU)`);
+          mix(vec3(.072,.048,.028),${dayBounce},smoothstep(.02,.18,uIndoor)),uCamIn) * (inK * roomCavityAO(rP, inWorldN) * max(.08,rU)`);
         // The loft floor underside sits at y >= 2.2 so roomId maps it to Room 4 (Loft),
         // leaving the parlour ceiling planks and upper joist sides pitch-black. Bounce Room 0
         // lamp warmth onto downstairs-visible ceiling & joist faces only (strictly 0 when camera is upstairs on loft).
@@ -902,14 +907,9 @@ function installInteriorMaterials(model, uniforms, wood) {
             // Keep wall lamp glass warmly translucent & golden-amber so the glowing filament shines through cleanly!
             totalEmissiveRadiance*=mix(vec3(1.),vec3(0.75,.34,.10),inK*uCamIn);`);
         }
-        if (furnitureWood) {
-          // Gentle warm bounce floor on dark parlour wardrobe/cabinetry so timber grain stays readable in dark corners.
-          f=f.replace('#include <aomap_fragment>', `#include <aomap_fragment>
-            reflectedLight.indirectDiffuse += inK * uCamIn * clamp(uFillR[0][0], 0., 1.) * material.diffuseColor * vec3(0.068, 0.044, 0.022);`);
-        }
         if (wallLog) f=f.replace('int fk =', `reflectedLight.indirectDiffuse+=
           inK*uCamIn*rU*vec3(.032,.029,.027)*material.diffuseColor
-            /(1.+2.*dot(rP-uStoveSlot.xyz,rP-uStoveSlot.xyz));
+            /(1.+2.*dot(rP-uInteriorSlots[0].xyz,rP-uInteriorSlots[0].xyz));
           int fk =`);
         if (splitWood) {
           f='uniform float uStovePower;\n'+f;
@@ -1058,6 +1058,64 @@ function installInteriorMaterials(model, uniforms, wood) {
       });
     }
   });
+  // Also connect character meshes to multi-light interior shadows + HQ wrapped-diffuse skin SSS & anisotropic hair sheen (0 extra samplers).
+  if (people) {
+    for (const { root } of people.values()) {
+      root?.traverse(o => {
+        if (!o.isMesh) return;
+        for (const m of [].concat(o.material)) {
+          if (done.has(m) || !m.isMeshStandardMaterial || !m.customProgramCacheKey().startsWith('indoor')) continue;
+          done.add(m);
+          const isSkin = m.name === 'MI_Superhero_Female' || m.name === 'MI_Regular_Male';
+          const isHair = /^MI_Clerk_Hair/.test(m.name);
+          const key = isSkin ? 'interior-actor-skin' : isHair ? 'interior-actor-hair' : 'interior-actor';
+          extend(m, key, sh => {
+            Object.assign(sh.uniforms, uniforms);
+            let f = interiorLookup + '\n' + sh.fragmentShader;
+            f = f.replace('float rOut =', `vec3 inWorldN = normalize(inverseTransformDirection(normal, viewMatrix));
+              float rOut =`);
+            f = f.replace('rL = lightW( pointLight.position );', `rL = lightW( pointLight.position );
+              if (inK > 0.01) directLight.color *= mix(1.0, interiorShadowForLight(rP, inWorldN, rL), inK);
+              if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)
+                directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);`);
+            if (isSkin) {
+              // Directional wrapped-diffuse subsurface scattering driven by actual point-light direction (0 extra samplers)
+              f = f.replace('float rOut =', `vec3 hqSkinSss = vec3(0.0);
+              float rOut =`);
+              f = f.replace('if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)\n                directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);',
+                `if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)
+                  directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);
+                { vec3 sL = normalize(rL - rP); float ndlRaw = dot(inWorldN, sL);
+                  float wrapDiff = max(0.0, (ndlRaw + 0.45) / 1.45) - max(0.0, ndlRaw);
+                  hqSkinSss += directLight.color * max(0.0, wrapDiff); }`);
+              f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+                vec3 sssTint = vec3(0.95, 0.42, 0.28);
+                reflectedLight.directDiffuse += material.diffuseColor * sssTint * min(hqSkinSss, vec3(0.55)) * 0.42;`);
+            } else if (isHair) {
+              // Directional Kajiya-Kay anisotropic silk sheen driven by actual point-light & view half-vector (0 extra samplers)
+              f = f.replace('float rOut =', `vec3 hqHairSpec = vec3(0.0);
+              vec3 hqHairV = normalize(cameraPosition - rP);
+              vec3 hqHairT = normalize(cross(inWorldN, vec3(1.0, 0.0, 0.0) + vec3(0.0, 0.0, 0.001)));
+              vec3 hqHairB = normalize(cross(inWorldN, hqHairT));
+              vec3 hqHairUp = normalize(hqHairB + inWorldN * 0.16);
+              float rOut =`);
+              f = f.replace('if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)\n                directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);',
+                `if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)
+                  directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);
+                { vec3 hL = normalize(rL - rP); vec3 hH = normalize(hL + hqHairV);
+                  float tdh = dot(hqHairUp, hH);
+                  float sinTH = sqrt(max(0.0, 1.0 - tdh * tdh));
+                  float ndlH = smoothstep(-0.1, 0.4, dot(inWorldN, hL));
+                  hqHairSpec += directLight.color * pow(sinTH, 14.0) * ndlH; }`);
+              f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+                reflectedLight.directSpecular += vec3(0.55, 0.36, 0.24) * min(hqHairSpec, vec3(0.65)) * 0.22;`);
+            }
+            sh.fragmentShader = f;
+          });
+        }
+      });
+    }
+  }
 }
 export { installMaterials, loadHQTextures, installInteriorMaterials, patchLateOutdoor };
 

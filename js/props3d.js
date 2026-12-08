@@ -10,6 +10,36 @@ const rngOf = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
 const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const tex = (c, srgb = true) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 
+// 2D 道具 AI 高清底图异步加载缓存（全端共享轻量化 WebP，存放在 textures/props/，独立于桌面高清目录）
+const PROP_IMGS = new Map();
+const PROP_WAIT = new Map();
+export function loadPropImg(name, onReady) {
+  const hit = PROP_IMGS.get(name);
+  if (hit && hit.complete && hit.naturalWidth > 0) return hit;
+  if (onReady) {
+    let list = PROP_WAIT.get(name);
+    if (!list) PROP_WAIT.set(name, (list = []));
+    list.push(onReady);
+  }
+  if (!hit) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      const list = PROP_WAIT.get(name);
+      PROP_WAIT.delete(name);
+      if (list) for (const fn of list) fn(img);
+    };
+    img.onerror = () => {
+      PROP_WAIT.delete(name);
+      PROP_IMGS.delete(name);
+    };
+    img.src = `textures/props/${name}`;
+    PROP_IMGS.set(name, img);
+  }
+  return null;
+}
+const HAS_CJK = /[\u3400-\u9fff]/;
+
 // ——— 纸：底色 + 大片色斑 + 纤维 + 边缘发黄 + 细噪点；另出一张灰度凹凸（纤维和噪点）———
 function grain(x, W, H, R, amp) {
   const im = x.getImageData(0, 0, W, H), d = im.data;
@@ -50,7 +80,8 @@ export function handwrite(x, lines, { x0, y0, size, pitch, ink = '28,26,50', R, 
   x.save(); x.textBaseline = 'alphabetic'; x.shadowColor = `rgba(${ink},.55)`; x.shadowBlur = size * bleed;
   lines.forEach((ln, li) => {
     const sz = size * (0.95 + R() * 0.1), y = y0 + li * pitch, ph = R() * 6; let px = x0 + (R() - 0.3) * size * 0.4, drift = (R() - 0.5) * size * 0.12;
-    x.font = `italic ${sz}px "IM Fell English", Georgia, serif`;
+    const isZh = HAS_CJK.test(ln);
+    x.font = isZh ? `${sz}px "Huiwen Mincho", "IM Fell English", Georgia, serif` : `italic ${sz}px "IM Fell English", "Huiwen Mincho", Georgia, serif`;
     for (const word of ln.split(' ')) {
       let load = 0.84 + R() * 0.14;
       for (const ch of word) {
@@ -94,7 +125,7 @@ export function sigDraw(x, { x0, y0, w, ink = '28,26,50', lw = 0.016, slant = 0.
 
 // 一张纸：纸的纹理 + 画内容的回调 draw(ctx, W, H, R)；几何带一点卷曲、折痕、翘起的角，不是平面。res = 纹理宽（电脑 1024、手机 768，近看字迹才清楚；draw 回调的坐标一律按 1024 宽写）；
 // folds = [['h'|'v', 0…1], …] 折痕画进颜色和凹凸；wrinkle = 皱纹条数。m.userData.repaint()：字体晚到时重画（颜色图换新画布）
-export function paperMesh(w, h, { seed = 1, tone = '#d9cdb0', draw, cutout = false, curl = 0.004, crease = 0, res = matchMedia('(pointer:coarse)').matches ? 768 : 1024, folds = [], wrinkle = 0 } = {}) {
+export function paperMesh(w, h, { seed = 1, tone = '#d9cdb0', draw, cutout = false, curl = 0.004, crease = 0, res = matchMedia('(pointer:coarse)').matches ? 768 : 1024, folds = [], wrinkle = 0, bg = null } = {}) {
   const W = res, H = Math.round(W * h / w), sc = W / 512, BW = res / 2, BH = Math.round(BW * h / w), bump = bumpCanvas(BW, BH, seed, 70, BW / 256), R0 = rngOf(seed + 303);
   const bx = bump.getContext('2d'), X = (u) => u * BW, Y = (v) => v * BH, seg = (g, A, B, wd) => { g.lineWidth = wd; g.beginPath(); g.moveTo(X(A[0]), Y(A[1])); g.lineTo(X(B[0]), Y(B[1])); g.stroke(); };
   const mk = [], rw = []; // 折痕和皱纹的位置只算一次，颜色图每次重画都一样
@@ -104,7 +135,9 @@ export function paperMesh(w, h, { seed = 1, tone = '#d9cdb0', draw, cutout = fal
     bx.strokeStyle = 'rgba(0,0,0,.55)'; seg(bx, A, B, BW / 170); bx.strokeStyle = 'rgba(255,255,255,.5)'; seg(bx, [A[0] + d[0], A[1] + d[1]], [B[0] + d[0], B[1] + d[1]], BW / 170); }
   for (const [u, v, dx, dy, o] of rw) { bx.strokeStyle = `rgba(255,255,255,${o * 4})`; seg(bx, [u, v], [u + dx, v + dy], BW / 300); bx.strokeStyle = `rgba(0,0,0,${o * 4})`; seg(bx, [u + 0.004, v + 0.004], [u + dx + 0.004, v + dy + 0.004], BW / 300); }
   const paint = () => {
-    const c = paperBase(W, H, tone, seed, 1, sc), x = c.getContext('2d'), R = rngOf(seed + 7);
+    const bgImg = bg ? loadPropImg(bg) : null;
+    const c = bgImg ? mkCanvas(W, H) : paperBase(W, H, tone, seed, 1, sc), x = c.getContext('2d'), R = rngOf(seed + 7);
+    if (bgImg) { x.drawImage(bgImg, 0, 0, W, H); }
     if (crease) { // 中间一条竖线折痕：一边亮一边暗
       x.fillStyle = 'rgba(40,26,12,.22)'; x.fillRect(W / 2 - 1, 0, 2, H); x.fillStyle = 'rgba(255,250,235,.28)'; x.fillRect(W / 2 + 1, 0, 2, H);
       const g = x.createLinearGradient(W / 2 - 40 * sc, 0, W / 2 + 40 * sc, 0); g.addColorStop(0, 'rgba(60,40,20,0)'); g.addColorStop(0.5, 'rgba(60,40,20,.12)'); g.addColorStop(1, 'rgba(60,40,20,0)'); x.fillStyle = g; x.fillRect(W / 2 - 40 * sc, 0, 80 * sc, H);
@@ -129,13 +162,35 @@ export function paperMesh(w, h, { seed = 1, tone = '#d9cdb0', draw, cutout = fal
   geo.computeVertexNormals();
   const map = tex(paint()), m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, bumpMap: tex(bump, false), bumpScale: 1.4, roughness: 0.93, side: THREE.DoubleSide, alphaTest: cutout ? 0.5 : 0, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0 })); // 自发光平时是 0；飞到眼前时调高（applyView），夜里屋里暗也读得清。一开始就带着 emissiveMap，别中途加（会换着色器程序、卡一下）
   m.userData.repaint = () => { map.image = paint(); map.needsUpdate = true; };
+  if (bg && !loadPropImg(bg, () => m.userData.repaint())) {}
   m.receiveShadow = true; return m;
 }
 
 // ——— 皮革：暗褐底 + 斑驳 + 细颗粒皮纹 + 磨出浅色绒面的角和边 + 水渍；front 压框线和标签，spine 画凸起的书脊带、横向细裂、掉了一半金的字 ———
 // 画布按 256 宽的逻辑尺寸画（sc = W / 256），分辨率提高时框线、标签位置不变，颗粒按真实像素画（放大看更细）
 function leatherCanvas(W, H, seed, kind) {
+  const aiMap = { front: 'book_cover_front.webp', back: 'book_cover_back.webp', spine: 'book_spine.webp' };
+  const aiImg = aiMap[kind] ? loadPropImg(aiMap[kind]) : null;
   const c = mkCanvas(W, H), x = c.getContext('2d'), R = rngOf(seed), sc = W / (kind === 'spine' ? 64 : 256), w = W / sc, h = H / sc;
+  if (aiImg) {
+    x.drawImage(aiImg, 0, 0, W, H);
+    x.save(); x.scale(sc, sc);
+    const isZh = lang() === 'zh';
+    if (kind === 'front') {
+      const lw = w * 0.6, lh = h * 0.2, ly = h * 0.21;
+      x.fillStyle = 'rgba(38,22,10,.90)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = isZh ? `${Math.round(w * 0.088)}px "Huiwen Mincho", serif` : `${Math.round(w * 0.085)}px "IM Fell English SC", "Huiwen Mincho", Georgia, serif`;
+      x.fillText(isZh ? '测绘日志' : 'FIELD LOG', w / 2, ly + lh / 2);
+    } else if (kind === 'spine') {
+      x.save(); x.translate(w / 2, h * 0.5); x.rotate(Math.PI / 2);
+      x.fillStyle = 'rgba(210,180,112,.84)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = isZh ? `${Math.round(w * 0.34)}px "Huiwen Mincho", serif` : `${Math.round(w * 0.34)}px "IM Fell English SC", "Huiwen Mincho", Georgia, serif`;
+      x.fillText(isZh ? '测绘日志' : 'FIELD LOG', 0, 0); x.restore();
+      for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(40,20,8,${0.32 + R() * 0.42})`; x.fillRect(w * (0.25 + R() * 0.5), h * (0.34 + R() * 0.32), 0.6 + R() * 1.4, 0.6 + R() * 2.0); }
+    }
+    x.restore();
+    return c;
+  }
   x.save(); x.scale(sc, sc);
   x.fillStyle = '#4b2c1a'; x.fillRect(0, 0, w, h);
   for (let i = 0; i < 260; i++) { x.fillStyle = R() < 0.55 ? `rgba(18,8,3,${0.05 + R() * 0.12})` : `rgba(160,104,56,${0.04 + R() * 0.08})`; x.beginPath(); x.arc(R() * w, R() * h, 5 + R() * 34, 0, 7); x.fill(); }
@@ -150,7 +205,7 @@ function leatherCanvas(W, H, seed, kind) {
     for (let i = 0; i < 18; i++) { x.fillStyle = `rgba(110,74,36,${0.05 + R() * 0.1})`; x.beginPath(); x.arc(lx + R() * lw, ly + R() * lh, 2 + R() * 9, 0, 7); x.fill(); }
     x.strokeStyle = 'rgba(70,44,20,.5)'; x.lineWidth = 1; x.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
     x.strokeStyle = 'rgba(40,24,10,.8)'; x.lineWidth = 2; x.strokeRect(lx + 5, ly + 5, lw - 10, lh - 10);
-    x.fillStyle = 'rgba(38,22,10,.92)'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `${Math.round(w * 0.085)}px "IM Fell English SC", Georgia, serif`; x.fillText(lang()==='zh'?'测绘日志':'FIELD LOG', w / 2, ly + lh / 2);
+    x.fillStyle = 'rgba(38,22,10,.92)'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = lang()==='zh'?`${Math.round(w * 0.085)}px "Huiwen Mincho", serif`:`${Math.round(w * 0.085)}px "IM Fell English SC", "Huiwen Mincho", Georgia, serif`; x.fillText(lang()==='zh'?'测绘日志':'FIELD LOG', w / 2, ly + lh / 2);
     x.strokeStyle = gold; x.lineWidth = 2; x.beginPath(); x.moveTo(w * 0.3, h * 0.64); x.lineTo(w * 0.7, h * 0.64); x.moveTo(w * 0.38, h * 0.67); x.lineTo(w * 0.62, h * 0.67); x.stroke();
     const rx = w * (0.55 + R() * 0.15), ry = h * (0.72 + R() * 0.1), rr = w * 0.13; // 杯底的水渍：一圈深色的环，环里稍浅
     x.strokeStyle = 'rgba(16,7,2,.22)'; x.lineWidth = 3; x.beginPath(); x.ellipse(rx, ry, rr, rr * 0.93, 0.3, 0.4, 6.0); x.stroke();
@@ -158,7 +213,7 @@ function leatherCanvas(W, H, seed, kind) {
     for (let i = 0; i < 9; i++) { const y0 = R() * h; x.strokeStyle = `rgba(12,5,1,${0.2 + R() * 0.2})`; x.lineWidth = 0.7 + R(); x.beginPath(); x.moveTo(2 + R() * 4, y0); x.quadraticCurveTo(9, y0 + (R() - 0.5) * 20, 14 + R() * 6, y0 + (R() - 0.5) * 30); x.stroke(); } // 靠书脊的折痕
   } else if (kind === 'spine') {
     for (const f of [0.1, 0.3, 0.7, 0.9]) { const y = h * f; x.fillStyle = 'rgba(14,6,2,.5)'; x.fillRect(0, y - 6, w, 12); x.fillStyle = 'rgba(190,140,86,.28)'; x.fillRect(0, y - 6, w, 3); x.fillStyle = gold; x.fillRect(0, y - 1, w, 2); }
-    x.save(); x.translate(w / 2, h * 0.5); x.rotate(Math.PI / 2); x.fillStyle = 'rgba(205,176,108,.8)'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `${Math.round(w * 0.34)}px "IM Fell English SC", Georgia, serif`; x.fillText(lang()==='zh'?'测绘日志':'FIELD LOG', 0, 0); x.restore();
+    x.save(); x.translate(w / 2, h * 0.5); x.rotate(Math.PI / 2); x.fillStyle = 'rgba(205,176,108,.8)'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = lang()==='zh'?`${Math.round(w * 0.34)}px "Huiwen Mincho", serif`:`${Math.round(w * 0.34)}px "IM Fell English SC", "Huiwen Mincho", Georgia, serif`; x.fillText(lang()==='zh'?'测绘日志':'FIELD LOG', 0, 0); x.restore();
     for (let i = 0; i < 160; i++) { x.fillStyle = `rgba(40,20,8,${0.4 + R() * 0.5})`; x.fillRect(w * (0.25 + R() * 0.5), h * (0.32 + R() * 0.36), 0.6 + R() * 1.6, 0.6 + R() * 2.5); } // 金字磨掉一半
     for (let i = 0; i < 26; i++) { const y = R() * h; x.strokeStyle = `rgba(10,4,1,${0.25 + R() * 0.3})`; x.lineWidth = 0.4 + R() * 0.6; x.beginPath(); x.moveTo(R() * w * 0.3, y); x.lineTo(w * (0.6 + R() * 0.4), y + (R() - 0.5) * 3); x.stroke(); } // 来回翻开的横向细裂
   }
@@ -190,7 +245,12 @@ function leatherBump() { // 凹凸：皮纹颗粒 + 横竖几道折痕（四块�
   for (let i = 0; i < 14; i++) { x.strokeStyle = `rgba(0,0,0,${0.2 + R() * 0.3})`; x.lineWidth = 0.6 + R(); x.beginPath(); let px = R() * 256, py = R() * 256; x.moveTo(px, py); for (let k = 0; k < 5; k++) { px += (R() - 0.5) * 40; py += (R() - 0.5) * 40; x.lineTo(px, py); } x.stroke(); }
   return (lBump = tex(c, false));
 }
-const leatherMat = (W, H, seed, kind) => new THREE.MeshStandardMaterial({ map: tex(leatherCanvas(W, H, seed, kind)), bumpMap: leatherBump(), bumpScale: 2.4, roughness: 0.62 });
+function leatherMat(W, H, seed, kind) {
+  const m = new THREE.MeshStandardMaterial({ map: tex(leatherCanvas(W, H, seed, kind)), bumpMap: leatherBump(), bumpScale: 2.0, roughness: 0.62 });
+  const aiMap = { front: 'book_cover_front.webp', back: 'book_cover_back.webp', spine: 'book_spine.webp' };
+  if (aiMap[kind]) loadPropImg(aiMap[kind], () => { m.map?.dispose(); m.map = tex(leatherCanvas(W, H, seed, kind)); m.needsUpdate = true; });
+  return m;
+}
 function edgeCanvas(vertical, seed, dust) { // 书页切口：一张张纸的边，疏密、深浅不一，偶尔一张探出来（亮）；两头靠封面处、顶上积灰发暗，几点霉斑。另出一张凹凸
   const S = 256, c = mkCanvas(S, S), x = c.getContext('2d'), b = mkCanvas(S, S), y = b.getContext('2d'), R = rngOf(seed);
   x.fillStyle = '#cbb688'; x.fillRect(0, 0, S, S); y.fillStyle = '#808080'; y.fillRect(0, 0, S, S);
@@ -240,28 +300,37 @@ function brassCanvas(W, H, seed, dark = []) {
   return [c, r];
 }
 function brassMat(W, H, seed, dark, extra = {}) { const [c, r] = brassCanvas(W, H, seed, dark); return new THREE.MeshStandardMaterial({ map: tex(c), roughnessMap: tex(r, false), roughness: 1, metalness: 0.9, ...extra }); }
-function endpaper() { // 衬页：旧纸色 + 墨水大理石纹（几条褐色弧线）
+function endpaper() { // 衬页：AI 高清大理石纹复古环衬（未就绪时用程序底图兜底）
+  const aiImg = loadPropImg('book_endpaper.webp');
+  if (aiImg) { const c = mkCanvas(512, 680); c.getContext('2d').drawImage(aiImg, 0, 0, 512, 680); return c; }
   const c = paperBase(256, 340, '#b9996a', 31, 1.4), x = c.getContext('2d'), R = rngOf(3);
   for (let i = 0; i < 26; i++) { x.strokeStyle = `rgba(${60 + R() * 40 | 0},${34 + R() * 20 | 0},${20},${0.1 + R() * 0.16})`; x.lineWidth = 2 + R() * 5; x.beginPath(); let px = R() * 256, py = R() * 340; x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (R() - 0.3) * 80; py += (R() - 0.5) * 60; x.lineTo(px, py); } x.stroke(); }
   return c;
 }
 
-// ——— 书页：IM Fell 斜体手写感文字，越往后越乱 ———
+// ——— 书页：第 1–5、8 页用 AI 测绘手绘插图，第 6–7 页用 AI 旧棉纸底图 + 动态双语叠字 ———
+const ILLUS_PAGES = { 1: 'book_page_illus_1.webp', 2: 'book_page_illus_2.webp', 3: 'book_page_illus_3.webp', 4: 'book_page_illus_4.webp', 5: 'book_page_illus_5.webp', 8: 'book_page_illus_8.webp' };
 function pageCanvas(lines, no, seed, zh) {
-  const W = 384, H = 512, c = paperBase(W, H, '#d7c699', seed), x = c.getContext('2d'), R = rngOf(seed * 7919 + no * 104729);
+  const W = 512, H = 680, sc = W / 384;
+  const aiName = lines.length ? 'book_page_blank.webp' : (ILLUS_PAGES[no] || 'book_page_blank.webp');
+  const aiImg = loadPropImg(aiName);
+  const c = aiImg ? mkCanvas(W, H) : paperBase(W, H, '#d7c699', seed, 1, sc), x = c.getContext('2d'), R = rngOf(seed * 7919 + no * 104729);
+  if (aiImg) { x.drawImage(aiImg, 0, 0, W, H); }
+  x.save(); x.scale(sc, sc);
+  const LW = 384, LH = 510;
   const mess = Math.min(1, no / 8); // 前面工整，后面潦草
-  x.strokeStyle = 'rgba(120,90,50,.14)'; x.lineWidth = 1; for (let y = 64; y < H - 50; y += 23) { x.beginPath(); x.moveTo(30, y + 3); x.lineTo(W - 30, y + 3); x.stroke(); }
-  x.fillStyle = 'rgba(36,24,14,.88)'; x.textBaseline = 'alphabetic';
+  if (!aiImg) { x.strokeStyle = 'rgba(120,90,50,.14)'; x.lineWidth = 1; for (let y = 64; y < LH - 50; y += 23) { x.beginPath(); x.moveTo(30, y + 3); x.lineTo(LW - 30, y + 3); x.stroke(); } }
+  x.fillStyle = 'rgba(34,22,12,.90)'; x.textBaseline = 'alphabetic';
   let y = 64;
   for (const ln of lines) {
-    x.font = zh ? '17px "Huiwen Mincho", serif' : 'italic 17px "IM Fell English", Georgia, serif';
+    x.font = zh ? '17px "Huiwen Mincho", serif' : 'italic 17px "IM Fell English", "Huiwen Mincho", Georgia, serif';
     let px = 34 + R() * 4 * mess; const words = zh ? [...ln] : ln.split(' ');
     for (const wd of words) {
-      const t = zh ? wd : wd + ' '; x.save(); x.translate(px, y + (R() - 0.5) * (1 + mess * 4)); x.rotate((R() - 0.5) * 0.04 * (1 + mess * 2)); x.globalAlpha = 0.78 + R() * 0.2; x.fillText(t, 0, 0); x.restore(); px += x.measureText(t).width;
+      const t = zh ? wd : wd + ' '; x.save(); x.translate(px, y + (R() - 0.5) * (1 + mess * 4)); x.rotate((R() - 0.5) * 0.04 * (1 + mess * 2)); x.globalAlpha = 0.82 + R() * 0.18; x.fillText(t, 0, 0); x.restore(); px += x.measureText(t).width;
     }
     y += 23;
   }
-  if (!lines.length) { // 空页：测绘员随手画的：等高线圈、计数的竖杠、一个指北箭头
+  if (!lines.length && !aiImg) { // 兜底空页：AI 插图加载前显示手绘草图
     x.strokeStyle = 'rgba(44,30,18,.55)'; x.lineWidth = 1.2;
     const cx = 120 + R() * 140, cy = 150 + R() * 120;
     for (let k = 0; k < 4; k++) { x.beginPath(); for (let t = 0; t <= 24; t++) { const a = t / 24 * 6.283, r = (22 + k * 17) * (1 + 0.18 * Math.sin(a * 3 + no) + (R() - 0.5) * 0.06); x[t ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r * 1.3, cy + Math.sin(a) * r); } x.closePath(); x.stroke(); }
@@ -269,7 +338,8 @@ function pageCanvas(lines, no, seed, zh) {
     x.beginPath(); x.moveTo(300, 420); x.lineTo(300, 380); x.lineTo(294, 392); x.moveTo(300, 380); x.lineTo(306, 392); x.stroke();
     const g2 = x.createRadialGradient(290, 90, 0, 290, 90, 20 + R() * 10); g2.addColorStop(0, 'rgba(30,18,10,.5)'); g2.addColorStop(1, 'rgba(30,18,10,0)'); x.fillStyle = g2; x.fillRect(250, 50, 80, 80); // 墨点
   }
-  x.fillStyle = 'rgba(70,48,26,.6)'; x.font = '12px "IM Fell English", serif'; x.textAlign = 'center'; x.fillText(String(no), W / 2, H - 22);
+  x.fillStyle = 'rgba(70,48,26,.65)'; x.font = '12px "IM Fell English", "Huiwen Mincho", serif'; x.textAlign = 'center'; x.fillText(String(no), LW / 2, LH - 22);
+  x.restore();
   return c;
 }
 function paginate(text, zh) { // 切成每页 ≤ 17 行
@@ -305,6 +375,8 @@ export function makeBook() {
   const root = new THREE.Group(); root.name = 'field_log'; root.position.copy(BOOK_HOME.p); root.quaternion.copy(BOOK_HOME.q);
   const hi = !matchMedia('(pointer:coarse)').matches; // 封面飞到眼前占小半个画面：电脑 512 宽，手机 256
   const front = leatherMat(hi ? 512 : 256, hi ? 720 : 360, 41, 'front'), back = leatherMat(256, 360, 43, 'back'), side = leatherMat(128, 128, 47, 'plain'), spineM = leatherMat(128, 512, 49, 'spine'), endM = new THREE.MeshStandardMaterial({ map: tex(endpaper()), roughness: 0.9 });
+  loadPropImg('book_endpaper.webp', () => { endM.map?.dispose(); endM.map = tex(endpaper()); endM.needsUpdate = true; });
+  for (const fn of ['book_page_blank.webp', ...Object.values(ILLUS_PAGES)]) loadPropImg(fn, () => { if (book && book.lastTxt) { book.key = ''; fillPages(book.lastTxt, book.lastZh); } });
   const board = () => slab(BW + OV, BH + OV * 2, BD, 0.0045); // 材质组同 BoxGeometry：0 侧边、4 = +z、5 = −z
   const brass = brassMat(128, 128, 53, [], { metalness: 0.85 }); for (const t of [brass.map, brass.roughnessMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(40, 40); } // 包角 UV 是米：2cm ≈ 一张
   const corners = (m) => { for (const sy of [1, -1]) { const k = new THREE.Mesh(cornerGeo(), brass); k.position.set((BW + OV) / 2, sy * (BH / 2 + OV), 0); k.scale.y = sy; m.add(k); } }; // 书口一侧上下两个角包铜
@@ -339,12 +411,12 @@ export function refreshBookLanguage(text) {
   }
 }
 function fillPages(txt, zh) { // 把整段文字按页贴到各叶的正反面
-  const key = (zh ? 'z' : 'e') + txt; if (book.key === key) return; book.key = key;
+  const key = (zh ? 'z' : 'e') + txt; if (book.key === key) return; book.key = key; book.lastTxt = txt; book.lastZh = zh;
   const pages = paginate(txt, zh);
   book.leaves.forEach((L, i) => {
     for (const [mat, no, flip] of [[L.mf, 2 * i + 1, false], [L.mb, 2 * i + 2, true]]) {
       const ln = no === 6 ? pages[0] || [] : no === 7 ? pages[1] || [] : [], c = pageCanvas(ln, no, 61 + i, zh);
-      if (no === 7 && pages.length > 2) { const x = c.getContext('2d'); x.fillStyle = 'rgba(36,24,14,.8)'; x.font = 'italic 17px "IM Fell English", serif'; x.fillText('…', 34, 64 + 23 * 17); }
+      if (no === 7 && pages.length > 2) { const x = c.getContext('2d'); x.fillStyle = 'rgba(36,24,14,.8)'; x.font = zh ? '22px "Huiwen Mincho", serif' : 'italic 22px "IM Fell English", serif'; x.fillText('…', 45, (64 + 23 * 17) * (512 / 384)); }
       mat.map?.dispose(); const t = tex(c); if (flip) { t.repeat.x = -1; t.offset.x = 1; } mat.map = t; mat.color.set('#ffffff'); mat.needsUpdate = true;
     }
   });
@@ -435,8 +507,11 @@ export function watchModel() {
   const caseM = brassMat(coarse ? 256 : 512, coarse ? 64 : 128, 71, [[0.58, 0.66], [0.9, 1]]); // 表圈和表盘边上的缝里发暗
   body.add(new THREE.Mesh(new THREE.LatheGeometry(V2(caseP), 56), caseM));
   const S = coarse ? 512 : 1024, dc = mkCanvas(S, S), dt = tex(dc); let dialDrawn = false;
-  const drawDial = () => { if (dialDrawn) return; dialDrawn = true; dc.getContext('2d').drawImage(dialCanvas(S), 0, 0); dt.needsUpdate = true; }; // 字体到了才画一次罗马数字（原来先画一遍、字体到了整张重画，每次都跑 grain）；字体 1.5 秒还没到也画，别让表盘一直空着
-  if (document.fonts?.load) { document.fonts.load('40px "IM Fell English"').then(drawDial, drawDial); setTimeout(drawDial, 1500); } else drawDial();
+  const paintDialAI = (img) => { dc.getContext('2d').drawImage(img, 0, 0, S, S); dt.needsUpdate = true; dialDrawn = true; };
+  const drawDial = () => { if (dialDrawn) return; dialDrawn = true; dc.getContext('2d').drawImage(dialCanvas(S), 0, 0); dt.needsUpdate = true; }; // 兜底：AI 瓷釉表盘到达前先用程序盘面
+  const aiDial = loadPropImg('watch_dial.webp', paintDialAI);
+  if (aiDial) paintDialAI(aiDial);
+  else if (document.fonts?.load) { document.fonts.load('40px "IM Fell English"').then(drawDial, drawDial); setTimeout(drawDial, 1500); } else drawDial();
   const dialM = new THREE.MeshStandardMaterial({ map: dt, roughness: 0.28, emissive: 0xffffff, emissiveMap: dt, emissiveIntensity: 0 });
   const dial = new THREE.Mesh(new THREE.CircleGeometry(WR, 56), dialM); dial.rotation.x = -Math.PI / 2; dial.position.y = DIAL_Y; body.add(dial);
   const steel = new THREE.MeshStandardMaterial({ color: 0x1b2340, metalness: 0.75, roughness: 0.28 }); // 烤蓝的钢针
@@ -457,7 +532,11 @@ export function watchModel() {
   const bow = new THREE.Mesh(bg, trim), bowP = new THREE.Group(); bowP.position.set(0, 0.0063, -0.0285); bowP.rotation.x = -0.3; bowP.add(bow); body.add(bowP); // 平放时弓往下搭在抽屉底
   // 盖：铰链在 9 点（−x），盖外麦粒纹、盖里抛光；3 点有个指甲扣
   const lidP = [[0, 0.0036], [0.008, 0.0034], [0.015, 0.0028], [0.021, 0.0018], [0.0255, 0.0006], [0.0266, 0.0001], [0.0274, 0], [0.0272, 0.0004], [0.0255, 0.0012], [0.021, 0.0024], [0.015, 0.0034], [0.008, 0.004], [0, 0.0042]];
-  const lc = lidCanvas(coarse ? 256 : 512, coarse ? 128 : 256), lidM = new THREE.MeshStandardMaterial({ map: tex(lc), bumpMap: tex(lc, false), bumpScale: 1.2, metalness: 0.9, roughness: 0.38 });
+  const lidW = coarse ? 512 : 1024, lidH = coarse ? 256 : 512;
+  const lc = lidCanvas(lidW, lidH), lidTex = tex(lc), lidBump = tex(lc, false), lidM = new THREE.MeshStandardMaterial({ map: lidTex, bumpMap: lidBump, bumpScale: 1.2, metalness: 0.9, roughness: 0.36 });
+  const applyLidAI = (img) => { lc.getContext('2d').drawImage(img, 0, 0, lidW, lidH); lidTex.needsUpdate = true; lidBump.needsUpdate = true; };
+  const aiLid = loadPropImg('watch_lid.webp', applyLidAI);
+  if (aiLid) applyLidAI(aiLid);
   const lid = new THREE.Group(); lid.position.set(-0.0272, 0.0099, 0); body.add(lid);
   const lm = new THREE.Mesh(new THREE.LatheGeometry(V2(lidP), 56), lidM); lm.position.x = 0.0272; lid.add(lm);
   const nail = new THREE.Mesh(new THREE.BoxGeometry(0.0014, 0.0008, 0.0032), trim); nail.position.set(0.0272 * 2 + 0.0004, 0.0003, 0); lid.add(nail);

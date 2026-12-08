@@ -188,14 +188,14 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       vec3 o=camWorld[3].xyz, ray=mat3(camWorld)*(hit.xyz/hit.w);
       float farT=length(ray); ray/=max(0.0001,farT);
       float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-      // Low ground-hugging mist veil pooling around distant forest trunks (never affects cabin foreground).
+      // Low ground-hugging mist veil pooling around distant forest trunks in foggy/misty weather only.
       if (groundMist > 0.005 && depthVal < 0.9999) {
         vec3 hitP = o + ray * farT;
-        float distMask = smoothstep(11.5, 27.0, farT) * (1.0 - smoothstep(60.0, 150.0, farT));
+        float distMask = smoothstep(14.0, 34.0, farT) * (1.0 - smoothstep(68.0, 160.0, farT));
         float hAbove = hitP.y - uGroundY;
-        float hBand = exp(-max(0.0, hAbove) * 0.68) * smoothstep(-1.2, 0.15, hAbove);
-        float drift = 0.74 + 0.26 * sin(hitP.x * 0.22 + hitP.z * 0.17) * cos(hitP.x * 0.11 - hitP.z * 0.26);
-        float veil = clamp(groundMist * distMask * hBand * drift * 0.56, 0.0, 0.52);
+        float hBand = exp(-max(0.0, hAbove) * 0.72) * smoothstep(-1.0, 0.20, hAbove);
+        float drift = 0.78 + 0.22 * sin(hitP.x * 0.19 + hitP.z * 0.14) * cos(hitP.x * 0.10 - hitP.z * 0.23);
+        float veil = clamp(groundMist * distMask * hBand * drift * 0.34, 0.0, 0.32);
         c = mix(c, uMistCol, veil);
       }
       vec3 offset=o-uPorchPos;
@@ -387,7 +387,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       camera.position.distanceToSquared(porch.uLanternPos.value) < 625;
     const porchLocal = outdoors && porch.uPorchPower.value > 0.01 && amount > 0.0005 &&
       camera.position.distanceToSquared(porch.uPorchPos.value) < 625;
-    const dayFog = outdoors ? (1 - camIn) * (porch.uMist?.value ?? 0) * (1 - 0.85 * skyU.uNight.value) : 0;
+    const dayFog = outdoors ? (1 - camIn) * smooth(wx.cur.fogK, 0.42, 0.85) * (porch.uMist?.value ?? 0) * (1 - 0.85 * skyU.uNight.value) : 0;
     const local = volfog.on && volfog.tier < 2 && tier < 2 && (warm || porchLocal || lanternLocal || dayFog > 0.05);
     if (local) {
       mist.uniforms.amount.value = porchLocal || warm ? amount : 0;
@@ -455,15 +455,21 @@ function makePost(sceneTarget, porch, layers = new Map()) {
 async function createHQ(options) {
   if (!renderer.extensions.has('EXT_color_buffer_float')) return null;
   const gl = renderer.getContext();
-  const sceneTarget = new THREE.WebGLRenderTarget(4, 4, {
-    type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace, samples: 0,
-    depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)
-  });
   const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(sceneTarget);
-  const supported = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-  renderer.setRenderTarget(previous);
-  if (!supported) { sceneTarget.dispose(); return null; }
+  let sceneTarget = null;
+  for (const samples of [4, 0]) {
+    const candidate = new THREE.WebGLRenderTarget(4, 4, {
+      type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace, samples,
+      depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)
+    });
+    renderer.setRenderTarget(candidate);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    const err = gl.getError();
+    renderer.setRenderTarget(previous);
+    if (complete && err === gl.NO_ERROR) { sceneTarget = candidate; break; }
+    candidate.dispose();
+  }
+  if (!sceneTarget) return null;
 
   let textures;
   try {
@@ -493,7 +499,7 @@ async function createHQ(options) {
   const interior = makeInterior(options);
   interior.uniforms.uEntrySky = { value: new THREE.Color() };
   finishInteriorHalos(volfog.on);
-  installInteriorMaterials(options.model, interior.uniforms, textures.wood);
+  installInteriorMaterials(options.model, interior.uniforms, textures.wood, options.people);
   const slate = new THREE.Color(0.009, 0.011, 0.014), horizon = new THREE.Color(0.020, 0.024, 0.030);
   setRainNightLighting((rain, night) => {
     const k = smooth(rain, 0.02, 0.55) * night;
@@ -513,48 +519,59 @@ async function createHQ(options) {
     sh.fragmentShader = 'uniform float uRainNight, uTwilight, uMistSky;\n' + sh.fragmentShader
       .replace('col = mix(col, cc, ca);', `float cloudBreak = max(dot(d, normalize(vec3(0.90, 0.22, -0.32))), 0.0);
         cc *= 1.0 + 0.14 * uRainNight * pow(cloudBreak, 6.0) * (1.0 - 0.70 * n);
-        // Subtle luminous cool silver-blue overcast breaks for daytime misty/foggy skies instead of flat gray-pink.
+        // Subtle luminous cool silver-blue overcast breaks strictly above the horizon so d.y=0
+        // always matches scene.fog.color (uHor) with zero 1px horizontal seam!
         float dayMist = uMistSky * (1.0 - smoothstep(0.15, 0.75, uNight)) * (1.0 - 0.85 * uTwilight);
         if (dayMist > 0.01) {
-          // Layered morning mist cloud gradients (bright upper sky clearing + soft silver-blue cloud billows, never a flat gray curtain!)
+          float horFade = smoothstep(0.0, 0.24, d.y);
           vec2 mP = d.xz / (max(d.y, 0.03) + 0.16) * 1.35 + uCloudOff * 0.9;
           float m1 = texture2D(uCloudTex, mP * 0.17).r;
           float m2 = texture2D(uCloudTex, mat2(0.8,-0.6,0.6,0.8) * mP * 0.36 + vec2(0.31, 0.52)).r;
           float mCloud = smoothstep(0.24, 0.78, m1 * 0.64 + m2 * 0.36);
-          float softBreak = (1.0 - mCloud) * smoothstep(0.03, 0.55, d.y);
-          float horVeil = exp(-pow(max(d.y, 0.0) * 4.5, 2.0));
+          float softBreak = (1.0 - mCloud) * smoothstep(0.06, 0.58, d.y);
           float zenithCool = smoothstep(0.08, 0.68, d.y);
-          vec3 coolTint = mix(vec3(0.95, 1.03, 1.13), vec3(0.84, 0.94, 1.08), zenithCool);
-          vec3 cloudTone = mix(vec3(0.82, 0.88, 0.96), vec3(1.16, 1.21, 1.28), softBreak);
-          cc = mix(cc, cc * coolTint * cloudTone + vec3(0.16, 0.19, 0.23) * softBreak, 0.88 * dayMist);
-          col = mix(col, col * coolTint * mix(vec3(0.92, 0.96, 1.02), vec3(1.14, 1.18, 1.24), softBreak) + vec3(0.14, 0.17, 0.21) * horVeil, 0.84 * dayMist);
+          vec3 coolTint = mix(vec3(0.96, 1.02, 1.10), vec3(0.86, 0.94, 1.06), zenithCool);
+          vec3 cloudTone = mix(vec3(0.88, 0.92, 0.98), vec3(1.12, 1.16, 1.22), softBreak);
+          cc = mix(cc, cc * coolTint * cloudTone + vec3(0.12, 0.14, 0.18) * softBreak, 0.85 * dayMist * horFade);
+          col = mix(col, col * coolTint * mix(vec3(0.96, 0.98, 1.02), vec3(1.10, 1.14, 1.20), softBreak), 0.82 * dayMist * horFade);
         }
         float twDusk = uTwilight * (1.0 - 0.65 * uNight);
         if (twDusk > 0.01) {
-          // Volumetric multi-layer twilight cloud deck using the existing uCloudTex (0 extra samplers!):
-          // deep slate-indigo cloud bellies lit from behind by warm amber dusk glow along the right horizon!
+          // Volumetric multi-layer twilight cloud deck seamlessly anchored to uHor at d.y=0.
+          float duskFade = smoothstep(0.0, 0.14, d.y);
           vec2 cP = d.xz / (max(d.y, 0.02) + 0.12) * 1.45 + uCloudOff * 1.2;
           float c1 = texture2D(uCloudTex, cP * 0.16).r;
           float c2 = texture2D(uCloudTex, mat2(0.8,-0.6,0.6,0.8) * cP * 0.34 + vec2(0.41, 0.17)).r;
           float c3 = texture2D(uCloudTex, cP * 0.72 - vec2(0.23, 0.61)).r;
           float cDens = smoothstep(0.28, 0.78, c1 * 0.56 + c2 * 0.30 + c3 * 0.14);
-          // Sample slightly toward the dusk horizon azimuth (0.68, -0.73) for backlit cloud silver/amber rims
           vec2 cSunP = (d.xz + vec2(0.18, -0.19)) / (max(d.y, 0.02) + 0.12) * 1.45 + uCloudOff * 1.2;
           float cLit = 1.0 - smoothstep(0.32, 0.80, texture2D(uCloudTex, cSunP * 0.16).r * 0.68 + c2 * 0.32);
           float twAz = pow(max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(0.68, 0.0, -0.73)))), 1.8);
-          float twBand = exp(-pow(max(d.y - 0.01, 0.0) * 3.8, 2.0)) * (0.22 + 0.78 * twAz);
-          float highFade = smoothstep(0.01, 0.22, d.y);
-          vec3 duskSky = mix(vec3(0.14, 0.14, 0.18), vec3(0.055, 0.068, 0.105), smoothstep(0.04, 0.62, d.y));
+          float twBand = exp(-pow(max(d.y - 0.02, 0.0) * 3.8, 2.0)) * (0.22 + 0.78 * twAz) * duskFade;
+          float highFade = smoothstep(0.02, 0.24, d.y);
+          vec3 duskSky = mix(uHor, vec3(0.055, 0.068, 0.105), smoothstep(0.04, 0.62, d.y));
           duskSky += vec3(0.58, 0.34, 0.14) * twBand * (1.0 - 0.35 * cDens);
           vec3 cloudDark = mix(vec3(0.065, 0.070, 0.095), vec3(0.038, 0.046, 0.072), smoothstep(0.08, 0.55, d.y));
           vec3 cloudRim = vec3(0.46, 0.29, 0.16) * (0.28 + 0.72 * twAz) * exp(-max(d.y, 0.0) * 2.4)
                         + vec3(0.12, 0.13, 0.17) * (1.0 - twAz * 0.5);
           vec3 volCloud = mix(cloudDark, cloudRim, clamp(cLit * 0.75 + (1.0 - cDens) * 0.35, 0.0, 1.0));
           vec3 duskComposite = mix(duskSky, volCloud, cDens * highFade * 0.90);
-          col = mix(col, duskComposite, 0.88 * twDusk);
-          cc = mix(cc, volCloud, 0.88 * twDusk);
+          col = mix(col, duskComposite, 0.88 * twDusk * duskFade);
+          cc = mix(cc, volCloud, 0.88 * twDusk * duskFade);
         }
-        col = mix(col, cc, ca * (1.0 - 0.75 * twDusk));`)
+        col = mix(col, cc, ca * (1.0 - 0.75 * twDusk));
+        // Soft distant boreal ridge mist silhouette right above the horizon (blends smoothly to uHor at d.y=0).
+        if (d.y > 0.0 && d.y < 0.045) {
+          float az = atan(d.z, d.x) / 6.2831853 + 0.5;
+          float r1 = texture2D(uCloudTex, vec2(az * 2.0, 0.17)).r;
+          float r2 = texture2D(uCloudTex, vec2(az * 5.0 + 0.31, 0.63)).r;
+          float ridgeH = 0.008 + 0.018 * (r1 * 0.68 + r2 * 0.32);
+          float ridgeMask = (1.0 - smoothstep(ridgeH * 0.65, ridgeH + 0.009, d.y)) * smoothstep(0.0, 0.004, d.y);
+          col = mix(col, uHor * vec3(0.92, 0.94, 0.97), ridgeMask * 0.42 * (1.0 - 0.55 * uNight));
+        }`)
+      .replace('gl_FragColor = vec4(col, 1.0);', `// Anchor the horizon band strictly to uHor (= scene.fog.color) after all sun/moon/cloud terms.
+        col = mix(uHor, col, smoothstep(0.0, 0.024, d.y));
+        gl_FragColor = vec4(col, 1.0);`)
       .replace(/^\s*gl_FragColor\.rgb \+= .*\/ 255\.0;.*$/m, '');
   };
   skyDome.material.needsUpdate = true;
@@ -622,14 +639,27 @@ async function createHQ(options) {
       if (capture) stats.legacySpruceCrownsInView = trees.legacyCrownsInView(camera);
     }
     renderer.getDrawingBufferSize(size);
-    if (sceneTarget.width !== size.x || sceneTarget.height !== size.y) sceneTarget.setSize(size.x, size.y);
+    if (sceneTarget.width !== size.x || sceneTarget.height !== size.y) {
+      sceneTarget.setSize(size.x, size.y);
+      if (sceneTarget.samples > 0) {
+        const prevRT = renderer.getRenderTarget();
+        renderer.setRenderTarget(sceneTarget);
+        const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && gl.getError() === gl.NO_ERROR;
+        renderer.setRenderTarget(prevRT);
+        if (!ok) {
+          sceneTarget.dispose();
+          sceneTarget.samples = 0;
+          sceneTarget.setSize(size.x, size.y);
+        }
+      }
+    }
     const far = scene.fog?.far ?? Infinity;
     const dryAir = 1 - smooth(wx.cur.rain, 0, 0.35);
     const mist = dryAir * Math.max(smooth(wx.cur.fogK, 0.5, 0.9), 1 - smooth(far, 45, 95));
     const denseFog = 1 - smooth(far, 26, 70);
     const darkness = 1 - smooth(skyU.uSunDir.value.y, 0, 0.22);
     const snow = smooth(Math.max(wx.cur.snow, cover.uSnow.value), 0.02, 0.35);
-    porch.uniforms.uMist.value = Math.max(mist, 0.25 * dryAir * smooth(wx.cur.cloud, 0.45, 0.85));
+    porch.uniforms.uMist.value = Math.max(mist, 0.10 * dryAir * smooth(wx.cur.fogK, 0.25, 0.65) * smooth(wx.cur.cloud, 0.45, 0.85));
     porch.uniforms.uTwilight.value = dryAir * darkness * Math.max(mist, snow);
     porch.uniforms.uPorchAtmo.value = Math.max(mist * (0.018 + 0.008 * denseFog), 0.064 * dryAir * darkness * snow);
     if (outdoors || warm) probe.update(now, capture || warm);

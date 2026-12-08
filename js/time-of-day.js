@@ -177,17 +177,42 @@ uniform vec4 uRoomV[ 9 ];
 vec3 lightW( vec3 v ) { return ( vec4( v - viewMatrix[ 3 ].xyz, 0.0 ) * viewMatrix ).xyz; }
 float doorRect( vec3 E ) { return ( 1.0 - smoothstep( 0.4, 0.47, abs( E.x ) ) ) * ( 1.0 - smoothstep( 2.0, 2.12, E.y ) ); }
 float wallPass( vec3 L, vec3 P, vec3 d, float outK ) {
+  float res = 1.0;
   if ( max( abs( L.x ), abs( L.z ) ) > 1.8 ) { // 屋外的灯（门廊灯、带出门的提灯）：照屋里只能走开着的大门，照屋子另一边被整栋房子挡住
-    if ( outK >= 1.0 ) { vec3 M = L + 0.5 * d; return smoothstep( 1.55, 1.8, max( abs( M.x ), abs( M.z ) ) ); }
-    float door = 0.0;
-    if ( L.z > 1.8 && d.z < -1e-4 ) door = uWallDoor.x * doorRect( L + d * ( 1.8 - L.z ) / d.z ) * ( L.z > 2.02 ? doorRect( L + d * ( 2.02 - L.z ) / d.z ) : 1.0 );
-    return mix( door, 1.0, outK );
+    if ( outK >= 1.0 ) {
+      vec3 M = L + 0.5 * d;
+      res = smoothstep( 1.55, 1.8, max( abs( M.x ), abs( M.z ) ) );
+    } else {
+      float door = 0.0;
+      if ( L.z > 1.8 && d.z < -1e-4 ) {
+        vec3 J = L + d * ( 1.8 - L.z ) / d.z;
+        door = uWallDoor.x * doorRect( J ) * ( L.z > 2.02 ? doorRect( L + d * ( 2.02 - L.z ) / d.z ) : 1.0 );
+        if ( door > 0.0 ) {
+          if ( P.y >= 2.2 ) {
+            if ( P.x < 0.67 ) door = 0.0;
+          } else {
+            if ( P.z < 0.775 ) {
+              float tzp = ( 0.775 - J.z ) / min( P.z - J.z, -1e-4 );
+              float xp = J.x + ( P.x - J.x ) * tzp, yp = J.y + ( P.y - J.y ) * tzp;
+              if ( xp < 0.67 && yp < 2.2 ) door = 0.0;
+              else door *= 1.0 - 0.5 * uWallDoor.w;
+            } else if ( P.x < -0.575 ) {
+              float tw = ( -0.575 - J.x ) / min( P.x - J.x, -1e-4 );
+              float zw = J.z + ( P.z - J.z ) * tw, yw = J.y + ( P.y - J.y ) * tw;
+              door *= uWallDoor.z * smoothstep( 0.81, 0.85, zw ) * ( 1.0 - smoothstep( 1.48, 1.52, zw ) ) * ( 1.0 - smoothstep( 1.93, 1.99, yw ) );
+            }
+          }
+        }
+      }
+      res = mix( door, 1.0, outK );
+    }
+  } else if ( outK > 0.0 ) {
+    float tz = d.z > 1e-4 ? ( 1.8 - L.z ) / d.z : 1e9;
+    float tx = abs( d.x ) > 1e-4 ? ( sign( d.x ) * 1.8 - L.x ) / d.x : 1e9;
+    float door = tz < tx ? uWallDoor.x * doorRect( L + d * tz ) : 0.0;
+    res = mix( 1.0, door, outK );
   }
-  if ( outK <= 0.0 ) return 1.0;
-  float tz = d.z > 1e-4 ? ( 1.8 - L.z ) / d.z : 1e9;
-  float tx = abs( d.x ) > 1e-4 ? ( sign( d.x ) * 1.8 - L.x ) / d.x : 1e9;
-  float door = tz < tx ? uWallDoor.x * doorRect( L + d * tz ) : 0.0;
-  return mix( 1.0, door, outK );
+  return res;
 }
 // 炉火在铸铁炉身里面，光只能从炉门开口（南面 z=-1.19）出来；uWallDoor.y = 炉门开度，开着时门板挡住右边的光。留 5% 当墙和地反射回来的光
 float stoveK( vec3 P ) {

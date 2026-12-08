@@ -50,7 +50,7 @@ export const roomEnvironment = (() => {
 scene.environment = roomEnvironment;
 scene.environmentIntensity = 0.5;
 
-const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 500);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 800);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.92; // 允许从下往上看天/天花板；不钻地由渲染循环里的离地下限管
@@ -61,6 +61,7 @@ const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.015;
 scene.add(sun, sun.target);
 const hemi = scene.children.find((o) => o.isHemisphereLight);
 

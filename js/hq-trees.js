@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { HQ_FADE_FRAG_DECL, HQ_FADE_VERT_DECL, makeDefaultFadeUniforms, makeSpruceAssets } from './hq-spruce-geometry.js';
 import { FOG_LAYER, volfog } from './volfog.js';
 
-const LIMIT = 720;
-// Each planting offsets the 68-80 m complementary dissolve by up to 5 m.
-const R_INNER = 68;
-const R_OUTER = 80;
+const LIMIT = 1400;
+// Push dissolve out into the distant haze (74-84 m) so near/mid-ground is 100% seamless lush spruces.
+const R_INNER = 74;
+const R_OUTER = 84;
 const JITTER = 5;
 const HIDE_MARGIN = 0.75;
 const FULL_HQ_CUTOFF = R_INNER - JITTER - HIDE_MARGIN;
@@ -50,8 +50,8 @@ function extractClumpStems(liveParts) {
     byAxes.set(axes, stems.map(s => ({
       x: s.x,
       z: s.z,
-      hScale: THREE.MathUtils.clamp((s.hi || maxHi) / maxHi, 0.55, 1.02),
-      wScale: 0.62,
+      hScale: THREE.MathUtils.clamp((s.hi || maxHi) / maxHi, 0.58, 1.02),
+      wScale: 0.82,
     })));
   }
   return byAxes;
