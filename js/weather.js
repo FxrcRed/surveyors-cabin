@@ -3,6 +3,7 @@ import { $, lbl, scene, sun, hemi, camera, renderer } from './core.js';
 import { WX_ZH, sky, skyEl, skyU, indoorU } from './time-of-day.js';
 import * as THREE from 'three';
 import { shared, share } from './state.js';
+import { terrain, terrainH } from './terrain.js';
 
 // ===== 天气：晴、阴、雨、雷雨、雪、暴雪、浓雾 =====
 // cloud 天空变灰、太阳变弱、星月隐去；fogK 把雾混到 near/far（far 至少 = 相机距离 + far×0.5，拉远也看得到小屋）；
@@ -16,7 +17,7 @@ const WEATHERS = [
   ['Blizzard',     { cloud: 0.9,  fogK: 1,   near: 1,  far: 32,  rain: 0,   snow: 1,   wind: 9,   bolt: 0, cool: 0 }],
   ['Fog',          { cloud: 0.6,  fogK: 1,   near: 0,  far: 24,  rain: 0,   snow: 0,   wind: 0.2, bolt: 0, cool: 0 }],
 ];
-const MIST = { cloud: 0.7, fogK: 0.9, near: 4, far: 70, rain: 0, snow: 0, wind: 0.3, bolt: 0, cool: 0.7 }; // 第 1 天到达：傍晚薄雾，不在天气面板里（setMist）；cool = 天和雾偏冷蓝灰的程度
+const MIST = { cloud: 0.68, fogK: 0.78, near: 12, far: 96, rain: 0, snow: 0, wind: 0.3, bolt: 0, cool: 0.65 }; // 第 1 天到达：傍晚薄雾，不在天气面板里（setMist）；cool = 天和雾偏冷蓝灰的程度
 const wx = { name: 'Fair', goal: WEATHERS[0][1], cur: { ...WEATHERS[0][1] }, t: 0, flashes: [], nextBolt: 4, flash: 0 };
 // 天气按钮前的抽象图标：20×20 细线（样式见 #wxIco）。晴 = 圆 + 八道短芒；云系 = 地平线上的半圆（DOME），下面加雨丝 / 闪电 / 雪点；雾 = 三道错开的横线
 const DOME = 'M4 10a6 6 0 0 1 12 0M2.5 10h15', wxDot = (x, y) => `<circle class="f" cx="${x}" cy="${y}" r=".95"/>`;
@@ -71,7 +72,8 @@ function precipMat(snow, color, opacity) {
     uniforms: { ...precipU, ...(snow ? snowLamp : {}), uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity }, uFall: { value: snow ? 1.1 : 9 } },
     transparent: true, depthWrite: false, fog: false,
     vertexShader: `uniform float uTime, uWind, uGround, uFogN, uFogF, uScale, uFall; uniform vec3 uCam; uniform vec4 uHole;
-      attribute vec4 aSeed; varying float vA; varying vec3 vL;${snow ? ' uniform vec4 uLamp; uniform vec3 uLampC;' : ''}
+      attribute vec4 aSeed; varying float vA; varying vec3 vL;
+      ${snow ? 'uniform vec4 uLamp; uniform vec3 uLampC;' : 'varying float vSeg; varying float vSeedW;'}
       void main() {
         float sp = 0.75 + 0.5 * aSeed.w;
         vec3 box = vec3(${2 * P_R}.0, ${P_H}.0, ${2 * P_R}.0);
@@ -84,20 +86,26 @@ function precipMat(snow, color, opacity) {
         // 屋顶下挖空、离相机太近的不画：按雨滴头部判断，一条雨丝的两个端点一起丢（只丢一端会拉出一条横穿屏幕的线）
         bool kill = abs(p.x - uHole.x) < uHole.z && abs(p.z - uHole.y) < uHole.z && p.y < uHole.w;
         float d0 = -(viewMatrix * vec4(p, 1.0)).z;
-        ${snow ? '' : 'kill = kill || d0 < 0.8; p -= vec3(uWind, -uFall, 0.0) * sp * 0.035 * float(gl_VertexID % 2);'}
+        ${snow ? '' : `vSeg = float(gl_VertexID % 2);
+        vSeedW = aSeed.w;
+        kill = kill || d0 < 0.8;
+        p -= vec3(uWind, -uFall, 0.0) * mix(0.017, 0.033, vSeedW) * vSeg;`}
         vec4 mv = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
         float d = -mv.z;
         vA = (1.0 - smoothstep(uFogN, uFogF, d)) * (1.0 - smoothstep(${P_R * 0.7}, ${P_R}.0, length(p.xz - uCam.xz)));
+        ${snow ? '' : 'vA *= smoothstep(1.1, 3.0, d);'}
         if (kill) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         ${snow ? 'gl_PointSize = min(uScale * 0.05 / max(d, 0.1), 24.0);' : ''}
         vL = vec3(0.0);
         ${snow ? 'if (uLamp.w > 0.0) { float dl = distance(p, uLamp.xyz), q = clamp(1.0 - pow(dl / 3.0, 4.0), 0.0, 1.0); vL = uLampC * (uLamp.w * q * q / max(dl * dl, 0.36)); } // 同 three 点光源的衰减（平方反比 × 3m 处收尾），离灯太近封顶' : ''}
       }`,
     fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vA; varying vec3 vL;
+      ${snow ? '' : 'varying float vSeg; varying float vSeedW;'}
       void main() {
         float a = uOpacity * vA;
-        ${snow ? 'a *= smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5));' : ''}
+        ${snow ? 'a *= smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5));' :
+          'a *= (1.0 - smoothstep(0.08, 1.0, vSeg)) * (0.22 + 0.78 * (1.0 - vSeg)) * mix(0.62, 1.0, vSeedW);'}
         gl_FragColor = vec4(uColor + vL, a);
         #include <colorspace_fragment>
       }`,
@@ -113,9 +121,54 @@ function precipGeo(n, verts) {
 }
 const wxLite = matchMedia('(pointer: coarse)').matches; // 手机粒子减半
 const RAIN_N = wxLite ? 7000 : 14000, SNOW_N = wxLite ? 6000 : 12000;
-export const rainFx = new THREE.LineSegments(precipGeo(RAIN_N, 2), precipMat(false, 0xb8c4d0, 0.45));
+export const rainFx = new THREE.LineSegments(precipGeo(RAIN_N, 2), precipMat(false, 0xb2c3d3, 0.34));
 const snowFx = new THREE.Points(precipGeo(SNOW_N, 1), precipMat(true, 0xffffff, 0.9));
-for (const o of [rainFx, snowFx]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 2; scene.add(o); }
+const SPLASH_N = wxLite ? 250 : 500, SPLASH_SPAN = 24;
+const rainSplashFx = new THREE.Points(precipGeo(SPLASH_N, 1), new THREE.ShaderMaterial({
+  uniforms: precipU, transparent: true, depthWrite: false,
+  vertexShader: `uniform float uTime, uGround, uFogN, uFogF, uScale;
+    uniform vec3 uCam; uniform vec4 uHole; attribute vec4 aSeed; varying float vAge, vAlpha;
+    void main() {
+      float cycle = uTime * (1.1 + 1.4 * aSeed.w) + aSeed.z;
+      vAge = fract(cycle);
+      vec3 p = position;
+      p.xz += 0.08 * sin(vec2(2.4, 4.7) * floor(cycle) + aSeed.xy * 17.0);
+      p.y += uGround + 0.01 + 0.15 * aSeed.w * sin(vAge * 3.14159);
+      vec4 mv = viewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(uScale * mix(0.045, 0.14, vAge) / max(0.1, -mv.z), 1.0, 18.0);
+      vAlpha = (1.0 - smoothstep(uFogN, uFogF, -mv.z)) * (1.0 - smoothstep(8.0, 11.0, distance(p.xz, uCam.xz)));
+      if (all(lessThan(abs(p.xz - uHole.xy), vec2(uHole.z))) && p.y < uHole.w)
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }`,
+  fragmentShader: `varying float vAge, vAlpha;
+    void main() {
+      vec2 q = (gl_PointCoord - 0.5) * vec2(2.0, 3.2);
+      float r = length(q), ring = 1.0 - smoothstep(0.02, 0.24, abs(r - mix(0.18, 0.75, vAge)));
+      float mist = 1.0 - smoothstep(0.0, 0.72, r);
+      float alpha = vAlpha * smoothstep(0.0, 0.08, vAge) * pow(1.0 - vAge, 1.6);
+      gl_FragColor = vec4(0.44, 0.53, 0.61, (0.32 * ring + 0.17 * mist) * alpha);
+      #include <colorspace_fragment>
+    }`,
+}));
+for (const o of [rainFx, snowFx, rainSplashFx]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 2; scene.add(o); }
+
+// Anchor impacts to the terrain. Only recycle sites crossing the moving patch boundary.
+const splashOrigin = new THREE.Vector4(Infinity, Infinity, Infinity, Infinity);
+function updateSplashSites() {
+  const x0 = Math.floor(camera.position.x) - SPLASH_SPAN / 2, z0 = Math.floor(camera.position.z) - SPLASH_SPAN / 2;
+  const shifted = splashOrigin.z !== terrain.ox || splashOrigin.w !== terrain.oz;
+  if (!shifted && splashOrigin.x === x0 && splashOrigin.y === z0) return;
+  splashOrigin.set(x0, z0, terrain.ox, terrain.oz);
+  const { position, aSeed } = rainSplashFx.geometry.attributes;
+  for (let i = 0; i < SPLASH_N; i++) {
+    const bx = aSeed.getX(i) * SPLASH_SPAN, bz = aSeed.getY(i) * SPLASH_SPAN;
+    const x = Math.fround(bx + Math.ceil((x0 - bx) / SPLASH_SPAN) * SPLASH_SPAN);
+    const z = Math.fround(bz + Math.ceil((z0 - bz) / SPLASH_SPAN) * SPLASH_SPAN);
+    if (shifted || x !== position.getX(i) || z !== position.getZ(i)) position.setXYZ(i, x, terrainH(x, z), z);
+  }
+  position.needsUpdate = true;
+}
 function precipHole(center, top) { precipU.uHole.value.set(center.x, center.z, 2.4, top); } // 模型加载后调用
 
 // 地上积水、积雪（地面、院子、小路、路边落叶带都加）：uWet/uSnow 0–1 在 applyWeather 里随时间涨落
@@ -158,7 +211,11 @@ vec3 ripples(vec2 p, float t, float amt) {
   return s;
 }
 ` + sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    float cLow = 0.55 * cn(vCovP / 2.3) + 0.3 * cn(vCovP / 0.9 + 7.0) + 0.15 * cn(vCovP / 0.3);
+    mat2 basinTurn = mat2(0.8, 0.6, -0.6, 0.8), lobeTurn = mat2(0.45, -0.89, 0.89, 0.45);
+    vec2 warp = vec2(cn(basinTurn * vCovP / 8.3), cn(lobeTurn * vCovP / 6.1 + 13.7)) - 0.5;
+    vec2 basinP = vCovP + 4.6 * warp;
+    float cLow = 0.55 * cn(basinTurn * basinP / 6.8) + 0.30 * cn(lobeTurn * basinP / 2.9 + 7.0)
+      + 0.15 * cn(basinTurn * lobeTurn * basinP / 0.95 + 19.4);
     diffuseColor.rgb *= 1.0 - 0.35 * uWet;
     roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, uWet);
     float pud = smoothstep(1.02 - 0.42 * uWet, 1.06 - 0.42 * uWet, cLow) * step(0.05, uWet);
@@ -242,6 +299,11 @@ function updatePrecip(dt) { // 渲染循环里，雾算完之后
   precipU.uGround.value = shared.ground.position.y; precipU.uFogN.value = scene.fog.near; precipU.uFogF.value = scene.fog.far;
   precipU.uScale.value = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
   rainFx.visible = c.rain > 0.01; rainFx.geometry.setDrawRange(0, 2 * Math.floor(RAIN_N * Math.min(1, c.rain)));
+  rainSplashFx.visible = c.rain > 0.1;
+  if (rainSplashFx.visible) {
+    updateSplashSites();
+    rainSplashFx.geometry.setDrawRange(0, Math.floor(SPLASH_N * Math.min(1, (c.rain - 0.1) / 0.9)));
+  }
   snowFx.visible = c.snow > 0.01; snowFx.geometry.setDrawRange(0, Math.floor(SNOW_N * Math.min(1, c.snow)));
 }
 

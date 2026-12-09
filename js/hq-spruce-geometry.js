@@ -66,7 +66,7 @@ export function makeDefaultFadeUniforms(THREE) {
     uHqEye: { value: new THREE.Vector2(0, 0) },
     uHqShift: { value: new THREE.Vector2(0, 0) },
     // x = R_INNER, y = R_OUTER, z = globalBlend (0..1), w = jitter (m)
-    uHqBand: { value: new THREE.Vector4(46, 52, 1, 5) },
+    uHqBand: { value: new THREE.Vector4(74, 104, 1, 12) },
   };
 }
 
@@ -79,10 +79,10 @@ function needleTexture(T) {
 
   // Rich deep boreal pine palette unified across near spruces, distant forest & woodland shrubs.
   const palettes = [
-    ['#233322', '#31442e', '#43583d', '#576d4f', '#6d8263', '#849678'],
-    ['#202f20', '#2e402b', '#3f5339', '#52674b', '#677b5e', '#7e8f72'],
-    ['#263824', '#354a32', '#485f41', '#5c7453', '#728868', '#899c7d'],
-    ['#223221', '#30432d', '#42573c', '#566c4e', '#6c8062', '#829476'],
+    ['#233322', '#354a35', '#4b6250', '#60775f', '#758b71', '#8b9e85'],
+    ['#202f20', '#324532', '#465c47', '#5a7057', '#70846b', '#859780'],
+    ['#263824', '#39513c', '#506955', '#657e63', '#7b9176', '#91a489'],
+    ['#223221', '#344935', '#4a614c', '#5e755d', '#74896f', '#889c82'],
   ];
 
   function drawSprayTile(ox, oy, styleIdx, seed) {
@@ -208,33 +208,32 @@ function barkTexture(T) {
   return texture;
 }
 
-// Eight lush, realistic northern boreal spruce archetypes with low cascading skirts
-// (baseH 0.10-0.21) and rich angled volume so eye-level views behind the cabin look full, never bare.
+// Eight boreal spruce habits with distinct clear stems and arching lower limbs.
 const ARCHETYPES = [
   // 0: Classic full northern spruce
-  { seed: 9057, tiers: 18, baseH: 0.12, span: 0.305, taper: 0.76, widthK: 1.24, liftBase: -0.34, archBase: 0.18,
-    bendX: 0.009, bendZ: 0.006, bendFreq: 4.8, asym: 0.09, windA: 0.4, drop: 0.03, trunkR: 0.024, crownTop: 0.052, pool: [0, 2, 3] },
+  { seed: 9057, tiers: 18, baseH: 0.25, span: 0.305, taper: 0.76, widthK: 1.24, liftBase: -0.20, archBase: 0.14,
+    bendX: 0.009, bendZ: 0.006, bendFreq: 4.8, asym: 0.09, windA: 0.4, drop: 0.03, trunkR: 0.033, crownTop: 0.052, pool: [0, 2, 3] },
   // 1: Old-growth lush layered skirt (also used for landmark spruces)
-  { seed: 1019, tiers: 20, baseH: 0.10, span: 0.295, taper: 0.70, widthK: 1.18, liftBase: -0.38, archBase: 0.20,
-    bendX: 0.012, bendZ: -0.007, bendFreq: 3.9, asym: 0.11, windA: 1.8, drop: 0.02, trunkR: 0.026, crownTop: 0.056, pool: [0, 1, 2] },
+  { seed: 1019, tiers: 20, baseH: 0.24, span: 0.295, taper: 0.70, widthK: 1.18, liftBase: -0.23, archBase: 0.16,
+    bendX: 0.012, bendZ: -0.007, bendFreq: 3.9, asym: 0.11, windA: 1.8, drop: 0.02, trunkR: 0.036, crownTop: 0.056, pool: [0, 1, 2] },
   // 2: Tall interior timber spruce (moderate skirt, full mid-crown)
-  { seed: 3271, tiers: 16, baseH: 0.21, span: 0.315, taper: 0.72, widthK: 1.28, liftBase: -0.30, archBase: 0.16,
-    bendX: -0.011, bendZ: 0.009, bendFreq: 5.2, asym: 0.10, windA: 2.9, drop: 0.05, trunkR: 0.025, crownTop: 0.054, pool: [0, 1, 3] },
+  { seed: 3271, tiers: 16, baseH: 0.33, span: 0.315, taper: 0.72, widthK: 1.28, liftBase: -0.16, archBase: 0.12,
+    bendX: -0.011, bendZ: 0.009, bendFreq: 5.2, asym: 0.10, windA: 2.9, drop: 0.05, trunkR: 0.034, crownTop: 0.054, pool: [0, 1, 3] },
   // 3: Wind-swept asymmetric spruce
-  { seed: 5843, tiers: 17, baseH: 0.14, span: 0.310, taper: 0.75, widthK: 1.24, liftBase: -0.36, archBase: 0.19,
-    bendX: 0.022, bendZ: 0.011, bendFreq: 2.8, asym: 0.24, windA: 0.7, drop: 0.06, trunkR: 0.023, crownTop: 0.052, pool: [1, 0, 3] },
+  { seed: 5843, tiers: 17, baseH: 0.27, span: 0.310, taper: 0.75, widthK: 1.24, liftBase: -0.22, archBase: 0.15,
+    bendX: 0.022, bendZ: 0.011, bendFreq: 2.8, asym: 0.24, windA: 0.7, drop: 0.06, trunkR: 0.030, crownTop: 0.052, pool: [1, 0, 3] },
   // 4: Weathered mature spruce (gentle silhouette notches, still lush)
-  { seed: 7417, tiers: 17, baseH: 0.17, span: 0.325, taper: 0.71, widthK: 1.26, liftBase: -0.39, archBase: 0.20,
-    bendX: -0.016, bendZ: -0.012, bendFreq: 4.3, asym: 0.16, windA: 4.1, drop: 0.08, trunkR: 0.025, crownTop: 0.056, pool: [1, 1, 0] },
+  { seed: 7417, tiers: 17, baseH: 0.29, span: 0.325, taper: 0.71, widthK: 1.26, liftBase: -0.25, archBase: 0.17,
+    bendX: -0.016, bendZ: -0.012, bendFreq: 4.3, asym: 0.16, windA: 4.1, drop: 0.08, trunkR: 0.035, crownTop: 0.056, pool: [1, 1, 0] },
   // 5: Dense low-skirted full spruce (bushy lush silhouette)
-  { seed: 2633, tiers: 19, baseH: 0.10, span: 0.335, taper: 0.66, widthK: 1.34, liftBase: -0.28, archBase: 0.15,
-    bendX: 0.006, bendZ: -0.005, bendFreq: 5.5, asym: 0.07, windA: 5.2, drop: 0.02, trunkR: 0.023, crownTop: 0.062, pool: [2, 0, 2] },
+  { seed: 2633, tiers: 19, baseH: 0.20, span: 0.335, taper: 0.66, widthK: 1.34, liftBase: -0.18, archBase: 0.13,
+    bendX: 0.006, bendZ: -0.005, bendFreq: 5.5, asym: 0.07, windA: 5.2, drop: 0.02, trunkR: 0.032, crownTop: 0.062, pool: [2, 0, 2] },
   // 6: Slender alpine spruce (crisp narrow spire, rich density)
-  { seed: 8191, tiers: 18, baseH: 0.18, span: 0.275, taper: 0.84, widthK: 1.20, liftBase: -0.22, archBase: 0.13,
-    bendX: 0.008, bendZ: 0.010, bendFreq: 6.1, asym: 0.09, windA: 3.4, drop: 0.04, trunkR: 0.022, crownTop: 0.048, pool: [3, 0, 3] },
+  { seed: 8191, tiers: 18, baseH: 0.31, span: 0.275, taper: 0.84, widthK: 1.20, liftBase: -0.16, archBase: 0.12,
+    bendX: 0.008, bendZ: 0.010, bendFreq: 6.1, asym: 0.09, windA: 3.4, drop: 0.04, trunkR: 0.028, crownTop: 0.048, pool: [3, 0, 3] },
   // 7: Broad-shouldered mature spruce (full upper-mid crown)
-  { seed: 4481, tiers: 17, baseH: 0.15, span: 0.340, taper: 0.64, widthK: 1.30, liftBase: -0.34, archBase: 0.18,
-    bendX: -0.014, bendZ: 0.014, bendFreq: 3.4, asym: 0.16, windA: 2.1, drop: 0.06, trunkR: 0.025, crownTop: 0.064, pool: [0, 2, 1] },
+  { seed: 4481, tiers: 17, baseH: 0.28, span: 0.340, taper: 0.64, widthK: 1.30, liftBase: -0.21, archBase: 0.15,
+    bendX: -0.014, bendZ: 0.014, bendFreq: 3.4, asym: 0.16, windA: 2.1, drop: 0.06, trunkR: 0.034, crownTop: 0.064, pool: [0, 2, 1] },
 ];
 
 // Map local bough UV (u, v in 0..1) into one of the four 2x2 atlas tiles with safe border padding.
@@ -253,8 +252,8 @@ function geometry(T, spec, shapeIdx) {
   const bendX = h => spec.bendX * h * (0.45 + 0.55 * Math.sin(spec.bendFreq * h + shapeIdx));
   const bendZ = h => spec.bendZ * h * (0.45 + 0.55 * Math.cos(spec.bendFreq * 0.85 * h + shapeIdx * 1.3));
   for (let i = 0; i < p.count; i++) {
-    const h = p.getY(i) + 0.5, angle = Math.atan2(p.getX(i), p.getZ(i));
-    const root = 1 + 0.30 * Math.pow(1 - h, 8) + 0.095 * Math.sin(angle * 5 + 1.5 * h + shapeIdx);
+    const h = p.getY(i) + 0.5;
+    const root = 1 + 0.42 * Math.pow(1 - h, 7);
     p.setXYZ(i, p.getX(i) * root + bendX(h), h, p.getZ(i) * root + bendZ(h));
   }
   trunk.computeVertexNormals();
@@ -317,7 +316,7 @@ function geometry(T, spec, shapeIdx) {
             norm.push(nx / nl, ny / nl, nz / nl);
             const [au, av] = atlasUV(tile, (side + 1) * 0.5, t, flipU);
             uv.push(au, av);
-            const ao = (layer ? 0.48 : 0.58) + 0.36 * reach + 0.06 * h;
+            const ao = (layer ? 0.58 : 0.68) + 0.36 * reach + 0.06 * h;
             colors.push(ao * 0.98 * boughWarm, ao * (0.99 + 0.03 * reach), ao * 0.93 * boughCool);
             exposure.push((layer ? 0.64 : 0.88) * (0.48 + 0.52 * reach));
           }
@@ -358,6 +357,13 @@ function geometry(T, spec, shapeIdx) {
     }
     indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
   }
+
+  // Set the skirt height from the lowest draped needle card, including its rolled edge.
+  // An affine remap keeps the individual arches intact and the leader at unit height.
+  let lowest = 1;
+  for (let i = 1; i < pos.length; i += 3) lowest = Math.min(lowest, pos[i]);
+  const scaleY = (1 - spec.baseH) / (1 - lowest);
+  for (let i = 1; i < pos.length; i += 3) pos[i] = 1 - (1 - pos[i]) * scaleY;
 
   const crown = new T.BufferGeometry();
   crown.setIndex(indices);
@@ -425,7 +431,7 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
           float treeR2 = hqHash2(idXZ + vec2(29.3, 13.1));
           vSpruceSnowVar = 0.84 + 0.32 * treeR2;
           #ifdef USE_INSTANCING_COLOR
-            vec3 palette = clamp(instanceColor.rgb * 1.52 + vec3(0.028, 0.034, 0.022), 0.0, 1.35);
+            vec3 palette = clamp(instanceColor.rgb * 1.65 + vec3(0.052, 0.068, 0.046), 0.0, 1.38);
             vec3 tempShift = mix(vec3(0.93, 0.99, 1.05), vec3(1.09, 1.01, 0.89), treeR1);
             float valShift = 0.91 + 0.20 * treeR2;
             vColor.rgb = color.rgb * mix(vec3(1.0), palette, 0.78) * tempShift * valShift;
@@ -450,6 +456,8 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
             vec3 snowTint = mix(snowShadow, snowLight, smoothstep(0.22, 0.84, vSpruceExposure * 0.60 + pillowNoise * 0.45));
             diffuseColor.rgb = mix(diffuseColor.rgb, snowTint, snowCover * 0.90);
           }`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.indirectDiffuse *= 1.38 + 0.34 * vSpruceExposure;`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor *= mix(1.0, 0.84, sampledDiffuseColor.g);`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>

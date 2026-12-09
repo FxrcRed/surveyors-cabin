@@ -17,9 +17,9 @@ function hills(x, z) {
   return h * k * far;
 }
 // 屋旁小溪（11-04 D 批）：index.html 的 setBrook 给一条中心线（家的坐标，约 1m 一点），每点 [x, z, 沿线米数, 水面半宽, 挖深系数]；
-// 截面（相对原地形）：河床 -0.5、水面 -0.3、岸坡 0.55m 升到 +0.08 的雪檐、再 0.85m 落回地面，都乘挖深系数（过踪迹处浅、两头渐出）
+// 河床 -0.46m、水线 -0.30m，岸坡在 1.55m 内平滑接回林地；整条截面随挖深系数一起变浅。
 const BK = { n: 0, p: null, grid: new Map() }, BQ = { d: 1e9, s: 0, w: 0, k: 0 }, BC = 4;
-export const BROOK_WL = -0.3, BROOK_BANK = 1.4;
+export const BROOK_WL = -0.3, BROOK_BANK = 2.4;
 export function setBrook(pts) {
   BK.p = pts; BK.n = pts.length; BK.grid.clear();
   pts.forEach(([x, z], i) => { const key = Math.floor(x / BC) * 100003 + Math.floor(z / BC), a = BK.grid.get(key); if (a) a.push(i); else BK.grid.set(key, [i]); });
@@ -38,23 +38,20 @@ export function brookAt(x, z, r = 8) { // 家的坐标 → BQ { d 离中心线�
 }
 export function brookCutD(d, w, k) { // 离中心线 d 米处比原地形低多少（负数 = 挖下去）
   if (k <= 0 || d >= w + BROOK_BANK) return 0;
-  let h;
-  if (d < w) h = -0.5 + 0.2 * sstep(w - 0.45, w, d); // 水下：河床中间深，到水线升到水面
-  else if (d < w + 0.55) { const t = (d - w) / 0.55; h = BROOK_WL + 0.38 * (1 - (1 - t) * (1 - t)); } // 岸坡：水线处陡（水面和岸交得干脆，不闪），到雪檐变平
-  else h = 0.08 * (1 - sstep(w + 0.55, w + BROOK_BANK, d));
-  return h * k;
+  if (d < w) return k * (-0.46 + 0.16 * sstep(w - 0.55, w, d));
+  return k * BROOK_WL * (1.0 - sstep(w, w + 1.55, d));
 }
 function brookCut(x, z) { const q = brookAt(x, z); return q.d > 9 ? 0 : brookCutD(q.d, q.w, q.k); }
 // 地面网格比溪的截面粗得多（近处 3m 一圈）：溪两边一带的地面顶点再往下压（最多 0.8m），由 index.html 铺的细网格（同地面材质）盖住；
-// 压的范围 = 岸外再加一个格子的对角线长（网格间距按世界半径算，手机 64 段最稀），之外 1m 渐回
+// 从细网格的平坦岸肩往外多压半个粗网格对角线，在外裙下渐回。
 export function groundSpan(R) { const ring = R < 24 ? 1.5 : R < 45 ? 3 : R < 110 ? 5 : R < 200 ? 10 : 150; return Math.hypot(ring, 2 * Math.PI * R / 64); }
 function under(x, z) {
   if (!BK.n) return 0;
   const q = brookAt(x + terrain.ox, z + terrain.oz, 20); if (q.k <= 0) return 0;
   const gsp = Math.min(12, groundSpan(Math.hypot(x, z)));
-  const e = q.w + BROOK_BANK + 0.40 * gsp;
+  const e = q.w + BROOK_BANK + 0.5 * gsp;
   const u = Math.min(0.8, 0.7 * q.k + 0.15); // 挖得浅的地方（过踪迹、下游渐出）少压一点，挖深为 0 的贴地段不压
-  return q.d < e ? u : q.d < e + 0.5 ? u * (e + 0.5 - q.d) / 0.5 : 0;
+  return u * (1 - sstep(e, e + 0.75, q.d));
 }
 // 坡度（m/m）：中心差分，步长 0.6m
 export function terrainSlope(x, z) {

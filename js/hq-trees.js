@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { HQ_FADE_FRAG_DECL, HQ_FADE_VERT_DECL, makeDefaultFadeUniforms, makeSpruceAssets } from './hq-spruce-geometry.js';
 import { FOG_LAYER, volfog } from './volfog.js';
 
-const LIMIT = 1400;
-// Push dissolve out into the distant haze (74-84 m) so near/mid-ground is 100% seamless lush spruces.
+const LIMIT = 1800;
 const R_INNER = 74;
-const R_OUTER = 84;
-const JITTER = 5;
+const R_OUTER = 104;
+const JITTER = 12;
 const HIDE_MARGIN = 0.75;
 const FULL_HQ_CUTOFF = R_INNER - JITTER - HIDE_MARGIN;
 const MAX_SWAP_RADIUS = R_OUTER + JITTER + 1.0;
@@ -90,15 +89,7 @@ function patchLowPolyMaterial(origMat, fadeUniforms, id) {
 export function computeGlobalBlend(eye, introState) {
   if (!introState) return 1;
   const camH = eye.y - (introState.groundY ?? 0);
-  if (introState.active) {
-    // Keep 100% original low-poly trees during aerial lake/canopy fly-over and outer woods.
-    // Begin gradual swap only after diving into the forest and rounding into cabin view.
-    const heightK = smoothstep(6.0, 3.0, camH);
-    if (heightK <= 0) return 0;
-    const cabinDist = Math.hypot(eye.x - (introState.cabinX ?? 0), eye.z - (introState.cabinZ ?? 0));
-    const approachK = smoothstep(44, 15, cabinDist);
-    return heightK * approachK;
-  }
+  if (introState.active) return smoothstep(22, 11, camH);
   // Normal exploration & yard views: full HQ near the ground; smoothly return to
   // the painterly low-poly forest canopy when zooming high into bird's-eye view.
   return smoothstep(25, 13, camH);
@@ -311,17 +302,12 @@ export function createSpruceSwap(
     origin.updateWorldMatrix(true, false);
     const shifted = !lastOrigin.equals(origin.matrixWorld);
 
-    // Always keep GPU fade uniforms synced smoothly every frame (6 floats).
-    // In heavy fog (fog.far < 45m), push the screen-door dither band safely past visibility range so
-    // distant trees against dark night skies never show checkerboard dither artifacts!
+    // The shader's outer fade edge must fit inside the CPU candidate radius.
     const introState = getIntroState ? getIntroState() : null;
     const globalBlend = computeGlobalBlend(eye, introState);
-    const fogFar = scene.fog?.far ?? Infinity;
-    const rIn = fogFar < 45 ? 92 : R_INNER;
-    const rOut = fogFar < 45 ? 106 : R_OUTER;
     fadeUniforms.uHqEye.value.set(eye.x, eye.z);
     fadeUniforms.uHqShift.value.set(-origin.matrixWorld.elements[12], -origin.matrixWorld.elements[14]);
-    fadeUniforms.uHqBand.value.set(rIn, rOut, globalBlend, JITTER);
+    fadeUniforms.uHqBand.value.set(R_INNER, R_OUTER, globalBlend, JITTER);
     lastGlobalBlend = globalBlend;
 
     const blendMode = globalBlend <= 0.001 ? 0 : globalBlend >= 0.999 ? 2 : 1;

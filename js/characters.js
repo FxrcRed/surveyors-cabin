@@ -173,10 +173,47 @@ function applyOutfit(p) {
   if (p.cuff) p.cuff.visible = on;
   shared.shadowDirty = true;
 }
+function makeHandSkinBump() {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d'), im = ctx.createImageData(S, S), d = im.data;
+  let s = 4219;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4;
+    const crease = Math.sin(y * 0.35 + Math.sin(x * 0.18) * 1.4) * 14;
+    const pore = (rnd() - 0.5) * 34;
+    const v = Math.max(0, Math.min(255, Math.round(128 + crease + pore)));
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
+  return t;
+}
+let _handSkinBump = null;
 async function loadHand(P, body) { // 第一人称拿东西的右手（../blender/scripts/make_hand.py / make_hand_woman.py 从人身上切的握拳右手），材质用人身上同名的
   const mats = new Map(); body.traverse((o) => { if (o.isMesh) mats.set(o.material.name, o.material); });
   const g = (await shared.loader.loadAsync(P.hand)).scene;
-  g.traverse((o) => { if (o.isMesh) { o.material = mats.get(P.handMat[o.name]) || o.material; o.frustumCulled = false; o.castShadow = false; o.layers.set(shared.HELD_LAYER); } }); // glb 里没带材质（导出 PLACEHOLDER 实际是不导出），按网格名对上
+  g.traverse((o) => { if (o.isMesh) {
+    let mat = mats.get(P.handMat[o.name]) || o.material;
+    if (o.name === 'HandSkin' && mat) {
+      // Tone down plastic wax glare on close-up first-person hand: weathered natural skin tone, matte roughness, fine skin micro-grain.
+      const prevCompile = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+      mat = mat.clone();
+      if (prevCompile) mat.onBeforeCompile = prevCompile;
+      if (prevKey) mat.customProgramCacheKey = prevKey;
+      mat.color.multiplyScalar(0.66);
+      mat.color.r *= 1.05; mat.color.b *= 0.88;
+      mat.roughness = 0.84;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.30;
+      _handSkinBump ||= makeHandSkinBump();
+      mat.bumpMap = _handSkinBump;
+      mat.bumpScale = 0.0028;
+      mat.needsUpdate = true;
+    }
+    o.material = mat; o.frustumCulled = false; o.castShadow = false; o.layers.set(shared.HELD_LAYER);
+  } }); // glb 里没带材质（导出 PLACEHOLDER 实际是不导出），按网格名对上
   const o2 = (await shared.loader.loadAsync(P.hand.replace('.glb', '_open.glb')).catch(() => null))?.scene; // 张开的手（make_hand_open.py，同一套局部坐标）：取大衣伸手时换上（11-13 画面评审 V2）
   if (o2) {
     const fist = g.children.filter((o) => o.isMesh), open = [];

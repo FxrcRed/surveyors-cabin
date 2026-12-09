@@ -243,11 +243,12 @@ float ccN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ccHa
 // color & relief seamlessly across the outer edge, and add dark icy frozen slush right along the water lip.
 // IMPORTANT: Never patch brook_bank (it shares ground.material / base_forest_leaves_02 which sits at 12 samplers!).
 function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) {
+  const forestFloor = brookGroup.getObjectByName('brook_bank').material;
   brookGroup.traverse(o => {
     if (!o.isMesh || !o.material) return;
     // Ensure ALL non-ground brook meshes (brook_soil, d2_rag, crate, wheel, etc.) use the sky envMap
     for (const mat of [].concat(o.material)) {
-      if (mat?.isMeshStandardMaterial && o.name !== 'brook_water' && o.name !== 'brook_bank' && envMap && mat.envMap !== envMap) {
+      if (mat?.isMeshStandardMaterial && o.name !== 'brook_water' && mat !== forestFloor && envMap && mat.envMap !== envMap) {
         mat.envMap = envMap;
         mat.envMapIntensity = scene.environmentIntensity;
         mat.needsUpdate = true;
@@ -256,10 +257,35 @@ function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) 
     }
     if (o.name !== 'brook_soil' || o.material.userData?.hqSoilPatched) return;
     o.material.userData.hqSoilPatched = true;
+    // Draw the same forest material underneath the silt. Its UVs, wetness, snow and
+    // lighting then match the adjoining bank exactly at either irregular strip edge.
+    const floor = new THREE.Mesh(o.geometry, forestFloor);
+    floor.name = 'brook_soil_underlay';
+    floor.userData.noHL = true;
+    floor.receiveShadow = true;
+    floor.layers.set(OUT_LAYER);
+    floor.raycast = () => {};
+    brookGroup.add(floor);
+    const edge = o.geometry.getAttribute('aE'), ix = o.geometry.index.array;
+    // Each strip triangle connects adjacent rows, even when the winding is reversed.
+    const columns = Math.max(ix[0], ix[1], ix[2]) - Math.min(ix[0], ix[1], ix[2]);
+    const fade = new Float32Array(edge.count);
+    for (let start = 0; start < edge.count; start += columns) {
+      for (let j = 0; j < columns; j++) {
+        const lip = edge.getX(start + (j < columns / 2 ? 0 : columns - 1));
+        fade[start + j] = (edge.getX(start + j) + 0.24) / (lip + 0.24);
+      }
+    }
+    o.geometry.setAttribute('aSoilFade', new THREE.BufferAttribute(fade, 1));
     const mat = o.material;
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -1;
+    mat.polygonOffsetUnits = -1;
     const prev = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey?.() || 'soil';
-    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v4';
+    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v5';
     mat.onBeforeCompile = function (sh, r) {
       if (prev) prev.call(this, sh, r);
       sh.uniforms.uSoilColor = { value: textures.mud.diff };
@@ -267,13 +293,13 @@ function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) 
       sh.uniforms.uSoilRough = { value: textures.mud.rough };
       sh.uniforms.uSoilSnow = cover.uSnow;
       sh.uniforms.uSoilWet = cover.uWet;
-      sh.vertexShader = 'varying vec3 vBsW, vBsN;\n' + sh.vertexShader
+      sh.vertexShader = 'attribute float aSoilFade; varying float vSoilFade; varying vec3 vBsW;\n' + sh.vertexShader
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vBsW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-          vBsN = normalize(mat3(modelMatrix) * objectNormal);`);
+          vBsW = transformed;
+          vSoilFade = aSoilFade;`);
       sh.fragmentShader = `uniform sampler2D uSoilColor, uSoilNor, uSoilRough;
 uniform float uSoilSnow, uSoilWet;
-varying vec3 vBsW, vBsN;
+varying vec3 vBsW; varying float vSoilFade;
 ` + sh.fragmentShader
         .replace('#include <lights_physical_fragment>', `{
           // Match exact 2K woodland soil UV tiling & dual-rotation of wetGround so brook_soil continues the forest floor!
@@ -283,6 +309,8 @@ varying vec3 vBsW, vBsN;
           float wSnow = smoothstep(0.15, 0.72, uSoilSnow);
           float nBreak = 0.5 + 0.5 * sin(vBsW.x * 2.1 + vBsW.z * 1.7) * cos(vBsW.z * 3.1 - vBsW.x * 2.3);
           float nFine = 0.5 + 0.5 * sin(vBsW.x * 7.4 - vBsW.z * 6.1) * cos(vBsW.z * 8.9 + vBsW.x * 5.3);
+          float upperBlend = smoothstep(0.06 + 0.10 * nFine, 0.90 + 0.10 * nBreak, vSoilFade);
+          diffuseColor.a *= 1.0 - upperBlend;
           float altW = mix(0.22, 0.62, nBreak);
           vec3 soilScan = mix(texture2D(uSoilColor, sUV).rgb, texture2D(uSoilColor, sUV2).rgb, altW) * (0.78 + 0.42 * nBreak);
           vec3 sNor = mix(texture2D(uSoilNor, sUV).xyz * 2.0 - 1.0, texture2D(uSoilNor, sUV2).xyz * 2.0 - 1.0, altW);
@@ -291,7 +319,6 @@ varying vec3 vBsW, vBsN;
           // All-weather organic bank transition: textured wet dark silt/pebbles near water -> boreal humus/moss matching ground.
           float dryK = 1.0 - wSnow;
           if (dryK > 0.001) {
-            float upperBlend = smoothstep(0.06 + 0.08 * nFine, 0.36 + 0.12 * nBreak, vE);
             vec3 darkEarth = soilScan * vec3(0.58, 0.48, 0.37) * 0.60;
             vec3 deepMoss = soilScan * vec3(0.36, 0.44, 0.30) * 0.56 + vec3(0.004, 0.007, 0.003);
             vec3 forestMatch = mix(darkEarth, deepMoss, smoothstep(0.26, 0.78, nBreak * 0.62 + nFine * 0.38) * 0.72);
@@ -322,70 +349,92 @@ varying vec3 vBsW, vBsN;
   });
 }
 
-// Scatter angular frost-crusted ice rocks along the waterwheel brook banks to break up hard ribbon edges!
-function addBrookEdgeRocks(host, wheel, rockGeo, cover, textures, envMap, exterior) {
-  if (!rockGeo || host.userData.hqEdgeRocks) return;
-  host.userData.hqEdgeRocks = true;
+// Seat the stones on the actual bank triangles, including after a Day-3 world shift.
+function addBrookEdgeRocks(brookGroup, rockGeo, cover, textures, envMap, exterior) {
+  const brook = window.__brook;
+  if (!rockGeo || !brook?.pts?.length || !brook.bed?.length || brookGroup.userData.hqEdgeRocks) return;
   const R = makeRng(307);
-  const ay = wheel.position.y;
-  const waterY = ay - 0.52;
 
   const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5156,
+    color: 0xffffff,
     roughness: 0.52,
-    metalness: 0.05,
+    metalness: 0,
     envMap,
   });
-  rockMat.customProgramCacheKey = () => 'hq-brook-edge-ice-rock-v1';
+  rockMat.customProgramCacheKey = () => 'hq-brook-shore-rock-v2';
   rockMat.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = cover.uSnow;
     sh.uniforms.uRNor = { value: textures.mud.nor_gl };
     sh.vertexShader = 'varying vec3 vERW, vERN;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 wp = instanceMatrix * vec4(transformed, 1.0);
-        vERW = (modelMatrix * wp).xyz;
-        vERN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);`);
+        vERW = wp.xyz;
+        vERN = inverseTransformDirection(transformedNormal, viewMatrix);`);
     sh.fragmentShader = 'uniform float uSnow;\nuniform sampler2D uRNor;\nvarying vec3 vERW, vERN;\n' + sh.fragmentShader
       .replace('#include <lights_physical_fragment>', `{
         vec3 n = normalize(vERN);
         vec3 dn = texture2D(uRNor, vERW.xz * 1.1).xyz * 2.0 - 1.0;
         float wetEdge = 1.0 - smoothstep(-0.1, 0.55, n.y);
         float snowCap = smoothstep(0.48, 0.86, n.y + 0.14 * dn.x) * smoothstep(0.18, 0.82, uSnow);
-        diffuseColor.rgb = mix(diffuseColor.rgb * (0.36 + 0.36 * (0.5 + 0.5 * dn.y)), vec3(0.56, 0.62, 0.74), snowCap * 0.72);
-        vec3 rp = mat3(viewMatrix) * vec3(dn.x, dn.y * 0.4, dn.x);
-        normal = normalize(normal + 0.85 * (rp - normal * dot(normal, rp)));
-        roughnessFactor = mix(0.68, 0.14, wetEdge * 0.88);
+        diffuseColor.rgb = mix(diffuseColor.rgb * (0.79 + 0.18 * dn.y - 0.19 * wetEdge), vec3(0.66, 0.71, 0.78), snowCap);
+        vec3 rp = mat3(viewMatrix) * vec3(dn.x, 0.0, dn.y);
+        normal = normalize(normal + 0.32 * (rp - normal * dot(normal, rp)));
+        roughnessFactor = mix(mix(0.56, 0.24, wetEdge), 0.84, snowCap);
       }
       #include <lights_physical_fragment>`);
   };
   if (exterior) exterior.add(rockMat);
 
-  // Place a few sparse, deeply embedded wet creek stones breaking up bank edges naturally (never a neat row!)
-  const specs = [
-    [-1.18, waterY - 0.05, -3.4, 0.38, 0.14, 0.32, 0.7],
-    [-1.02, waterY - 0.06, -1.9, 0.28, 0.12, 0.24, 2.3],
-    [ 1.15, waterY - 0.05, -2.7, 0.34, 0.13, 0.28, 1.4],
-    [ 1.28, waterY - 0.06,  1.6, 0.32, 0.12, 0.26, 3.9],
-    [-1.12, waterY - 0.05,  2.4, 0.36, 0.14, 0.30, 5.1],
-    [ 1.05, waterY - 0.06,  3.5, 0.26, 0.11, 0.24, 0.4],
-    [-1.35, waterY - 0.04, -4.5, 0.42, 0.16, 0.34, 2.9],
-  ];
-  const im = new THREE.InstancedMesh(rockGeo, rockMat, specs.length);
-  const o = new THREE.Object3D();
-  specs.forEach(([x, y, z, sx, sy, sz, yaw], i) => {
-    o.position.set(x, y, z);
-    o.rotation.set((R() - 0.5) * 0.25, yaw, (R() - 0.5) * 0.25);
-    o.scale.set(sx, sy, sz);
-    o.updateMatrix();
-    im.setMatrixAt(i, o.matrix);
-  });
+  const pts = brook.pts, crossing = pts.findIndex(p => p[2] >= brook.sc);
+  const im = new THREE.InstancedMesh(rockGeo, rockMat, 160);
+  im.name = 'hq_brook_shore_stones';
+  const stone = new THREE.Object3D(), tint = new THREE.Color();
+  const colors = [0x51575b, 0x575450, 0x61584e, 0x474c51, 0x66615a];
+  const ray = new THREE.Raycaster();
+  ray.layers.set(OUT_LAYER);
+  ray.firstHitOnly = true;
+  ray.ray.direction.set(0, -1, 0);
+  brookGroup.updateWorldMatrix(true, true);
+  let count = 0;
+  for (const side of [-1, 1]) {
+    // Forty pockets on each bank, with forty extra pebbles unevenly divided among them.
+    const extras = new Uint8Array(40);
+    for (let i = 0; i < 40; i++) extras[Math.floor(R() * extras.length)]++;
+    for (let j = 0; j < extras.length; j++) {
+      const row = j < 24 ? 2 + (j + R()) / 24 * (pts.length - 10)
+        : crossing - 18 + (j - 24 + R()) / 16 * 50;
+      const offset = -0.12 + 1.02 * R();
+      for (let k = 0; k <= extras[j]; k++) {
+        const at = THREE.MathUtils.clamp(row + (k ? (R() - 0.5) * 1.45 : 0), 1, pts.length - 2);
+        const i = Math.floor(at), f = at - i, a = pts[i], b = pts[i + 1];
+        const along = col => THREE.MathUtils.lerp(a[col], b[col], f);
+        const radius = k ? 0.075 + 0.11 * R() : 0.17 + 0.40 * R() ** 2;
+        const edge = offset + (k ? (R() - 0.5) * 0.66 : 0);
+        const d = side * (along(3) + (Math.abs(along(2) - brook.sc) < 1.5 ? Math.max(edge, radius) : edge));
+        const x = along(0) + along(6) * d, z = along(1) - along(5) * d;
+        brookGroup.localToWorld(ray.ray.origin.set(x, 32, z));
+        const hit = ray.intersectObjects(brook.bed, false)[0];
+        if (!hit) continue;
+        stone.position.copy(brookGroup.worldToLocal(hit.point));
+        const height = radius * (0.34 + 0.36 * R());
+        stone.position.y -= height * (0.24 + 0.24 * R());
+        stone.rotation.set((R() - 0.5) * 0.32, R() * Math.PI * 2, (R() - 0.5) * 0.25);
+        stone.scale.set(radius * (1.0 + 0.35 * R()), height, radius * (0.67 + 0.42 * R()));
+        stone.updateMatrix();
+        im.setMatrixAt(count, stone.matrix);
+        im.setColorAt(count++, tint.setHex(colors[Math.floor(R() * colors.length)]));
+      }
+    }
+  }
+  im.count = count;
   im.computeBoundingSphere();
   im.castShadow = true;
   im.receiveShadow = true;
   im.userData.noHL = true;
   im.raycast = () => {};
   im.layers.set(OUT_LAYER);
-  host.add(im);
+  brookGroup.add(im);
+  brookGroup.userData.hqEdgeRocks = true;
 }
 
 // Build detailed individual-plank crate lid, battens, corner trim, iron bands, conforming red wool cloth & bank rocks.
@@ -399,9 +448,9 @@ function buildDetailedCrateOverlays(brookGroup, wheel, woodMat, cover, textures,
   wheel.castShadow = true;
   wheel.receiveShadow = true;
 
-  // 2) Seamless brook_soil sky-env & slush blend + sparse natural bank boulders
+  // 2) Blend the silt into the forest floor and embed stones along both banks.
   enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior);
-  addBrookEdgeRocks(host, wheel, rockGeo, cover, textures, envMap, exterior);
+  addBrookEdgeRocks(brookGroup, rockGeo, cover, textures, envMap, exterior);
 
   const staticMesh = host.children.find(c => c.isMesh && c !== wheel && c.material === wheel.material);
   if (!staticMesh) return true;

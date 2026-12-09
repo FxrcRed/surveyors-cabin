@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { scene } from './core.js';
-import { terrainH } from './terrain.js';
+import { brookAt, terrain, terrainH } from './terrain.js';
 
 const OUT_LAYER = 5;
 const clamp = THREE.MathUtils.clamp;
@@ -44,7 +44,7 @@ function fbm3(x, y, z) {
 }
 
 // 512x512 crisp woodland shrub sprig atlas.
-// Uses bright sage-neutral tones (~170-240) so multiplying by dark BUSHES instanceColor never crushes to black!
+// Gray-green leaves retain the per-instance woodland tint.
 function makeShrubTexture(anisotropy) {
   const N = 512;
   const c = document.createElement('canvas');
@@ -56,7 +56,7 @@ function makeShrubTexture(anisotropy) {
   function drawTwig(x0, y0, ang, len, w, depth) {
     const x1 = x0 + Math.cos(ang) * len;
     const y1 = y0 + Math.sin(ang) * len;
-    g.strokeStyle = depth === 0 ? '#746652' : '#857760';
+    g.strokeStyle = depth === 0 ? '#655d55' : '#797166';
     g.lineWidth = w;
     g.lineCap = 'round';
     g.beginPath();
@@ -78,10 +78,9 @@ function makeShrubTexture(anisotropy) {
         g.translate(lx, ly);
         g.rotate(la);
         const shade = 0.76 + 0.24 * t + (R() - 0.5) * 0.16;
-        // Keep texture bright neutral-cool leaf value since BUSHES instanceColor supplies the dark boreal green tint.
-        const r = Math.round(clamp(182 * shade + (R() - 0.5) * 16, 128, 226));
-        const gr = Math.round(clamp(206 * shade + (R() - 0.5) * 16, 148, 242));
-        const b = Math.round(clamp(166 * shade + (R() - 0.5) * 14, 114, 210));
+        const r = Math.round(157 * shade + (R() - 0.5) * 12);
+        const gr = Math.round(169 * shade + (R() - 0.5) * 12);
+        const b = Math.round(151 * shade + (R() - 0.5) * 10);
         g.fillStyle = `rgb(${r},${gr},${b})`;
         g.beginPath();
         g.moveTo(0, 0);
@@ -89,7 +88,7 @@ function makeShrubTexture(anisotropy) {
         g.bezierCurveTo(ll * 0.74, lw * 0.75, ll * 0.32, lw, 0, 0);
         g.closePath();
         g.fill();
-        g.strokeStyle = 'rgba(162,184,142,0.18)';
+        g.strokeStyle = 'rgba(145,155,139,0.18)';
         g.lineWidth = 1.0;
         g.beginPath();
         g.moveTo(2, 0);
@@ -120,7 +119,7 @@ function makeShrubTexture(anisotropy) {
     const la = a + (R() - 0.5) * 0.9;
     const ll = 12 + 16 * R();
     const s = 0.78 + 0.22 * R();
-    g.strokeStyle = `rgb(${Math.round(172 * s)},${Math.round(196 * s)},${Math.round(156 * s)})`;
+    g.strokeStyle = `rgb(${Math.round(148 * s)},${Math.round(161 * s)},${Math.round(145 * s)})`;
     g.lineWidth = 2.6 + R() * 2.2;
     g.beginPath();
     g.moveTo(x, y);
@@ -153,7 +152,7 @@ function makeGroundCoverAtlas(anisotropy) {
     const len = 172 + R() * 50;
     const x0 = H * 0.5 + (f - 2) * 10, y0 = H - 8;
     const x1 = x0 + Math.cos(a) * len, y1 = y0 + Math.sin(a) * len;
-    g.strokeStyle = '#3d4c2a';
+    g.strokeStyle = '#394d38';
     g.lineWidth = 3.0;
     g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
     for (let i = 2; i <= 15; i++) {
@@ -163,7 +162,7 @@ function makeGroundCoverAtlas(anisotropy) {
       for (const s of [-1, 1]) {
         const pa = a + s * 1.12;
         const sh = 0.76 + 0.34 * t + (R() - 0.5) * 0.14;
-        g.fillStyle = `rgb(${Math.round(78 * sh)},${Math.round(108 * sh)},${Math.round(52 * sh)})`;
+        g.fillStyle = `rgb(${Math.round(72 * sh)},${Math.round(108 * sh)},${Math.round(76 * sh)})`;
         g.beginPath();
         g.ellipse(px + Math.cos(pa) * span * 0.5, py + Math.sin(pa) * span * 0.5, span * 0.54, 4.8 * (1 - 0.35 * t), pa, 0, Math.PI * 2);
         g.fill();
@@ -193,11 +192,11 @@ function makeGroundCoverAtlas(anisotropy) {
         const lw = ll * 0.52;
         g.save();
         g.translate(px, py); g.rotate(la);
-        const warm = R() < 0.24;
+        const warm = R() < 0.14;
         const sh = 0.78 + 0.34 * t;
         g.fillStyle = warm
-          ? `rgb(${Math.round(124 * sh)},${Math.round(98 * sh)},${Math.round(54 * sh)})`
-          : `rgb(${Math.round(74 * sh)},${Math.round(104 * sh)},${Math.round(54 * sh)})`;
+          ? `rgb(${Math.round(92 * sh)},${Math.round(92 * sh)},${Math.round(64 * sh)})`
+          : `rgb(${Math.round(68 * sh)},${Math.round(98 * sh)},${Math.round(68 * sh)})`;
         g.beginPath();
         g.moveTo(0, 0);
         g.bezierCurveTo(ll * 0.25, -lw, ll * 0.78, -lw * 0.7, ll, 0);
@@ -213,6 +212,7 @@ function makeGroundCoverAtlas(anisotropy) {
   // Q2 (Bottom-Left): Sparse wet fallen leaves & fine twigs (natural spacing, never a solid dark blotch!)
   g.save();
   g.translate(0, H);
+  g.scale(0.5, 1);
   g.beginPath(); g.rect(0, 0, H, H); g.clip();
   for (let i = 0; i < 4; i++) {
     const x0 = 40 + R() * 170, y0 = 40 + R() * 170;
@@ -248,6 +248,20 @@ function makeGroundCoverAtlas(anisotropy) {
   }
   g.restore();
 
+  // The other half of the litter tile holds a low, irregular cushion of bank moss.
+  g.save();
+  g.translate(0.75 * H, 1.5 * H);
+  for (let i = 0; i < 460; i++) {
+    const a = R() * 2 * Math.PI, d = Math.sqrt(R());
+    const x = Math.cos(a) * d * 47, y = Math.sin(a) * d * 87;
+    const light = 0.70 + R() * 0.45 + 0.12 * Math.cos(a);
+    g.fillStyle = `rgb(${Math.round(79 * light)},${Math.round(92 * light)},${Math.round(59 * light)})`;
+    g.beginPath();
+    g.ellipse(x, y, 2 + R() * 4, 4 + R() * 7, a, 0, 2 * Math.PI);
+    g.fill();
+  }
+  g.restore();
+
   // Q3 (Bottom-Right): Fine woodland grass & dry sedge tufts
   g.save();
   g.translate(H, H);
@@ -261,8 +275,8 @@ function makeGroundCoverAtlas(anisotropy) {
     const dry = R() < 0.32;
     const sh = 0.78 + 0.36 * R();
     g.fillStyle = dry
-      ? `rgb(${Math.round(126 * sh)},${Math.round(108 * sh)},${Math.round(64 * sh)})`
-      : `rgb(${Math.round(74 * sh)},${Math.round(108 * sh)},${Math.round(56 * sh)})`;
+      ? `rgb(${Math.round(146 * sh)},${Math.round(119 * sh)},${Math.round(77 * sh)})`
+      : `rgb(${Math.round(81 * sh)},${Math.round(110 * sh)},${Math.round(74 * sh)})`;
     g.beginPath();
     g.moveTo(x0 - w, y0);
     g.quadraticCurveTo(x0 + lean * 0.45 - w * 0.4, y0 - ht * 0.6, x0 + lean, y0 - ht);
@@ -365,8 +379,7 @@ function makeHQBushGeometry(seed = 17) {
   return g;
 }
 
-// Natural fractured granite boulder geometry: high-res sphere carved by planar cleavage fractures + ridged rock strata
-// (neither faceted low-poly icosahedron nor smooth play-doh lump!).
+// Gently beveled shoulders and broad, water-worn tops.
 function makeHQRockGeometry(seed = 11) {
   const g = new THREE.SphereGeometry(1, 36, 26);
   const p = g.attributes.position;
@@ -382,9 +395,9 @@ function makeHQRockGeometry(seed = 11) {
   const s1 = seed * 3.17, s2 = seed * 7.41, s3 = seed * 11.23;
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const dir = v.clone().normalize();
+    const dir = v.normalize();
     // Soft-min plane carving produces authentic rock facets with organic weathered bevels
-    let r = 1.18;
+    let r = 1.05;
     for (let k = 0; k < planes.length; k++) {
       const [nx, ny, nz, d0] = planes[k];
       const dot = dir.x * nx + dir.y * ny + dir.z * nz;
@@ -397,9 +410,9 @@ function makeHQRockGeometry(seed = 11) {
     }
     const n1 = fbm3(dir.x * 2.2 + s1, dir.y * 2.4 + s2, dir.z * 2.2 + s3);
     const crag = 1.0 - Math.abs(vnoise3(dir.x * 4.8 + s2, dir.y * 5.2 + s3, dir.z * 4.8 + s1) * 2 - 1);
-    r = r * (0.86 + 0.22 * n1 + 0.08 * crag * crag);
-    const yScale = dir.y < 0 ? 0.74 : 0.90;
-    p.setXYZ(i, dir.x * r, dir.y * r * yScale, dir.z * r);
+    r *= 0.96 + 0.09 * n1 + 0.018 * crag * crag;
+    const y = Math.tanh(1.5 * dir.y) * (dir.y < 0 ? 0.78 : 0.95);
+    p.setXYZ(i, dir.x * r, y * r, dir.z * r);
   }
   g.computeVertexNormals();
   g.computeBoundingSphere();
@@ -448,7 +461,7 @@ function makeHQBushMaterial(shrubTex, cover, envMap) {
           float smoothN = 0.5 + 0.5 * sin(vHBWorld.x * 3.8 + vHBWorld.z * 3.2) * cos(vHBWorld.y * 4.4 - vHBWorld.x * 2.7);
           float fineN = 0.5 + 0.5 * sin(vHBWorld.x * 11.2 - vHBWorld.z * 9.5 + vHBWorld.y * 8.1);
           // Unified deep cool-boreal shrub foliage matching HQ spruce reflectance (compensating for dark BUSHES instanceColor so shrubs never crush to black!).
-          diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.012, 0.018, 0.011)) * mix(vec3(1.85, 2.05, 1.72), vec3(2.45, 2.65, 2.15), smoothN);
+          diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.012, 0.018, 0.011)) * mix(vec3(1.08, 1.12, 0.98), vec3(1.42, 1.46, 1.24), smoothN);
           diffuseColor.rgb *= 1.0 - 0.20 * uWet;
           // Soft puffy snow pillows resting ONLY on rounded upward-facing dome tops (rich dark pine green underneath!)
           float domeTop = smoothstep(0.50, 0.92, wn.y + 0.22 * (smoothN - 0.52) + 0.10 * (fineN - 0.5));
@@ -487,32 +500,32 @@ function enhanceRockMaterial(mat, cover, textures, envMap) {
     sh.uniforms.uRockRough = { value: textures.mud.rough };
     sh.uniforms.uHQSnow = cover.uSnow;
     sh.uniforms.uHQWet = cover.uWet;
-    sh.vertexShader = 'varying vec3 vRockW, vRockN;\n' + sh.vertexShader
+    sh.vertexShader = 'varying vec3 vRockW, vRockN; varying float vRockHeight;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 rkWp = vec4(transformed, 1.0);
-        mat3 rkNm = mat3(modelMatrix);
         #ifdef USE_INSTANCING
           rkWp = instanceMatrix * rkWp;
-          rkNm = rkNm * mat3(instanceMatrix);
         #endif
         vRockW = (modelMatrix * rkWp).xyz;
-        vRockN = normalize(rkNm * objectNormal);`);
+        vRockHeight = transformed.y;
+        vRockN = inverseTransformDirection(transformedNormal, viewMatrix);`);
     sh.fragmentShader = `uniform sampler2D uRockNor, uRockRough;
 uniform float uHQSnow, uHQWet;
 varying vec3 vRockW, vRockN;
+varying float vRockHeight;
 ` + sh.fragmentShader
       .replace('#include <lights_physical_fragment>', `{
         vec3 rn = normalize(vRockN);
         vec2 ruv = abs(rn.y) > 0.6 ? vRockW.xz * 0.95 : vec2(vRockW.x + vRockW.z, vRockW.y) * 0.95;
         vec3 rDetail = texture2D(uRockNor, ruv).xyz * 2.0 - 1.0;
         float rRough = texture2D(uRockRough, ruv).r;
-        // Organic thick snow cap sitting gently across top 60%, while deep damp forest moss hugs lower rock flanks!
         float mossWave = 0.5 + 0.5 * sin(vRockW.x * 2.9 + vRockW.z * 2.4) * cos(vRockW.z * 3.6 - vRockW.y * 4.1);
-        float mossMask = smoothstep(-0.22, 0.52, rn.y) * (1.0 - smoothstep(0.56, 0.88, rn.y) * uHQSnow)
-          * smoothstep(0.22, 0.72, mossWave * 0.65 + (1.0 - rRough) * 0.45);
-        vec3 darkRock = diffuseColor.rgb * (0.48 + 0.44 * rRough);
-        vec3 wetMoss = vec3(0.075, 0.145, 0.036) * (0.72 + 0.56 * mossWave);
-        diffuseColor.rgb = mix(darkRock, wetMoss, mossMask * 0.88);
+        float mossMask = smoothstep(0.58, 0.90, rn.y)
+          * smoothstep(0.56, 0.85, mossWave * 0.7 + (1.0 - rRough) * 0.3);
+        float waterline = 1.0 - smoothstep(-0.12, 0.18, vRockHeight + 0.08 * (rRough - 0.5));
+        vec3 darkRock = vec3(0.15, 0.155, 0.152) * (0.65 + 0.55 * rRough);
+        vec3 wetMoss = vec3(0.074, 0.083, 0.052) * (0.78 + 0.35 * mossWave);
+        diffuseColor.rgb = mix(darkRock, wetMoss, mossMask * 0.38) * (1.0 - 0.38 * waterline);
         float capEdge = smoothstep(0.26, 0.64, rn.y + 0.22 * (mossWave - 0.45) + 0.14 * (rRough - 0.5));
         float snowCap = smoothstep(0.08, 0.78, uHQSnow) * capEdge;
         vec3 capCol = mix(vec3(0.76, 0.83, 0.94), vec3(0.96, 0.98, 1.0), smoothstep(0.42, 0.90, rn.y));
@@ -520,6 +533,7 @@ varying vec3 vRockW, vRockN;
         vec3 rkPerturb = mat3(viewMatrix) * (abs(rn.y) > 0.6 ? vec3(rDetail.x, 0.0, rDetail.y) : vec3(rDetail.x, rDetail.y, rDetail.x));
         normal = normalize(normal + mix(0.85, 0.30, snowCap) * (rkPerturb - normal * dot(normal, rkPerturb)));
         roughnessFactor = mix(0.66 + 0.28 * rRough, 0.36 + 0.22 * rRough, uHQWet);
+        roughnessFactor = mix(roughnessFactor, 0.20 + 0.12 * rRough, waterline);
         roughnessFactor = mix(roughnessFactor, 0.62 + 0.18 * rRough, snowCap);
       }
       #include <lights_physical_fragment>`);
@@ -534,7 +548,8 @@ function makeClusterGeo(quadrants, cards, radius, height, bend, seed, flat = fal
 
   for (let i = 0; i < cards; i++) {
     const qIdx = quadrants[i % quadrants.length];
-    const u0 = (qIdx % 2) * 0.5, u1 = u0 + 0.5;
+    const splitTile = qIdx === 2 || qIdx === 4;
+    const u0 = qIdx === 4 ? 0.25 : (qIdx % 2) * 0.5, u1 = u0 + (splitTile ? 0.25 : 0.5);
     const v0 = qIdx < 2 ? 0.5 : 0.0, v1 = v0 + 0.5;
 
     const a = (i / cards) * Math.PI * 2 + (R() - 0.5) * 0.7;
@@ -598,35 +613,41 @@ function makeClusterGeo(quadrants, cards, radius, height, bend, seed, flat = fal
   return g;
 }
 
-// Build an exact spatial distance checker against the actual cobblestone mesh vertices + pathClear.
-function makeCobbleClearance(layers) {
-  const samples = [];
-  const stoneLayer = layers?.get?.('base_path_stone');
-  if (stoneLayer) {
-    stoneLayer.updateWorldMatrix(true, true);
-    const v = new THREE.Vector3();
-    stoneLayer.traverse(o => {
-      if (!o.isMesh || !o.geometry?.attributes?.position) return;
-      const p = o.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(p.count / 240));
-      for (let i = 0; i < p.count; i += step) {
-        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-        samples.push([v.x, v.z]);
-      }
-    });
+// Use the actual stone bounds at the door and the width of the cobble ribbon beyond it.
+function makeCobbleClearance(layers, path) {
+  const boxes = [];
+  const stoneLayer = layers?.get('base_path_stone');
+  stoneLayer?.traverse(o => {
+    if (o.isMesh) boxes.push(new THREE.Box3().setFromObject(o));
+  });
+  const core = layers?.get('path_core');
+  let halfWidth = 0.58;
+  if (core) {
+    const box = new THREE.Box3().setFromObject(core);
+    boxes.push(box);
+    halfWidth = (box.max.x - box.min.x) * 0.5;
   }
-  const pts = window.cabin?.terrain?.pathClear;
-  if (pts && pts.length > 2) {
-    const lim = Math.min(pts.length, 32);
-    for (let i = 0; i < lim; i++) samples.push([pts[i][0], pts[i][1]]);
+  const segments = [];
+  for (let i = 1; i < path.length; i++) {
+    const [x, z] = path[i - 1], [endX, endZ] = path[i];
+    if (Math.hypot(x, z) > 32) continue;
+    const dx = endX - x, dz = endZ - z;
+    segments.push([x, z, dx, dz, dx * dx + dz * dz || 1]);
   }
+  // Allow for the renderer's irregular edge and its transparent feather.
+  const ribbonRadius = halfWidth * 1.2 + 0.30;
   return (x, z) => {
-    let best = 999;
-    for (let i = 0; i < samples.length; i++) {
-      const d = Math.hypot(x - samples[i][0], z - samples[i][1]);
-      if (d < best) best = d;
+    let best = Infinity;
+    for (const box of boxes) {
+      best = Math.min(best, Math.hypot(Math.max(box.min.x - x, 0, x - box.max.x),
+        Math.max(box.min.z - z, 0, z - box.max.z)));
     }
-    return best;
+    let pathSq = Infinity;
+    for (const [px, pz, dx, dz, lenSq] of segments) {
+      const t = clamp(((x - px) * dx + (z - pz) * dz) / lenSq, 0, 1);
+      pathSq = Math.min(pathSq, (x - px - t * dx) ** 2 + (z - pz - t * dz) ** 2);
+    }
+    return Math.min(best, Math.sqrt(pathSq) - ribbonRadius);
   };
 }
 
@@ -634,7 +655,8 @@ function buildYardGroundCover(groundY, cover, envMap, layers) {
   const group = new THREE.Group();
   group.name = 'hq_yard_groundcover';
   const atlas = makeGroundCoverAtlas(4);
-  const distToStone = makeCobbleClearance(layers);
+  const yardTerrain = window.cabin?.terrain;
+  const distToStone = makeCobbleClearance(layers, yardTerrain?.pathClear ?? []);
 
   function makeFoliageMat(snowFadeStart, snowFadeEnd, key) {
     const m = new THREE.MeshStandardMaterial({
@@ -687,91 +709,98 @@ function buildYardGroundCover(groundY, cover, envMap, layers) {
   const o = new THREE.Object3D();
   const c = new THREE.Color();
 
-  const insideCabin = (x, z) => x > -2.35 && x < 2.35 && z > -2.25 && z < 2.25;
-  const nearDoorSill = (x, z) => Math.hypot(x, z - 2.35) < 1.35;
-
-  // 1) Restrained woodland ferns/herbs: keep the front yard & cobble path open and clean,
-  // cluster herbs naturally at far-left foreground framing, cabin base edges, and mid-ground borders.
-  const herbPts = [];
-  for (let i = 0; i < 420 && herbPts.length < 135; i++) {
-    const r = 3.2 + Math.pow(R(), 0.75) * 12.5;
-    const a = R() * Math.PI * 2;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r + 1.5;
-    if (insideCabin(x, z) || nearDoorSill(x, z)) continue;
-    // Keep front dirt apron between camera (-5.2, 8.2) and cabin (-0.4, 2.2) clean & uncluttered
-    if (x > -4.6 && x < 1.8 && z > 2.2 && z < 7.6) continue;
-    const pd = distToStone(x, z);
-    if (pd < 1.05) continue;
-    const cl = vnoise3(x * 0.32 + 3.1, 0, z * 0.32 - 1.7);
-    if (cl < 0.56 && R() > 0.14) continue;
-    herbPts.push([x, z, 0.45 + R() * 0.55]);
+  // Sample the creek by distance to the local water edge, on both sides of every bend.
+  const banks = [], edges = [], roots = [];
+  for (let x = -28; x <= 28; x++) for (let z = -28; z <= 28; z++) {
+    if (Math.hypot(x, z) > 28) continue;
+    const q = brookAt(x, z, 4);
+    if (q.d - q.w > 0.05 && q.d - q.w < 1.4) banks.push([x, z]);
+    const d = distToStone(x, z);
+    if (d >= 0.52 && d < 1.9) edges.push([x, z]);
   }
-  // Natural low broadleaf framing at bottom-left foreground (matches target 01 left edge!)
-  for (let i = 0; i < 24; i++) {
-    const x = -7.6 + R() * 2.5;
-    const z = 4.6 + R() * 3.0;
-    herbPts.push([x, z, 0.95 + R() * 0.65]);
-  }
-  // A few delicate low herbs hugging the cabin west corner & far side of cobble walk
-  for (let i = 0; i < 28; i++) {
-    const x = 1.6 + R() * 6.0;
-    const z = 1.2 + R() * 5.6;
-    if (insideCabin(x, z)) continue;
-    const pd = distToStone(x, z);
-    if (pd < 0.95 || pd > 2.6) continue;
-    herbPts.push([x, z, 0.42 + R() * 0.42]);
+  const treeXZ = yardTerrain?.TREE_XZ ?? [];
+  for (let i = 0; i < treeXZ.length; i += 2) {
+    const x = treeXZ[i] + terrain.ox, z = treeXZ[i + 1] + terrain.oz;
+    if (Math.hypot(x, z) < 29) roots.push([x, z]);
   }
 
-  const herbGeo = makeClusterGeo([0, 1, 3], 3, 0.38, 0.25, 0.34, 71, false);
+  const herbs = [], litter = [], moss = [];
+  function scatter(points, total, anchors, spread, bankOnly = false) {
+    if (anchors && !anchors.length) return;
+    for (let tries = 0; points.length < total && tries < total * 30; tries++) {
+      const [cx, cz] = anchors ? anchors[Math.floor(R() * anchors.length)] : [0, 0];
+      const a = R() * 2 * Math.PI, d = spread * Math.sqrt(R());
+      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+      const r = Math.hypot(x, z);
+      if (r < 2.6 || r > 28) continue;
+      // Include the card footprint so tips and litter stay outside the worn earth and stones.
+      const width = 0.42 + R() * 0.62, pad = width * 0.66;
+      if (Math.abs(x) <= 2.35 + pad && Math.abs(z) <= 2.25 + pad) continue;
+      if (x >= -3.4 - pad && x <= 2.8 + pad && z >= 2.0 - pad && z <= 7.2 + pad) continue;
+      if (distToStone(x, z) < 0.52 + pad) continue;
+      const q = brookAt(x, z, 4), margin = q.d - q.w;
+      if (margin < pad || (bankOnly && margin > 1.4)) continue;
+      const patch = vnoise3(x * 0.29 + 3.1, 0, z * 0.29 - 1.7);
+      if (!anchors && R() > 0.12 + patch * patch) continue;
+      const height = 0.24 + 0.66 * R() ** (bankOnly ? 0.78 : 1.32);
+      points.push([x, z, width, height]);
+    }
+  }
+
+  const footings = [[-2.6, -2], [2.6, -2], [-2.6, 0], [2.6, 0], [0, -2.7]];
+  scatter(herbs, 90, footings, 1.5);
+  scatter(herbs, herbs.length + 260, roots, 2.1);
+  scatter(herbs, herbs.length + 240, edges, 0.85);
+  scatter(herbs, herbs.length + 460, banks, 1.0, true);
+  scatter(herbs, 1750, null, 28);
+  scatter(litter, 860, null, 28);
+  scatter(moss, 200, banks, 0.85, true);
+
   const herbMat = makeFoliageMat(0.24, 0.56, 'hq-yard-herbs-v3');
-  const herbIM = new THREE.InstancedMesh(herbGeo, herbMat, herbPts.length);
-  herbPts.forEach(([x, z, s], i) => {
-    const y = groundY + terrainH(x, z) - 0.02;
-    o.position.set(x, y, z);
-    o.rotation.set((R() - 0.5) * 0.12, R() * Math.PI * 2, (R() - 0.5) * 0.12);
-    o.scale.set(s * (0.85 + 0.3 * R()), s * (0.72 + 0.42 * R()), s * (0.85 + 0.3 * R()));
-    o.updateMatrix();
-    herbIM.setMatrixAt(i, o.matrix);
-    c.setHSL(0.20 + R() * 0.10, 0.10 + R() * 0.12, 0.84 + R() * 0.16, THREE.SRGBColorSpace);
-    herbIM.setColorAt(i, c);
-  });
-  herbIM.computeBoundingSphere();
-  herbIM.receiveShadow = true;
-  herbIM.raycast = () => {};
-  herbIM.layers.set(OUT_LAYER);
-  group.add(herbIM);
-
-  // 2) Delicate scattered wet fallen leaves & twigs across open damp yard & foreground
-  const leafPts = [];
-  for (let i = 0; i < 820 && leafPts.length < 480; i++) {
-    const r = 2.2 + Math.pow(R(), 0.72) * 13.5;
-    const a = R() * Math.PI * 2;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r + 2.2;
-    if (insideCabin(x, z)) continue;
-    const pd = distToStone(x, z);
-    if (pd < 0.72) continue;
-    leafPts.push([x, z, 0.55 + R() * 0.65]);
-  }
-  const leafGeo = makeClusterGeo([2], 1, 0.58, 0.03, 0.0, 93, true);
   const leafMat = makeFoliageMat(0.14, 0.38, 'hq-yard-leaves-v3');
-  const leafIM = new THREE.InstancedMesh(leafGeo, leafMat, leafPts.length);
-  leafPts.forEach(([x, z, s], i) => {
-    const y = groundY + terrainH(x, z) + 0.008;
-    o.position.set(x, y, z);
-    o.rotation.set(0, R() * Math.PI * 2, 0);
-    o.scale.set(s, 1, s);
-    o.updateMatrix();
-    leafIM.setMatrixAt(i, o.matrix);
-    c.setHSL(0.08 + R() * 0.08, 0.14 + R() * 0.12, 0.86 + R() * 0.14, THREE.SRGBColorSpace);
-    leafIM.setColorAt(i, c);
+  function plant(points, geometry, material, flat) {
+    geometry.computeBoundingBox();
+    const top = geometry.boundingBox.max.y;
+    const positions = geometry.attributes.position;
+    let radius = 0;
+    for (let i = 0; i < positions.count; i++) {
+      radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getZ(i)));
+    }
+    const mesh = new THREE.InstancedMesh(geometry, material, points.length);
+    points.forEach(([x, z, width, height], i) => {
+      const wx = x - terrain.ox, wz = z - terrain.oz;
+      const y = groundY + terrainH(wx, wz);
+      o.position.set(x, y + (flat ? 0.009 : -0.012), z);
+      o.rotation.set(0, R() * Math.PI * 2, 0);
+      if (flat) {
+        // Lay wet litter and moss along the bank slope instead of cutting through it.
+        const dx = terrainH(wx + 0.15, wz) - terrainH(wx - 0.15, wz);
+        const dz = terrainH(wx, wz + 0.15) - terrainH(wx, wz - 0.15);
+        slopeNormal.set(-dx, 0.3, -dz).normalize();
+        o.quaternion.premultiply(slopeRotation.setFromUnitVectors(up, slopeNormal));
+      }
+      const scale = width * 0.5 / radius;
+      o.scale.set(scale, flat ? 1 : height / top, scale);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+      c.setHSL(flat ? 0.10 : 0.23, 0.07 + R() * 0.08, 0.82 + R() * 0.18, THREE.SRGBColorSpace);
+      mesh.setColorAt(i, c);
+    });
+    mesh.computeBoundingSphere();
+    mesh.receiveShadow = true;
+    mesh.raycast = () => {};
+    mesh.layers.set(OUT_LAYER);
+    group.add(mesh);
+  }
+  const up = new THREE.Vector3(0, 1, 0), slopeNormal = new THREE.Vector3(), slopeRotation = new THREE.Quaternion();
+  // Separate clump silhouettes, sharing one atlas and one living-foliage material.
+  const types = [[0, 0, 3], [3, 3, 3], [1, 1, 0]];
+  types.forEach((tiles, i) => {
+    plant(herbs.filter((_, j) => j % types.length === i),
+      makeClusterGeo(tiles, 3, 0.44, 0.48, 0.32, 71 + i), herbMat, false);
   });
-  leafIM.computeBoundingSphere();
-  leafIM.receiveShadow = true;
-  leafIM.raycast = () => {};
-  leafIM.layers.set(OUT_LAYER);
-  group.add(leafIM);
+  plant(litter, makeClusterGeo([2], 1, 0.58, 0.03, 0, 93, true), leafMat, true);
+  plant(moss, makeClusterGeo([4], 1, 0.52, 0.02, 0, 94, true), herbMat, true);
 
   group.layers.set(OUT_LAYER);
   scene.add(group);
@@ -1328,7 +1357,7 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
 
   // Natural mossy snowy boulder tucked deep under the left-rear spruces (visible in Shot 08, never intruding on Shot 01 edge!)
   const yardBoulder = new THREE.Mesh(rockGeo, rockMatShared);
-  yardBoulder.position.set(-8.2, groundY + terrainH(-8.2, -3.8) + 0.18, -3.8);
+  yardBoulder.position.set(-8.2, groundY + terrainH(-8.2 - terrain.ox, -3.8 - terrain.oz) + 0.18, -3.8);
   yardBoulder.scale.set(0.66, 0.44, 0.58);
   yardBoulder.rotation.set(0.1, 0.8, -0.05);
   yardBoulder.castShadow = true;
@@ -1347,13 +1376,9 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
   if (exterior) for (const m of yard.materials) exterior.add(m);
   // Register yard groundcover & yardBoulder with OUTDOOR so Day-3 world shifts move them automatically (and align if already shifted!)
   if (Array.isArray(outdoor)) {
-    const shiftedRef = outdoor.find(o => o && (Math.abs(o.position.x) > 1 || Math.abs(o.position.z) > 1));
-    if (shiftedRef) {
-      yard.group.position.x += shiftedRef.position.x;
-      yard.group.position.z += shiftedRef.position.z;
-      yardBoulder.position.x += shiftedRef.position.x;
-      yardBoulder.position.z += shiftedRef.position.z;
-    }
+    yard.group.position.set(-terrain.ox, 0, -terrain.oz);
+    yardBoulder.position.x -= terrain.ox;
+    yardBoulder.position.z -= terrain.oz;
     outdoor.push(yard.group, yardBoulder);
   }
 

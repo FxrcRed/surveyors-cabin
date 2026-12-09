@@ -792,7 +792,7 @@ const FIRE_BASE = [1.4, 0.53, -1.39], FIRE_LIGHT = [1.4, 0.62, -1.3], SMOKE_AT =
 const fire = { k: 1, smoke: 1, t: 0, light: null, mats: [], meshes: [], door: 1 }; // door = 炉门开度（1 开 0 关）
 // 炉火点光源不投影，炉门关着也从铸铁炉身四面照出去 → 按炉门开度调强度，关着只留熏黑玻璃透出的一点（STOVE_GLASS）
 const STOVE_GLASS = 0.07;
-const SMOKE_N = 140, SMOKE_LIFE = 7;
+const SMOKE_N = 180, SMOKE_LIFE = 9.5;
 const smokeU = { uTime: { value: 0 }, uWind: { value: 0 }, uAmt: { value: 1 }, uScale: { value: 1 }, uColor: { value: new THREE.Color() },
   uFogN: { value: 30 }, uFogF: { value: 160 }, uFogC: { value: new THREE.Color() } }; // 自定义着色器不吃 scene.fog，雾自己算
 function setupFire() {
@@ -817,27 +817,40 @@ function setupFire() {
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOKE_N * 3), 3));
   geo.setAttribute('seed', new THREE.BufferAttribute(seed, 2));
   const mat = new THREE.ShaderMaterial({ uniforms: smokeU, transparent: true, depthWrite: false,
-    vertexShader: `uniform float uTime, uWind, uAmt, uScale, uFogN, uFogF; attribute vec2 seed; varying float vA, vFog;
+    vertexShader: `uniform float uTime, uWind, uAmt, uScale, uFogN, uFogF; attribute vec2 seed;
+      varying float vA, vFog, vAge, vTurn;
       void main() {
         float age = fract(uTime / ${SMOKE_LIFE.toFixed(1)} + seed.x), r = seed.y;
-        float w = min(uWind, 6.0), a = r * 6.2832 + age * 3.0;
+        float w = min(uWind, 6.0), a = r * 6.2832 + age * 4.6;
+        float curl = uTime * 0.55 - age * 6.8;
         vec3 p = vec3(${SMOKE_AT.join(', ')});
-        p.y += age * (2.6 + r) / (1.0 + w * 0.08);
-        p.x += w / (1.0 + w * 0.25) * pow(age, 1.3) * 1.6 + (r - 0.5) * 0.1; // 大风不再拉成十米长的横条
-        p.xz += vec2(cos(a), sin(a)) * age * (0.35 + 0.4 * r);
-        p.x += sin(uTime * 0.7 + r * 9.0) * age * 0.25;
+        p.y += age * mix(6.5, 9.0, r);
+        p.x += w / (1.0 + w * 0.20) * pow(age, 1.45) * 2.2;
+        p.xz += age * (vec2(sin(curl), cos(curl * 1.3)) * 0.54
+          + vec2(cos(a), sin(a)) * (0.35 + 0.65 * age));
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = (0.18 + age * 1.3) * uScale / -mv.z;
+        gl_PointSize = (0.25 + age * (1.9 + 0.8 * r)) * uScale / max(0.1, -mv.z);
+        vAge = age;
+        vTurn = a + 0.4 * sin(curl);
         vFog = smoothstep(uFogN, uFogF, -mv.z);
-        vA = uAmt * smoothstep(0.0, 0.08, age) * pow(1.0 - age, 1.6) * 0.38 / (1.0 + w * 0.2) * (1.0 - vFog); // 风大吹散得快
+        vA = 0.60 * uAmt * smoothstep(0.0, 0.025, age) * (1.0 - smoothstep(0.12, 1.0, age)) * (1.0 - vFog * 0.75);
       }`,
-    fragmentShader: `uniform vec3 uColor, uFogC; varying float vA, vFog;
+    fragmentShader: `uniform vec3 uColor, uFogC; varying float vA, vFog, vAge, vTurn;
       void main() {
-        float d = length(gl_PointCoord - 0.5) * 2.0;
-        float a = vA * smoothstep(1.0, 0.2, d);
+        vec2 pc = 2.0 * gl_PointCoord - 1.0;
+        float c = cos(vTurn), s = sin(vTurn);
+        vec2 q = mat2(c, s, -s, c) * pc;
+        float core = 1.0 - smoothstep(0.06, 0.86, length(q * vec2(1.1, 0.95)));
+        float lobeA = 1.0 - smoothstep(0.05, 0.54, length(q - vec2(0.31, 0.17)));
+        float lobeB = 1.0 - smoothstep(0.06, 0.52, length(q + vec2(0.26, 0.27)));
+        float density = 1.0 - (1.0 - core) * (1.0 - 0.82 * lobeA) * (1.0 - 0.74 * lobeB);
+        float a = vA * density;
         if (a < 0.004) discard;
-        gl_FragColor = vec4(mix(uColor, uFogC, vFog), a);
+        float pale = smoothstep(0.03, 0.73, vAge + 0.17 * (1.0 - core));
+        vec3 smokeColor = mix(vec3(0.046, 0.061, 0.077), uColor, pale);
+        gl_FragColor = vec4(mix(smokeColor, uFogC, vFog), a);
+        #include <colorspace_fragment>
       }` });
   const smoke = new THREE.Points(geo, mat);
   smoke.frustumCulled = false; smoke.renderOrder = 2; smoke.name = 'stove_smoke';
@@ -878,7 +891,7 @@ function setupSparks(g) {
   s.frustumCulled = false; s.renderOrder = 2; s.name = 'stove_sparks'; s.visible = false; s.raycast = () => {};
   g.add(s); fire.sparks = s;
 }
-const SMOKE_GRAY = new THREE.Color(0xc4c0b8), ASH_GRAY = new THREE.Color(0x4a4744);
+const SMOKE_GRAY = new THREE.Color(0xbcc4cc), ASH_GRAY = new THREE.Color(0x4a4744);
 function updateFire(dt) {
   fire.t += dt;
   const t = fire.t, k = fire.k;
@@ -904,11 +917,12 @@ function updateFire(dt) {
     sparkU.uTime.value += dt; sparkU.uScale.value = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
     fire.sparks.visible = a > 0.01;
   }
-  fire.smoke += ((k > 0.5 ? 1 : 0) - fire.smoke) * Math.min(1, dt / (k > 0.5 ? 3 : 2.5)); // 熄火后烟慢慢停
+  const smoking = k > 0.25;
+  fire.smoke += ((smoking ? 1 : 0) - fire.smoke) * Math.min(1, dt / (smoking ? 1.2 : 2.5)); // 熄火后烟慢慢停
   if (!fire.smokeFx) return;
   smokeU.uTime.value += dt; smokeU.uWind.value = wx.cur.wind; smokeU.uAmt.value = fire.smoke;
   smokeU.uScale.value = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
-  smokeU.uColor.value.copy(SMOKE_GRAY).multiplyScalar(0.25 + 0.75 * Math.min(1, hemi.intensity / 0.8)).lerp(scene.fog.color, 0.45); // 夜里跟天色一起暗
+  smokeU.uColor.value.copy(SMOKE_GRAY).multiplyScalar(0.38 + 0.62 * Math.min(1, hemi.intensity / 0.8));
   smokeU.uFogN.value = scene.fog.near; smokeU.uFogF.value = scene.fog.far; smokeU.uFogC.value.copy(scene.fog.color);
   fire.smokeFx.visible = fire.smoke > 0.01;
 }

@@ -78,7 +78,7 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   #card { padding: 12px 18px 14px; line-height: 1.65; box-sizing: border-box; background: rgba(16,14,12,.8); border: 1px solid rgba(244,239,230,.3); border-radius: 2px; } /* 深色底板（11-04 交互评审 UX4）：没底板时雪地里正文对比度最低 1.7:1 */
   #card.side { left: 50%; top: auto; bottom: max(16px, 4vh); transform: translateX(-50%); width: max-content; max-width: min(640px, calc(100vw - 32px)); max-height: none; overflow: visible; padding: 0; background: none; border: 0; border-radius: 0; pointer-events: none; text-align: center; text-wrap: balance; text-shadow: 0 0 2px rgba(0,0,0,.95), 0 1px 4px rgba(0,0,0,.9), 0 0 16px rgba(0,0,0,.7); -webkit-mask-image: none; mask-image: none; } /* 纸、书飞到眼前（js/props3d.js LAY）：纸居中当主角，卡片变成纸下面的字幕，不要框（11-11 Fable A2，同开场字幕 #subs）；点哪都是点遮罩，关法不变 */
   body:has(#card.side:not([hidden])) :is(#quest, #prog, #fpHud .help, #skyL, #mmap, #topBar, #envPanel) { opacity: 0; pointer-events: none; } /* 纸下面只留字幕：任务行、操作说明、左下遗稿、右上工具条先让开 */
-  #card.side :is(h2, .row, .x, p.story), #card.side.book p.zh { display: none; } #card.side p { margin: 0; } #card.side p.lead { font-size: var(--fs-xs); opacity: .72; } html[data-lang] #card.side p.zh { margin-top: 4px; padding-top: 0; border-top: 0; font-size: var(--fs-s); line-height: 1.75; } /* 只留说明行和译文：英文版纸上的字就是原文，书页上的字已是当前语言 */
+  #card.side :is(h2, .row, .x, p.story) { display: none; } #card.side p { margin: 0; } #card.side p.lead { font-size: var(--fs-xs); opacity: .72; } html[data-lang] #card.side p.zh { margin-top: 4px; padding-top: 0; border-top: 0; font-size: var(--fs-s); line-height: 1.75; } /* 只留说明行和译文：世界内纸张与日志统一保持英文原件，中文模式在下方显示译文 */
   #card.side.watch { padding: 8px 15px; background: rgba(18,15,12,.86); border-radius: 3px; color: #fff7e5; z-index: 24; }
   #card.side.watch p.lead { opacity: 1; margin: 0; }
   #card h2 { margin: 0 28px 0 0; font-weight: normal; font-size: var(--fs-l); line-height: 1.25; letter-spacing: .3px; }
@@ -896,7 +896,10 @@ float wH(vec2 p) { vec2 q = p + 3.0 * vec2(wNoise(p * 0.06 + uT * 0.03), wNoise(
 ` + s.fragmentShader
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + String.fromCharCode(10) + 'reflectedLight.directSpecular *= 1.0 - smoothstep(0.1, 0.28, dot(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), normalize(vViewPosition))); reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(0.09));') // 环境图是间屋子的亮灯板，水面反出来会成白斑，封顶后只留波纹的明暗，天色反光由下面的菲涅尔混雾色代替。太阳波光只在远处贴水面看时才有；近处往下看时，扰动的法线会把阳光反成大块白斑
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  float wAmp = mix(0.12, 1.0, smoothstep(0.3, 0.75, wNoise(vWP.xz * 0.012 + vec2(uT * 0.006, -uT * 0.004))));
+  vec2 wRot1 = mat2(0.80, -0.60, 0.60, 0.80) * vWP.xz;
+  vec2 wRot2 = mat2(0.36, 0.93, -0.93, 0.36) * vWP.xz;
+  float wBand = 0.58 * wNoise(wRot1 * 0.0085 + vec2(uT * 0.004, -uT * 0.003)) + 0.42 * wNoise(wRot2 * 0.019 + vec2(-uT * 0.005, uT * 0.003));
+  float wAmp = mix(0.20, 0.92, smoothstep(0.24, 0.78, wBand));
   float h0 = wH(vWP.xz), hx = wH(vWP.xz + vec2(0.15, 0.0)), hz = wH(vWP.xz + vec2(0.0, 0.15));
   normal = normalize((viewMatrix * vec4(normalize(vec3(-(hx - h0) / 0.15 * wAmp, 1.0, -(hz - h0) / 0.15 * wAmp)), 0.0)).xyz);`)
       .replace('#include <fog_fragment>', `{ float k = shoreK(vWP.xz - uLake.xy, uLake), inL = 1.0 - step(1.08, k); // 只对湖：k = 离湖心 / 那个方向的岸
@@ -982,7 +985,7 @@ float wH(vec2 p) { vec2 q = p + 3.0 * vec2(wNoise(p * 0.06 + uT * 0.03), wNoise(
     { const pos = [], uv = [], idx = []; for (let k = 0; k <= 24; k++) { const u = -0.93 + 1.86 * k / 24, w = widthAt(u, FLOOR) * 0.99; for (const s of [-1, 1]) { pos.push(u * HL, FLOOR, s * w); uv.push(s * 0.5, u * 1.5); } } for (let k = 0; k < 24; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); seats.push(g); } // 底板盖住船里的水面（湖面是一整张平面，不盖会从船底透上来）
     logs.length = 0; const blades = [];
     for (const [hx, hz, ex, ez] of [[1.2, 0.26, -1.45, -0.1], [1.05, -0.3, -1.5, 0.14]]) { const y0 = 0.56, y1 = 0.6, a = new THREE.Vector3(hx, y0, hz), b = new THREE.Vector3(ex, y1, ez), v = b.clone().sub(a).normalize(); log([hx, y0, hz], [ex, y1, ez], 0.022, 0.018, 6); const g = new THREE.BoxGeometry(0.13, 0.46, 0.012); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v)); g.translate(b.x + v.x * 0.2, b.y + v.y * 0.2, b.z + v.z * 0.2); blades.push(g); }
-    const pm = cabinMap('partition_weathered_planks') || new THREE.Texture(), hullM = propMat(pm, { rep: [0.3, 1], color: 0xc2a888 }), trimM = propMat(pm, { rep: [0.3, 1], color: 0x8a7158 }); hullM.side = THREE.DoubleSide;
+    const pm = cabinMap('partition_weathered_planks') || new THREE.Texture(), hullM = propMat(pm, { rep: [0.3, 1], color: 0xd8c1a3 }), trimM = propMat(pm, { rep: [0.3, 1], color: 0x9f8468 }); hullM.side = THREE.DoubleSide;
     const boat = new THREE.Group(); boat.name = 'boat';
     for (const [gs, m] of [[strakes, hullM], [trim, trimM], [seats, DW.planks], [[...logs, ...blades], DW.pale]]) { const o = new THREE.Mesh(mergeGeometries(gs), m); o.castShadow = true; o.receiveShadow = true; boat.add(o); }
     dock.updateMatrixWorld(true); boat.position.set(BP[0], wy - 0.2, BP[1]).applyMatrix4(dock.matrixWorld); boat.position.y = wy - 0.2; boat.rotation.y = dock.rotation.y - BH; scene.add(boat);
@@ -1027,10 +1030,10 @@ float wH(vec2 p) { vec2 q = p + 3.0 * vec2(wNoise(p * 0.06 + uT * 0.03), wNoise(
   // 种树前先定好第 2 天的烟、标记树的位置（烟升过树梢，不清视线通道）
   const tl = trailCurve.getLength(), on = (s, off = 0) => { const u = Math.min(1, s / tl), p = trailCurve.getPointAt(u), t = trailCurve.getTangentAt(u); return [p.x - t.z * off, p.z + t.x * off]; };
   [D2.lamp[0], D2.lamp[2]] = on(86, -18); // 傍晚的烟：踪迹往前、石堆再过去，离踪迹 18m 的林子里
-  { const [cx, cz] = on(D2_SPOTS.d2_cairn.s, D2_SPOTS.d2_cairn.off), dx = D2.lamp[0] - cx, dz = D2.lamp[2] - cz, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L; // 石堆望烟的视线：一条越远越宽的楔形不种树（11-03 评审④ #1：石堆边一棵云杉把烟整个挡住）
-    for (let d = 2; d < L - 8; d += 1.5) for (let o = -0.2 * d; o <= 0.2 * d; o += 1.5) trailClear.push([cx + ux * d - uz * o, cz + uz * d + ux * o]); }
-  { const [fx, fz] = END_SHOT.to, dx = D2.lamp[0] - fx, dz = D2.lamp[2] - fz, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L; // 结局画面（留下）里那盏灯：从结局机位到烟根开一条窄走廊不种树，不然近处一棵云杉正好挡住（美术评审 W1）；宽 3m + 随远增宽，竖屏机位偏右约 5°，走廊多留一点
-    for (let d = 3; d < L - 4; d += 1.5) for (let o = -(3 + 0.07 * d); o <= 3 + 0.07 * d; o += 2) trailClear.push([fx + ux * d - uz * o, fz + uz * d + ux * o]); }
+  { const [cx, cz] = on(D2_SPOTS.d2_cairn.s, D2_SPOTS.d2_cairn.off), dx = D2.lamp[0] - cx, dz = D2.lamp[2] - cz, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L; // 石堆望烟的窄视线缝：只清石堆前方近处十几米，避免在森林里切出大片工业宽廊（烟柱升在树梢上方）
+    for (let d = 2; d < Math.min(L - 8, 16); d += 1.8) for (let o = -(1.4 + 0.04 * d); o <= 1.4 + 0.04 * d; o += 1.4) trailClear.push([cx + ux * d - uz * o, cz + uz * d + ux * o]); }
+  { const [fx, fz] = END_SHOT.to, dx = D2.lamp[0] - fx, dz = D2.lamp[2] - fz, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L; // 结局画面望远灯：收窄为自然林缝，避免形成宽阔无树走廊
+    for (let d = 3; d < L - 6; d += 2.2) { const sway = Math.sin(d * 0.14) * 0.6; for (let o = -(1.5 + 0.025 * d); o <= 1.5 + 0.025 * d; o += 1.5) trailClear.push([fx + ux * d - uz * (o + sway), fz + uz * d + ux * (o + sway)]); } }
   CROWN_KEEP.push([...on(D2_SPOTS.d2_blaze.s, D2_SPOTS.d2_blaze.off), MARK_TREES.blaze[1] * MARK_R], [...on(D3.s), MARK_TREES.spruce[1] * MARK_R]); // 两棵标记树先占位
   // 屋旁小溪（11-04 D 批，环境评审 #7/#11）：北边雾里的泉眼往南，在踪迹 D2_SCENE.brook 米处横过踪迹（踏石），过小屋东边、下游不远是水轮，再沿卵石路东侧 15–25m 流进湖西北角。
   // 中心线 1m 一点 [x, z, 沿线米数, 水面半宽, 挖深系数]：半宽 0.6–1.2m（过踪迹处 0.6、泉眼渐窄）；挖深 = 1，过踪迹处 0.25（踏得过去）、泉眼渐出、过踪迹 98m 后渐成 0（再往下只是贴在地面上的一条水，开场从天上看）
@@ -1384,9 +1387,9 @@ async function ringPoints(rand, n, r0, r1, gap, center, taken, keep) { // keep(x
   }
   return pts;
 }
-function treeOk(x, z) { // 树能不能种在这里（ringPoints、步行走廊共用）
-  return !nearAny(pathClear, x, z, 5) // 路两边留出 5m
-    && !nearAny(trailClear, x, z, 2.6) && !nearAny(WATER.river, x, z, 7) // 林间踪迹只留一人宽；河两岸
+function treeOk(x, z) { // 树能不能种在这里（ringPoints、步行走廊共用）：自然贴近林道与小径，避免像宽阔工地走廊
+  return !nearAny(pathClear, x, z, 3.8) // 路两边自然收拢，林冠可轻覆路缘
+    && !nearAny(trailClear, x, z, 2.0) && !nearAny(WATER.river, x, z, 7) // 林间踪迹自然蜿蜒穿过树间；河两岸
     && lakeD(x, z) >= (WATER.lake[2] * 1.2 + 8)
     && Math.hypot(x - XSHIFT.x, z - XSHIFT.y) >= 12 // ✕ 那间屋的空地（跟自家院子一样大）
     && !terrain.pits.some(([px, pz, pr]) => Math.hypot(x - px, z - pz) < pr * 1.6); // 洼地里不种树
@@ -1772,8 +1775,8 @@ function makeBrook() {
     for (let idx = 0; idx < mRows; idx++) {
       const i = a0 + idx;
       const [x, z, s, w, , tx, tz] = P[i];
-      const oo = [-1, 1].map((e, si) => { const E = eSide[si][idx], lip = w + 0.12 + 0.38 * (0.5 + 0.3 * Math.sin(s * 0.31 + e * 2.3) + 0.2 * Math.sin(s * 0.83 + e * 5.1));
-        return [0, w - 0.45, w - 0.2, w, w + 0.04, w + 0.08, lip, lip + (w + 0.6 - lip) / 2, w + 0.6, w + 0.85, ...[0, 1, 2, 3, 4, 5].map((j) => w + BROOK_BANK + (E - w - BROOK_BANK) * j / 5)].map((d, j) => Math.max(d, j * 0.02)); });
+      const oo = [-1, 1].map((e, si) => { const E = eSide[si][idx], lip = w + 0.24 + 0.46 * (0.5 + 0.3 * Math.sin(s * 0.29 + e * 2.3) + 0.2 * Math.sin(s * 0.77 + e * 5.1));
+        return [0, w - 0.45, w - 0.18, w, w + 0.14, w + 0.34, lip, lip + (w + 1.15 - lip) * 0.5, w + 1.15, w + 1.65, ...[0, 1, 2, 3, 4, 5].map((j) => w + BROOK_BANK + (E - w - BROOK_BANK) * j / 5)].map((d, j) => Math.max(d, j * 0.02)); });
       const at = (d) => { const px = x + tz * d, pz = z - tx * d; return [px, gy + terrainH(px, pz) + 0.004, pz]; };
       // 外裙 colIdx=0..9（4..9 对应 w+BROOK_BANK 到 E）：远离沟底后贴齐 ground 三角网，最外缘埋入地下 -3.2cm 杜绝台阶与亮边
       const bankAt = (d, colIdx) => {
@@ -1929,12 +1932,12 @@ float bWave(vec2 p, float t) {
       if (Q() < 0.07) { const d = (Q() - 0.5) * w, px = x + tz * d, pz = z - tx * d, s = 0.14 + 0.16 * Q(); put(px, pz, lv - s * 0.25, s, 0.6, to); } }
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28 + R(), [x, z] = P[1], d = 0.5 + 0.5 * R(), s = 0.25 + 0.3 * R(); put(x + Math.cos(a) * d, z + Math.sin(a) * d, gy + terrainH(x, z) - s * 0.3, s, 0.7); } // 泉眼：水从一堆石头底下冒出来
     const L = trailCurve.getLength(), u = D2_SCENE.brook / L, c = trailCurve.getPointAt(u), t = trailCurve.getTangentAt(u), ic = P.findIndex((p) => p[2] >= BROOK.sc), lv = lvlAt(ic);
-    for (const [a, o, s] of [[-0.5, 0.06, 0.26], [0.02, -0.05, 0.24], [0.52, 0.04, 0.27]]) put(c.x + t.x * a - t.z * o, c.z + t.z * a + t.x * o, lv + 0.05 - s * 0.45, s, 0.45); // 踏石：顶面高出水 5cm
+    for (const [a, o, s] of [[-0.52, 0.07, 0.34], [0.02, -0.05, 0.33], [0.54, 0.05, 0.35]]) put(c.x + t.x * a - t.z * o, c.z + t.z * a + t.x * o, lv + 0.045 - s * 0.30, s, 0.34); // 扁平自然溪石踏脚石：顶面平稳高出水约 4.5cm
     setIce(c.x, c.z, t.x, t.z); // 踏石上走是踩冰的咯吱声（audio.js）
     rocks.push(...dn);
     const im = new THREE.InstancedMesh(rockGeo(5), W.rock, rocks.length), o = new THREE.Object3D(), tint = new THREE.Color();
-    rocks.forEach(([x, z, y, s, fl], i) => { o.position.set(x, y, z); o.rotation.set((R() - 0.5) * 0.4, R() * 6.28, (R() - 0.5) * 0.4); o.scale.set(s * (0.9 + 0.5 * R()), s * fl, s * (0.9 + 0.5 * R())); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
-      im.setColorAt(i, tint.setRGB(0.5, 0.56, 0.47, THREE.SRGBColorSpace).multiplyScalar(0.85 + 0.3 * wHash01(i * 7.1))); }); // 溪里的石头湿、长苔：压暗偏绿（11-04 复测 ENV2：晴天比地面亮一大截）；雪照样盖在顶上。11-10：按 sRGB 给（原来按线性值 0.5，显示成 0.73，晴天一块块发白）
+    rocks.forEach(([x, z, y, s, fl], i) => { o.position.set(x, y, z); o.rotation.set((R() - 0.5) * 0.22, R() * 6.28, (R() - 0.5) * 0.22); o.scale.set(s * (0.95 + 0.45 * R()), s * fl, s * (0.92 + 0.42 * R())); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
+      im.setColorAt(i, tint.setRGB(0.32, 0.33, 0.31, THREE.SRGBColorSpace).multiplyScalar(0.84 + 0.32 * wHash01(i * 7.1))); }); // 湿润深灰褐花岗岩溪石，去掉整块假绿漆感
     im.computeBoundingSphere(); im.receiveShadow = true; im.castShadow = true; im.name = 'brook_rocks'; G.add(im);
   }
   { // ④ 水轮：踏石下游 12m，下射式小水轮（直径 1.4m，吃水 0.18m）顶着两根桩；小屋那边岸上一个装发电机的小木棚，电线从棚顶出去
@@ -2650,7 +2653,7 @@ loader.load('cabin.glb', async (gltf) => {
         .catch(error => { console.warn('Desktop HQ modules unavailable', error); return null; });
       if (graphics) {
         hq = await graphics.createHQ({ model, ground, layers, toggles, people, cameraHiddenNoren: () => norenOff,
-          outdoor: [ground, ...OUTDOOR, ...(x3.ground || [])], receivers: yardMaterials });
+          outdoor: [ground, ...OUTDOOR, ...(x3.ground || [])], shiftOutdoor: OUTDOOR, receivers: yardMaterials });
         if (hq) {
           try {
             const { installHQTrees } = await import('./js/hq-trees.js');
@@ -4083,23 +4086,24 @@ const LETTER = { at: [1.385, 0.495, -1.27], size: [0.14, 0.0875], rot: [-Math.PI
 function paperLines(text,width=15) {
   return text.split(/\n+/).flatMap(line=>line.match(new RegExp('.{1,'+width+'}','gu')) || ['']);
 }
-function makeLetter() { // 纸：js/props3d.js 的 paperMesh（纤维、霉点、折痕、卷边的几何）；这里写字、画烧焦的那一边。字是真的英文（卡片里那段），烧掉的一边把行尾吃了
-  const m = paperMesh(...LETTER.size, { seed: 19, tone: '#c4b28a', cutout: true, curl: 0.003, crease: 0.002, folds: [['h', 0.5]], wrinkle: 14, bg: 'paper_letter_bg.webp', draw(x, W0, H0, R) {
-    handwrite(x, [lang()==='zh'?'稽查先生：':'Inspector —'], { x0: 62, y0: 88, size: 46, pitch: 0, ink: '40,32,26', R, slant: 0.06 }); // 抬头（r2 情节 #7）：三十年里唯一一封没寄的信，是写给你的
-    handwrite(x, lang()==='zh'?['……东北偏东，约四英里。','老云杉下，地面裂开……','标作 ✕。此地不宜进入。']:['…east-north-east, about four miles.', 'Beneath an old spruce the ground has', 'split… Marked ✕. This place is not fit'], { x0: 62, y0: 150, size: 46, pitch: 66, ink: '40,32,26', R, slant: 0.06 });
-    x.strokeStyle = 'rgba(40,32,26,.55)'; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(130, 372); x.bezierCurveTo(240, 360, 330, 392, 460, 366); x.stroke(); // 信末拖出去的一笔
-    x.save(); x.scale(W0 / 256, H0 / 160); const W = 256, H = 160;
-    const burn = []; // 烧掉的那一边：从上沿右边斜到下沿中间，往外鼓、锯齿（两层不同尺度的抖动，放大看是撕烧的毛边，不是折线）
-    for (let i = 0; i <= 120; i++) { const t = i / 120; burn.push([W * (0.8 - 0.4 * t) + Math.sin(Math.PI * t) * W * 0.14 + (R() - 0.5) * 3 + Math.sin(t * 31 + 1) * 4 + Math.sin(t * 11) * 3, 6 + (H - 12) * t + (R() - 0.5) * 1.6]); }
-    const line = () => { x.beginPath(); burn.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); };
-    x.lineJoin = 'round';
-    for (const lw of [64, 48, 34, 22]) { x.strokeStyle = 'rgba(92,52,18,.3)'; x.lineWidth = lw; line(); x.stroke(); } // 焦黄：几层半透明叠出由浅到深
-    x.strokeStyle = '#1a120c'; x.lineWidth = 10; line(); x.stroke(); // 焦黑
-    x.strokeStyle = 'rgba(190,70,20,.35)'; x.lineWidth = 2.4; line(); x.stroke(); // 炭边上一线余烬的暗红
-    for (let i = 0; i < 34; i++) { const px = R() * W * 0.8, py = H * (0.3 + R() * 0.75), r = 3 + R() * 14, g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, `rgba(${70 + R() * 30 | 0},${66 + R() * 26 | 0},${62 + R() * 20 | 0},${0.1 + R() * 0.22})`); g.addColorStop(1, 'rgba(70,66,62,0)'); x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2); } // 压在上面的炉灰（边缘渐隐，不是一个个实心圆）
-    x.globalCompositeOperation = 'destination-in'; x.fillStyle = '#000'; x.beginPath(); // 裁成纸的形状（填充色要不透明，否则整张变半透明被 alphaTest 丢掉）
-    x.moveTo(6, 6); for (const [px, py] of burn) x.lineTo(px, py); x.lineTo(6, H - 6); x.closePath(); x.fill();
+function makeLetter() { // 纸：AI 真实烧焦焦卷棉纸底图 + 纯英文手写墨迹（中文界面由下方译文卡提供翻译）
+  const m = paperMesh(...LETTER.size, { seed: 19, tone: '#c4b28a', cutout: true, curl: 0.003, crease: 0, folds: [], wrinkle: 0, bg: 'paper_letter_bg.webp', draw(x, W0, H0, R) {
+    // 仅在纸面已有像素区域内落墨（source-atop），字迹自然贴合 AI 真实灼烧焦边，彻底取消矢量色带
+    x.save();
+    x.globalCompositeOperation = 'source-atop';
+    handwrite(x, ['Inspector —'], { x0: 118, y0: 146, size: 42, pitch: 0, ink: '38,29,22', R, slant: 0.07 });
+    handwrite(x, ['…east-north-east, about four miles.', 'Beneath an old spruce the ground has', 'split… Marked ✕. This place is not fit'], { x0: 118, y0: 214, size: 41, pitch: 66, ink: '38,29,22', R, slant: 0.07 });
+    x.strokeStyle = 'rgba(38,29,22,.48)'; x.lineWidth = 2.6; x.lineCap = 'round'; x.beginPath(); x.moveTo(154, 428); x.bezierCurveTo(255, 418, 345, 444, 452, 422); x.stroke();
     x.restore();
+    // 兜底：若 AI 烧纸底图尚未加载完成，才临时用柔和过渡裁剪一次，加载完成后由 repaint 替换为真实 AI 焦边
+    if (!loadPropImg('paper_letter_bg.webp')) {
+      x.save(); x.scale(W0 / 256, H0 / 160); const W = 256, H = 160;
+      const burn = [];
+      for (let i = 0; i <= 120; i++) { const t = i / 120; burn.push([W * (0.8 - 0.4 * t) + Math.sin(Math.PI * t) * W * 0.14 + (R() - 0.5) * 3 + Math.sin(t * 31 + 1) * 4 + Math.sin(t * 11) * 3, 6 + (H - 12) * t + (R() - 0.5) * 1.6]); }
+      x.globalCompositeOperation = 'destination-in'; x.fillStyle = '#000'; x.beginPath();
+      x.moveTo(6, 6); for (const [px, py] of burn) x.lineTo(px, py); x.lineTo(6, H - 6); x.closePath(); x.fill();
+      x.restore();
+    }
   } });
   m.rotation.set(...LETTER.rot); Promise.all(['italic 40px "IM Fell English"', '40px "Huiwen Mincho"'].map((f) => document.fonts.load(f))).then(() => m.userData.repaint());
   const g = new THREE.Group(); g.name = 'stove_letter'; g.position.set(...LETTER.at); g.add(m);
@@ -4168,46 +4172,44 @@ setInterval(() => {
   if (day1Done()) startNight(false);
   showQuest();
 }, 500);
-function makePage() { // v2：书桌上那页调查记录（折过三折的纸 + 墨水手写），放在桌面 loft_desk 包围盒顶上、靠前一点；字是卡片里那两句，下面没写的地方留白
+function makePage() { // v2：书桌上那页调查记录（世界内实物统一英文，中文模式下方卡片提供译文）
   const d = layers.get('loft_desk'); if (!d) return;
-  const paperZh=()=>pageTrace?paperLines(pageTrace[1]):[];
   const m = paperMesh(0.15, 0.2, { seed: 23, tone: '#d9cfb4', curl: 0.004, folds: [['h', 0.333], ['h', 0.667]], wrinkle: 10, bg: 'paper_notes_bg.webp', draw(x, W, H, R) {
-    handwrite(x, [lang()==='zh'?'调查记录，第一天。':'Inquiry Notes, the First Day.'], { x0: 96, y0: 170, size: 60, pitch: 0, R });
+    handwrite(x, ['Inquiry Notes, the First Day.'], { x0: 96, y0: 170, size: 60, pitch: 0, R });
     x.strokeStyle = 'rgba(28,26,50,.7)'; x.lineWidth = 3.4; x.lineCap = 'round'; x.beginPath(); x.moveTo(94, 200); x.bezierCurveTo(300, 190, 560, 208, 860, 194); x.stroke(); // 标题底下一道墨线
-    handwrite(x, lang()==='zh'?['稽查生了火。','炉膛里有一封没烧完的信。','','盘过储备，都还齐整。','炉子的抽风很好。',...paperZh()]:['The inspector lit the stove.', 'In the firebox, a letter not', 'burnt through.', '', 'Stores counted; all in order.', 'Stove drawing well.', ...(pageTrace ? ['', ...pageTrace[0].split(/ (?=without)/)] : [])], { x0: 96, y0: 330, size: 52, pitch: 78, R });
+    handwrite(x, ['The inspector lit the stove.', 'In the firebox, a letter not', 'burnt through.', '', 'Stores counted; all in order.', 'Stove drawing well.', ...(pageTrace ? ['', ...pageTrace[0].split(/ (?=without)/)] : [])], { x0: 96, y0: 330, size: 52, pitch: 78, R });
     x.fillStyle = 'rgba(28,26,50,.5)'; x.beginPath(); x.arc(760, 1180, 5 + R() * 2, 0, 7); x.fill(); const g = x.createRadialGradient(742, 1170, 0, 742, 1170, 26); g.addColorStop(0, 'rgba(28,26,50,.35)'); g.addColorStop(1, 'rgba(28,26,50,0)'); x.fillStyle = g; x.fillRect(700, 1130, 90, 90); // 墨点
   } });
   m.rotation.set(-Math.PI / 2, 0, 0.25); Promise.all(['italic 40px "IM Fell English"', '40px "Huiwen Mincho"'].map((f) => document.fonts.load(f))).then(() => m.userData.repaint());
   const b = new THREE.Box3().setFromObject(d), g = new THREE.Group(); g.name = 'desk_page';
-  g.position.set((b.min.x + b.max.x) / 2, b.max.y + 0.006, (b.min.z + b.max.z) / 2); g.add(m); // 桌面不是一个平面（最高处比包围盒顶只低一点点），纸的中间又因卷曲和折痕凹下去约 2mm，抬 2mm 时桌面会从纸中间穿出来（纸上一块黑），所以抬 6mm
+  g.position.set((b.min.x + b.max.x) / 2, b.max.y + 0.006, (b.min.z + b.max.z) / 2); g.add(m);
   scene.add(g); layers.set('desk_page', g); meshes.push(m); indoorShade(g);
 }
-function makeNotes() { // 11-11 Fable 评审 A2：第 1 夜她写的那页记录摆在书桌上。点书桌时它飞到眼前，下午那页（desk_page，已藏）的淡影并排停在左边：前六行一字不差，后面多出来的几行玩家自己比出来
+function makeNotes() { // 11-11 Fable 评审 A2：第 1 夜她写的那页记录摆在书桌上（实物统一英文，中文模式下方卡片提供译文）
   const d = layers.get('loft_desk'); if (!d || layers.get('desk_notes')) return;
   if (!layers.get('desk_page')) makePage(); const ghost = layers.get('desk_page'); if (!ghost) return;
-  ghost.visible = false; const gm = ghost.children[0].material; gm.transparent = true; gm.depthWrite = false; // 淡影：只在飞出来时露面（js/props3d.js applyView 改 opacity）
+  ghost.visible = false; const gm = ghost.children[0].material; gm.transparent = true; gm.depthWrite = false;
   const paras = NOTES_CARD[3].split(String.fromCharCode(10, 10)).slice(2), wrap = (t) => { const o = []; let l = ''; for (const w of t.split(' ')) { if (l && (l + ' ' + w).length > 28) { o.push(l); l = w; } else l = l ? l + ' ' + w : w; } if (l) o.push(l); return o; };
-  const paperZh=()=>paperLines(NOTES_CARD[4].split('\n\n').slice(2).join('\n'));
   const extra = paras.flatMap((t, i) => [...(i ? [''] : []), ...wrap(t)]);
   const m = paperMesh(0.15, 0.2 + 0.0115 * (extra.length + 1), { seed: 31, tone: '#dcd2b8', curl: 0.004, folds: [['h', 0.5]], wrinkle: 6, bg: 'paper_notes_bg.webp', draw(x, W, H, R) {
-    handwrite(x, [lang()==='zh'?'调查记录，第一天。':'Inquiry Notes, the First Day.'], { x0: 96, y0: 170, size: 60, pitch: 0, R });
+    handwrite(x, ['Inquiry Notes, the First Day.'], { x0: 96, y0: 170, size: 60, pitch: 0, R });
     x.strokeStyle = 'rgba(28,26,50,.7)'; x.lineWidth = 3.4; x.lineCap = 'round'; x.beginPath(); x.moveTo(94, 200); x.bezierCurveTo(300, 190, 560, 208, 860, 194); x.stroke();
-    handwrite(x, lang()==='zh'?['稽查生了火。','炉膛里有一封没烧完的信。','','盘过储备，都还齐整。','炉子的抽风很好。',...paperZh()]:['The inspector lit the stove.', 'In the firebox, a letter not', 'burnt through.', '', 'Stores counted; all in order.', 'Stove drawing well.', '', ...extra], { x0: 96, y0: 330, size: 52, pitch: 78, R }); // 前六行和 makePage 同字同位置
+    handwrite(x, ['The inspector lit the stove.', 'In the firebox, a letter not', 'burnt through.', '', 'Stores counted; all in order.', 'Stove drawing well.', '', ...extra], { x0: 96, y0: 330, size: 52, pitch: 78, R });
   } });
   m.rotation.set(-Math.PI / 2, 0, 0.1); m.userData.h = 0.2 + 0.0115 * (extra.length + 1); Promise.all(['italic 40px "IM Fell English"', '40px "Huiwen Mincho"'].map((f) => document.fonts.load(f))).then(() => m.userData.repaint());
-  const g = new THREE.Group(); g.name = 'desk_notes'; g.position.copy(ghost.position); g.add(m); // 不进 meshes：点它等于点书桌（书桌本来就出这页的卡片）
+  const g = new THREE.Group(); g.name = 'desk_notes'; g.position.copy(ghost.position); g.add(m);
   scene.add(g); layers.set('desk_notes', g); indoorShade(g);
 }
 // —— 稽查签字（2026-11-11 r2 情节 #3）：签名是 js/props3d.js 的同一笔 SIG。第 1、2 夜结束框点「签字」，夜里那页飞到眼前、页脚一笔笔签上；第 2 天石堆顶上有炭笔写的同一个签名；✕ 那页页脚已经签好了 ——
 const SIG_AT = { u0: 0.44, u1: 0.95, b0: 350, b1: 80, x: 470, y: 340, w: 520 }; // 页脚签名区：横向占纸宽 u0–u1，离下沿 b0–b1 像素；签名左上角 (x, 离下沿 y)、宽 w（都按纸的 1024 宽坐标）
-function notesPage(head, paras, seed, minRows = 0, signed = false) { // 桌上一页她写的记录（第 2 夜、✕ 那页）：同 makeNotes 的纸和字；paras() 现取段落（✕ 那页末句会变），minRows 按最长的那种留够纸长
+function notesPage(head, paras, seed, minRows = 0, signed = false) { // 桌上一页她写的记录（第 2 夜、✕ 那页；实物统一英文）
   const d = layers.get('loft_desk'); if (!d) return null;
   const wrap = (t) => { const o = []; let l = ''; for (const w of t.split(' ')) { if (l && (l + ' ' + w).length > 28) { o.push(l); l = w; } else l = l ? l + ' ' + w : w; } if (l) o.push(l); return o; };
   const rows = () => paras().flatMap((t, i) => [...(i ? [''] : []), ...wrap(t)]), h = 0.2 + 0.0115 * (Math.max(minRows, rows().length) - 6);
   const m = paperMesh(0.15, h, { seed, tone: '#dcd2b8', curl: 0.004, folds: [['h', 0.5]], wrinkle: 6, bg: 'paper_notes_bg.webp', draw(x, W, H, R) {
-    handwrite(x, [lang()==='zh'?(seed===37?'调查记录，第二天。':'调查记录，第三天。'):head], { x0: 96, y0: 170, size: 60, pitch: 0, R });
+    handwrite(x, [head], { x0: 96, y0: 170, size: 60, pitch: 0, R });
     x.strokeStyle = 'rgba(28,26,50,.7)'; x.lineWidth = 3.4; x.lineCap = 'round'; x.beginPath(); x.moveTo(94, 200); x.bezierCurveTo(300, 190, 560, 208, 860, 194); x.stroke();
-    handwrite(x, lang()==='zh'?paperLines(seed===37?GAME_TEXT.notes2[2]:GAME_TEXT.xNote[2]+' '+xNotesSay()[1]):rows(), { x0: 96, y0: 330, size: 52, pitch: 78, R });
+    handwrite(x, rows(), { x0: 96, y0: 330, size: 52, pitch: 78, R });
     if (signed) sigDraw(x, { x0: SIG_AT.x, y0: H - SIG_AT.y, w: SIG_AT.w });
   } });
   m.rotation.set(-Math.PI / 2, 0, 0.1); m.userData.h = h; Promise.all(['italic 40px "IM Fell English"', '40px "Huiwen Mincho"'].map((f) => document.fonts.load(f))).then(() => m.userData.repaint());
@@ -4333,9 +4335,7 @@ function watchSet() { // 停着：3:17:42；在走：照游戏钟点（xClock）
 const basin = { ice: null, water: null, chips: null };
 function makeBasin() {
   const g = layers.get('entry_washstand'); if (!g || basin.ice) return;
-  const ice = new THREE.MeshStandardMaterial({ color: 0xb2cbd2, roughness: 0.29, transparent: true, opacity: 0.88 }); // 偏蓝灰：白搪瓷盆里太白的冰看不出来
-  // Horizontal slice of wash_basin's inner wall at y=.903. Its four
-  // quarter circles have fixed centres, with straight sides between them.
+  // Horizontal slice of wash_basin's inner wall at y=.903 (4 rounded corners + straight sides).
   const rim = new THREE.Shape();
   for (let corner = 0; corner < 4; corner++) {
     const cx = [0.135, -0.135, -0.135, 0.135][corner];
@@ -4347,37 +4347,107 @@ function makeBasin() {
     }
   }
   rim.closePath();
-  const sheet = new THREE.ExtrudeGeometry(rim, {depth: 0.001, bevelEnabled: false});
+  const sheet = new THREE.ExtrudeGeometry(rim, { depth: 0.0025, bevelEnabled: false });
   sheet.rotateX(-Math.PI / 2);
-  const surface = ice.clone(), rand = rng(317);
-  surface.map = d2Canvas(256, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#c0d2d5'; ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 42; i++) {
-      const x = rand() * w, y = rand() * h, r = 4 + rand() * 18;
-      const cloud = ctx.createRadialGradient(x, y, 0, x, y, r);
-      cloud.addColorStop(0, 'rgba(255,255,245,.34)'); cloud.addColorStop(1, 'rgba(255,255,245,0)');
-      ctx.fillStyle = cloud; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
-    }
-    for (let i = 0; i < 165; i++) {
-      const x = rand() * w, y = rand() * h, r = 0.45 + rand() ** 3 * 1.8;
-      ctx.fillStyle = 'rgba(90,116,122,.25)'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0, 0, 2 * Math.PI); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,250,.7)'; ctx.fillRect(x - r * 0.6, y - r * 0.55, r, r * 0.65);
+  const uv = sheet.attributes.uv, pos = sheet.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 0.344 + 0.5, pos.getZ(i) / 0.174 + 0.5);
+
+  // High-res glacial ice albedo + crisp micro-bump (replaces crude 1px THREE.Line CAD wireframes!)
+  const rand = rng(317);
+  const iceBump = d2Canvas(512, 256, (bx, w, h) => {
+    bx.fillStyle = '#808080'; bx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) {
+      const x = rand() * w, y = rand() * h, r = 8 + rand() * 36;
+      const gr = bx.createRadialGradient(x, y, 0, x, y, r);
+      const v = rand() < 0.5 ? 168 : 96;
+      gr.addColorStop(0, `rgba(${v},${v},${v},.24)`); gr.addColorStop(1, `rgba(${v},${v},${v},0)`);
+      bx.fillStyle = gr; bx.fillRect(x - r, y - r, 2 * r, 2 * r);
     }
   });
-  const uv = sheet.attributes.uv, pos = sheet.attributes.position;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 0.28 + 0.5, pos.getZ(i) / 0.14 + 0.5);
-  surface.color.setHex(0xd9e8ea);
-  basin.ice = new THREE.Mesh(sheet, [surface, ice]); basin.ice.position.set(-0.85, 0.902, 1.6123);
-  const frost = new THREE.LineBasicMaterial({ color: 0xe5edf0, transparent: true, opacity: 0.57, depthWrite: false });
-  for (const seam of [[[-0.106, -0.019], [-0.067, -0.011], [-0.055, 0.005], [-0.018, 0.012], [0.002, 0.034]], [[-0.055, 0.005], [-0.061, 0.026], [-0.081, 0.043]], [[0.095, -0.022], [0.076, -0.009], [0.054, -0.014]]]) {
-    const points = seam.map(([x, z]) => new THREE.Vector3(x, 0.0012, z));
-    basin.ice.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), frost));
-  }
-  basin.water = new THREE.Mesh(new THREE.PlaneGeometry(0.275, 0.135), new THREE.MeshStandardMaterial({ color: 0x2c3a40, roughness: 0.05, transparent: true, opacity: 0.75 }));
-  basin.water.rotation.x = -Math.PI / 2; basin.water.position.set(-0.85, 0.904, 1.61);
+  iceBump.colorSpace = THREE.NoColorSpace;
+  const iceTex = d2Canvas(512, 256, (ctx, w, h) => {
+    // Deep cold translucent ice core transitioning to frosted crystalline white meniscus at enamel walls
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.08, w * 0.5, h * 0.5, w * 0.56);
+    bg.addColorStop(0, '#5a727c');
+    bg.addColorStop(0.55, '#76919c');
+    bg.addColorStop(0.84, '#9eb5be');
+    bg.addColorStop(1, '#cad8dd');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    // Soft internal frosty clouding & frozen depth pockets
+    for (let i = 0; i < 65; i++) {
+      const x = rand() * w, y = rand() * h, rx = 10 + rand() * 44, ry = 6 + rand() * 22;
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, rx);
+      const light = rand() < 0.62;
+      gr.addColorStop(0, light ? `rgba(222,235,240,${0.08 + rand() * 0.16})` : `rgba(38,54,62,${0.10 + rand() * 0.16})`);
+      gr.addColorStop(1, 'rgba(180,200,210,0)');
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx);
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    // Delicate natural branching internal hairline stress fractures (feathered soft glow + hairline highlight, zero stiff polygons)
+    const bx = iceBump.image.getContext('2d');
+    const crack = (x0, y0, ang, len, width, depth) => {
+      let x = x0, y = y0, a = ang;
+      const segs = 14;
+      const pts = [[x, y]];
+      for (let k = 0; k < segs; k++) {
+        a += (rand() - 0.5) * 0.34;
+        x += Math.cos(a) * (len / segs); y += Math.sin(a) * (len / segs);
+        pts.push([x, y]);
+      }
+      for (const [col, lw, blur] of [['rgba(28,44,52,.26)', width * 2.2, 2.5], ['rgba(235,244,248,.52)', width * 0.75, 0.8]]) {
+        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.shadowColor = col; ctx.shadowBlur = blur;
+        ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke(); ctx.restore();
+      }
+      bx.strokeStyle = 'rgba(220,220,220,.45)'; bx.lineWidth = width * 1.4;
+      bx.beginPath(); pts.forEach(([px, py], i) => (i ? bx.lineTo(px, py) : bx.moveTo(px, py))); bx.stroke();
+      if (depth > 0) {
+        const bIdx = 4 + Math.floor(rand() * 5);
+        const [mx, my] = pts[bIdx];
+        crack(mx, my, a + (rand() < 0.5 ? 1 : -1) * (0.45 + rand() * 0.45), len * 0.52, width * 0.65, depth - 1);
+      }
+    };
+    crack(w * 0.18, h * 0.36, 0.22, w * 0.36, 1.3, 2);
+    crack(w * 0.76, h * 0.62, -2.55, w * 0.30, 1.1, 1);
+    crack(w * 0.48, h * 0.14, 1.38, h * 0.46, 0.9, 1);
+    // Tiny trapped air micro-bubbles suspended at varying ice depths
+    for (let i = 0; i < 240; i++) {
+      const x = rand() * w, y = rand() * h, r = 0.5 + rand() ** 3.2 * 2.4;
+      ctx.fillStyle = `rgba(24,38,44,${0.14 + rand() * 0.18})`; ctx.beginPath(); ctx.arc(x + 0.6, y + 0.6, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(236,246,250,${0.32 + rand() * 0.45})`; ctx.beginPath(); ctx.arc(x, y, r * 0.72, 0, Math.PI * 2); ctx.fill();
+    }
+    // Frosted rime crystal rim hugging the enamel basin walls
+    const edge = ctx.createLinearGradient(0, 0, 0, h);
+    edge.addColorStop(0, 'rgba(226,236,242,.38)'); edge.addColorStop(0.12, 'rgba(226,236,242,0)');
+    edge.addColorStop(0.88, 'rgba(226,236,242,0)'); edge.addColorStop(1, 'rgba(226,236,242,.38)');
+    ctx.fillStyle = edge; ctx.fillRect(0, 0, w, h);
+  });
+  iceBump.needsUpdate = true;
+  const iceSide = new THREE.MeshStandardMaterial({ color: 0x8ea9b4, roughness: 0.20, metalness: 0.06, transparent: true, opacity: 0.86 });
+  const surface = new THREE.MeshStandardMaterial({ map: iceTex, bumpMap: iceBump, bumpScale: 0.0025, color: 0xffffff, roughness: 0.14, metalness: 0.08, envMapIntensity: 1.35, transparent: true, opacity: 0.90 });
+  basin.ice = new THREE.Mesh(sheet, [surface, iceSide]); basin.ice.position.set(-0.85, 0.902, 1.6123);
+
+  // Melt water matching exact rounded basin contour (no boxy corners!), glossy dark clear cold water
+  const waterGeo = new THREE.ShapeGeometry(rim, 12); waterGeo.rotateX(-Math.PI / 2);
+  const waterTex = d2Canvas(256, 128, (ctx, w, h) => {
+    const gr = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.05, w * 0.5, h * 0.5, w * 0.55);
+    gr.addColorStop(0, '#18242a'); gr.addColorStop(0.75, '#25353d'); gr.addColorStop(1, '#394c54');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+  });
+  basin.water = new THREE.Mesh(waterGeo, new THREE.MeshStandardMaterial({ map: waterTex, color: 0xffffff, roughness: 0.04, metalness: 0.12, envMapIntensity: 1.55, transparent: true, opacity: 0.82 }));
+  basin.water.position.set(-0.85, 0.904, 1.6123);
+
+  // Day-3 floating irregular beveled ice shards (replaces boxy bricks)
   basin.chips = new THREE.Group();
-  for (const [x, z, w, d, r] of [[-0.93, 1.57, 0.05, 0.035, 0.4], [-0.86, 1.64, 0.04, 0.03, 1.2], [-0.79, 1.585, 0.06, 0.04, 2.1], [-0.74, 1.655, 0.03, 0.025, 0.7], [-0.9, 1.66, 0.025, 0.02, 2.6]]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.008, d), ice); m.position.set(x, 0.905, z); m.rotation.y = r; basin.chips.add(m); }
+  const chipMat = new THREE.MeshStandardMaterial({ color: 0xcbe0e8, roughness: 0.14, metalness: 0.06, envMapIntensity: 1.3, transparent: true, opacity: 0.82 });
+  for (const [x, z, rx, rz, rot, seed] of [[-0.93, 1.572, 0.028, 0.020, 0.4, 1], [-0.86, 1.64, 0.023, 0.017, 1.2, 2], [-0.79, 1.586, 0.032, 0.022, 2.1, 3], [-0.74, 1.652, 0.018, 0.014, 0.7, 4], [-0.90, 1.656, 0.016, 0.013, 2.6, 5]]) {
+    const cr = rng(900 + seed * 37), sp = new THREE.Shape(), nv = 7;
+    for (let k = 0; k < nv; k++) { const a = k / nv * Math.PI * 2, f = 0.72 + 0.45 * cr(); sp[k ? 'lineTo' : 'moveTo'](Math.cos(a) * rx * f, Math.sin(a) * rz * f); }
+    sp.closePath();
+    const cg = new THREE.ExtrudeGeometry(sp, { depth: 0.0045, bevelEnabled: true, bevelThickness: 0.0014, bevelSize: 0.0018, bevelSegments: 2 });
+    cg.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(cg, chipMat); m.position.set(x, 0.9042, z); m.rotation.y = rot; basin.chips.add(m);
+  }
   for (const m of [basin.ice, basin.water, basin.chips]) g.add(m); // 不进 meshes：点到的还是洗脸架
   basinSet();
 }
@@ -4846,7 +4916,7 @@ function day2Setup() {
     const notch = h > 0.99 ? 0.03 * x / SW + 0.015 * z / SW : 0;
     vertices.setXYZ(i, x * (0.94 + 0.06 * Math.cos(h * 9)) + h * 0.009, y + SH / 2 + notch, z);
   }
-  wood.computeVertexNormals(); stk.add(new THREE.Mesh(wood, W.planks));
+  wood.computeVertexNormals(); stk.add(new THREE.Mesh(wood, propMat(cabinMap('partition_weathered_planks'), { rep: [0.3, 1.5], color: 0xb6a48e, snow: 0.35 })));
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.05, 4), W.snow); cap.rotation.y = Math.PI / 4; cap.scale.set(1, 0.25, 0.65); cap.position.set(0.009, SH + 0.004, 0); stk.add(cap);
   stk.add(notchMesh(SW * 0.9, 0, SW * 0.325, BH - 0.13)); // 刀口同木桩一样高、一样斜
   const brand = new THREE.TextureLoader().load('textures/props/stake_62.webp'); brand.colorSpace = THREE.SRGBColorSpace; brand.anisotropy = 4; // 烙的方位 62°（高清烙印贴图）
@@ -4866,7 +4936,7 @@ function day2Setup() {
     const tail = ragTail(side < 0 ? 0.23 : 0.17, 0.033 + side * 0.015, tieY, halfZ + 0.011);
     tail.rotation.set(-0.12, side * 0.23, side * 0.16); stk.add(tail);
   }
-  { const p = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 5), W.snow); p.scale.set(1.3, 0.35, 0.9); p.position.set(-0.06, 0, -0.12); stk.add(p); } // 迎风那面根部一小堆雪
+  { const sm = W.snow.clone(); sm.color.setHex(0xd6dfe8); const p = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 7), sm); p.scale.set(1.35, 0.22, 1.0); p.position.set(-0.04, -0.022, -0.08); stk.add(p); } // 迎风那面根部自然融进雪面的小雪堆
   // 刻了记号的云杉：林子里同一种云杉放大（比旁边的粗一圈，下面几根枯枝桩），齐眼高剥掉一块树皮露出白木：贴着树干的弧面，边上树皮长回来一圈，下沿挂两道松脂；箭头和「7」是刻出来的槽（暗槽 + 一侧亮边）
   const tree = new THREE.Group();
   markTree(tree, ...MARK_TREES.blaze).then((r) => {
@@ -4911,7 +4981,7 @@ function day2Setup() {
       const c = document.createElement('canvas'); c.width = 512; c.height = 340; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
       const paint = () => { const x = c.getContext('2d'), R = rng(29), ink = '24,22,20'; x.clearRect(0, 0, 512, 340); x.strokeStyle = `rgba(${ink},.92)`; x.lineCap = 'round'; x.lineWidth = 11;
         x.beginPath(); x.moveTo(82, 74); x.lineTo(144, 150); x.moveTo(148, 70); x.lineTo(80, 152); x.moveTo(172, 112); x.bezierCurveTo(208, 106, 236, 114, 276, 108); x.moveTo(250, 86); x.lineTo(280, 108); x.lineTo(248, 132); x.stroke(); // ✕ 和箭头
-        handwrite(x, [lang()==='zh'?'四英里':'4 mi.'], { x0: 300, y0: 146, size: lang()==='zh'?60:76, pitch: 0, ink, R, slant: 0.05, bleed: 0.02 });
+        handwrite(x, ['4 mi.'], { x0: 300, y0: 146, size: 76, pitch: 0, ink, R, slant: 0.05, bleed: 0.02 });
         sigDraw(x, { x0: 170, y0: 168, w: 330, ink, lw: 0.024 });
         x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(0,0,0,${0.25 + R() * 0.6})`; x.fillRect(R() * 512, R() * 340, 1 + R() * 3, 1 + R() * 2); } x.globalCompositeOperation = 'source-over'; // 炭笔在粗石面上：断断续续
         t.needsUpdate = true; };
@@ -6074,31 +6144,50 @@ function mapBase() { // 不带记号的底图：优先用坐标锁死的 AI 复�
     g.strokeStyle = INK + '.7)'; g.lineWidth = 3; g.strokeRect(10, 10, W - 20, H - 20); g.lineWidth = 1; g.strokeRect(16, 16, W - 32, H - 32);
     const vg = g.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, W * 0.66); vg.addColorStop(0, 'rgba(80,52,22,0)'); vg.addColorStop(1, 'rgba(80,52,22,.55)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
   }
-  // 注记：湖、路、踪迹（中英双语 + 汇文明朝回退）
-  const label = (t, x, z, ang = 0, size = 22, col = INK + '.92)') => { const [a, b] = mapP(x, z); g.save(); g.translate(a, b); g.rotate(ang); g.fillStyle = col; g.font = isZh ? `${size}px "Huiwen Mincho", serif` : `italic ${size}px "IM Fell English", "Huiwen Mincho", Georgia, serif`; g.textAlign = 'center'; g.fillText(t, 0, 0); g.restore(); };
-  if (WATER.lake) label(isZh ? '湖泊' : 'The Lake', lx, lz + lr * 0.05, -0.03, 24, RED);
-  if (pathCurve) { const p = pathCurve.getPointAt(0.42), q = pathCurve.getPointAt(0.46); label(isZh ? '卵石路' : 'Cobble Road', p.x, p.z - 6, Math.atan2(q.z - p.z, q.x - p.x), 19, RED); }
-  if (trailCurve) { const p = trailCurve.getPointAt(0.5), q = trailCurve.getPointAt(0.54); label(isZh ? '林间踪迹' : 'Forest Trail', p.x, p.z - 7, Math.atan2(q.z - p.z, q.x - p.x), 18, RED); }
-  const cx = W - 84, cy = 86; g.fillStyle = INK + '.85)'; g.font = '22px "IM Fell English SC", "Huiwen Mincho", Georgia, serif'; g.textAlign = 'center'; g.fillText('N', cx, cy - 52);
+  // 注记：湖、路、踪迹（世界内实物地图统一纯英文测绘标注）
+  const label = (t, x, z, ang = 0, size = 22, col = INK + '.92)') => { const [a, b] = mapP(x, z); g.save(); g.translate(a, b); g.rotate(ang); g.fillStyle = col; g.font = `italic ${size}px "IM Fell English", Georgia, serif`; g.textAlign = 'center'; g.fillText(t, 0, 0); g.restore(); };
+  if (WATER.lake) label('The Lake', lx, lz + lr * 0.05, -0.03, 24, RED);
+  if (pathCurve) { const p = pathCurve.getPointAt(0.42), q = pathCurve.getPointAt(0.46); label('Cobble Road', p.x, p.z - 6, Math.atan2(q.z - p.z, q.x - p.x), 19, RED); }
+  if (trailCurve) { const p = trailCurve.getPointAt(0.5), q = trailCurve.getPointAt(0.54); label('Forest Trail', p.x, p.z - 7, Math.atan2(q.z - p.z, q.x - p.x), 18, RED); }
+  const cx = W - 84, cy = 86;
+  if (!aiBg) { g.fillStyle = INK + '.85)'; g.font = '22px "IM Fell English SC", Georgia, serif'; g.textAlign = 'center'; g.fillText('N', cx, cy - 52); }
   // 标题牌文字：左上角双线框内
   const tx = 26, ty = 24, tw = 330, th = 84;
   g.fillStyle = INK + '.90)'; g.textAlign = 'center';
-  g.font = isZh ? '26px "Huiwen Mincho", serif' : '25px "IM Fell English SC", "Huiwen Mincho", Georgia, serif'; g.fillText(isZh ? '北境林地' : 'The Northern Woods', tx + tw / 2, ty + 40);
-  g.font = isZh ? '16px "Huiwen Mincho", serif' : 'italic 17px "IM Fell English", "Huiwen Mincho", Georgia, serif'; g.fillText(isZh ? '帝国测绘局测绘' : 'surveyed for the Imperial Survey Office', tx + tw / 2, ty + 64);
-  // 比例尺：左下角，三格黑白相间
-  const sx = 36, sy = H - 54, sw = 46; g.font = isZh ? '14px "Huiwen Mincho", serif' : '14px "IM Fell English", "Huiwen Mincho", Georgia, serif'; g.textAlign = 'center';
-  for (let i = 0; i < 3; i++) { g.fillStyle = i % 2 ? 'rgba(58,38,18,.1)' : INK + '.8)'; g.fillRect(sx + i * sw, sy, sw, 6); } g.strokeStyle = INK + '.8)'; g.lineWidth = 1.2; g.strokeRect(sx, sy, sw * 3, 6);
-  g.fillStyle = INK + '.85)'; [0, 1, 2, 3].forEach((v, i) => g.fillText(String(v * 50), sx + i * sw, sy - 6)); g.fillText(isZh ? '码' : 'yards', sx + sw * 3 + 28, sy + 6);
+  g.font = '25px "IM Fell English SC", Georgia, serif'; g.fillText('The Northern Woods', tx + tw / 2, ty + 40);
+  g.font = 'italic 17px "IM Fell English", Georgia, serif'; g.fillText('surveyed for the Imperial Survey Office', tx + tw / 2, ty + 64);
+  // 比例尺：左下角复古铭牌底框 + 三格黑白相间刻度（完全覆盖底图边缘细线，字迹清晰）
+  const sx = 46, sy = H - 46, sw = 46;
+  if (aiBg) {
+    g.fillStyle = 'rgba(232,218,188,.94)'; g.fillRect(28, H - 72, 232, 42);
+    g.strokeStyle = INK + '.68)'; g.lineWidth = 1.6; g.strokeRect(28, H - 72, 232, 42);
+    g.lineWidth = 0.8; g.strokeRect(32, H - 68, 224, 34);
+  }
+  g.font = '14px "IM Fell English", Georgia, serif'; g.textAlign = 'center';
+  for (let i = 0; i < 3; i++) { g.fillStyle = i % 2 ? 'rgba(58,38,18,.1)' : INK + '.82)'; g.fillRect(sx + i * sw, sy, sw, 6); } g.strokeStyle = INK + '.82)'; g.lineWidth = 1.2; g.strokeRect(sx, sy, sw * 3, 6);
+  g.fillStyle = INK + '.88)'; [0, 1, 2, 3].forEach((v, i) => g.fillText(String(v * 50), sx + i * sw, sy - 6)); g.fillText('yards', sx + sw * 3 + 28, sy + 6);
   return c;
 }
 function mapXat() { const p = trailCurve.getPointAt(Math.min(1, D3.s / trailCurve.getLength())); return [p.x, p.z]; } // 老云杉 = 踪迹 D3.s 处（同 pathAt(D3.s)）
-function mapPaint(c, xHouse) { // 底图 + 记号：家里那张红圈在小屋、✕ 在老云杉；✕ 那间屋的那张 ✕ 在红圈的位置，旁注一样
+function mapPaint(c, xHouse) { // 底图 + 记号：家里那张红圈在小屋、✕ 在老云杉；✕ 那间屋的那张 ✕ 在红圈的位置，旁注统一英文
   const b = mapBase(); c.width = b.width; c.height = b.height; const g = c.getContext('2d'); g.drawImage(b, 0, 0); g.scale(b.width / MAP.W, b.width / MAP.W);
-  const [hx, hz] = mapP(0, 0), [xx, xz] = xHouse ? [hx, hz] : mapP(...mapXat()), isZh = lang() === 'zh';
-  g.lineCap = 'round'; g.strokeStyle = '#9c2a18';
-  if (!xHouse) { g.lineWidth = 4.5; g.beginPath(); g.ellipse(hx, hz, 19, 15, -0.3, 0.3, Math.PI * 2.15); g.stroke(); g.fillStyle = 'rgba(138,30,18,.92)'; g.font = isZh ? '19px "Huiwen Mincho", serif' : 'italic 19px "IM Fell English", "Huiwen Mincho", Georgia, serif'; g.textAlign = 'center'; g.fillText(isZh ? '小屋' : 'The Cabin', hx + 4, hz + 38); }
-  g.lineWidth = 5.5; g.beginPath(); g.moveTo(xx - 15, xz - 14); g.lineTo(xx + 14, xz + 15); g.moveTo(xx + 15, xz - 15); g.lineTo(xx - 14, xz + 14); g.stroke(); // 红墨水两笔 ✕，笔画略不对称
-  g.fillStyle = 'rgba(128,28,16,.92)'; g.font = isZh ? '23px "Huiwen Mincho", serif' : 'italic 24px "IM Fell English", "Huiwen Mincho", Georgia, serif'; g.textAlign = 'left'; g.save(); g.translate(xx + 22, xz - 10); g.rotate(-0.06); g.fillText(isZh ? '勿入' : 'Do Not Enter', 0, 0); g.restore();
+  const [hx, hz] = mapP(0, 0), [xx, xz] = xHouse ? [hx, hz] : mapP(...mapXat());
+  g.lineCap = 'round';
+  // 手蘸红墨水记号：带微弱洇墨柔边与自然收尾，避免死板矢量粗线
+  const inkStroke = (draw, w) => {
+    g.save(); g.strokeStyle = 'rgba(138,32,20,.26)'; g.lineWidth = w + 2.2; draw(); g.stroke();
+    g.strokeStyle = 'rgba(146,32,20,.88)'; g.lineWidth = w; draw(); g.stroke(); g.restore();
+  };
+  if (!xHouse) {
+    inkStroke(() => { g.beginPath(); g.ellipse(hx, hz, 18, 14, -0.28, 0.35, Math.PI * 2.18); }, 3.2);
+    g.fillStyle = 'rgba(132,28,18,.94)'; g.font = 'italic 19px "IM Fell English", Georgia, serif'; g.textAlign = 'center'; g.fillText('The Cabin', hx + 4, hz + 36);
+  }
+  inkStroke(() => {
+    g.beginPath();
+    g.moveTo(xx - 14, xz - 13); g.quadraticCurveTo(xx - 1, xz + 2, xx + 13, xz + 14);
+    g.moveTo(xx + 14, xz - 14); g.quadraticCurveTo(xx + 1, xz - 1, xx - 13, xz + 13);
+  }, 4.0);
+  g.fillStyle = 'rgba(128,28,16,.94)'; g.font = 'italic 23px "IM Fell English", Georgia, serif'; g.textAlign = 'left'; g.save(); g.translate(xx + 20, xz - 8); g.rotate(-0.06); g.fillText('Do Not Enter', 0, 0); g.restore();
   return c;
 }
 function mapWall() { // 墙上那张：换成画出来的图（材质先克隆，别动共用的）
@@ -6138,6 +6227,152 @@ function upgradeProps2D() { // 升级墙上挂毯（林间小溪手工织锦）�
   swapLayerMat('wall_tapestry', 'wall_plaid_blanket_sofa', 'textures/props/wall_tapestry.webp', true);
   swapLayerMat('entry_noren', 'noren_lodge_L', 'textures/props/entry_noren_L.webp');
   swapLayerMat('entry_noren', 'noren_lodge_R', 'textures/props/entry_noren_R.webp');
+  // 升级关键室内织物（起居室地毯、阁楼地毯、沙发软垫、毛巾）与书架旧书材质 + 猎枪烤蓝枪钢/做旧机匣/深胡桃木托
+  const swapFabric = (layerName, matTest, url, opts = {}) => {
+    const g = layers.get(layerName); if (!g) return;
+    const t = loadTex(url);
+    if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
+    const box = opts.planarXZ ? new THREE.Box3() : null;
+    if (opts.planarXZ) g.traverse((q) => { if (q.isMesh && matTest(q.material?.name || '')) { q.geometry.computeBoundingBox(); box.union(q.geometry.boundingBox); } });
+    const cache = new Map();
+    g.traverse((q) => {
+      if (!q.isMesh || !q.material || !matTest(q.material.name || '')) return;
+      const src = q.material;
+      if (!cache.has(src)) {
+        const prevCompile = src.onBeforeCompile, prevKey = src.customProgramCacheKey;
+        const m = src.clone();
+        if (prevCompile) m.onBeforeCompile = prevCompile;
+        if (prevKey) m.customProgramCacheKey = prevKey;
+        m.map = t;
+        if (opts.tintKeep) m.color.lerp(new THREE.Color(0xffffff), 0.48);
+        else m.color.setHex(opts.color ?? 0xffffff);
+        if (opts.roughness != null) m.roughness = opts.roughness;
+        if (opts.metalness != null) m.metalness = opts.metalness;
+        m.needsUpdate = true;
+        cache.set(src, m);
+      }
+      q.material = cache.get(src);
+      if (opts.planarXZ && q.geometry?.attributes?.position && q.geometry?.attributes?.uv && box && !box.isEmpty()) {
+        const pos = q.geometry.attributes.position, uv = q.geometry.attributes.uv;
+        const sx = Math.max(1e-4, box.max.x - box.min.x), sz = Math.max(1e-4, box.max.z - box.min.z);
+        for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - box.min.x) / sx, (pos.getZ(i) - box.min.z) / sz);
+        uv.needsUpdate = true;
+      } else if (opts.boxUV && q.geometry?.attributes?.position) {
+        const pos = q.geometry.attributes.position;
+        if (!q.geometry.attributes.normal) q.geometry.computeVertexNormals();
+        const nrm = q.geometry.attributes.normal, sc = opts.boxUV;
+        const uvs = new Float32Array(pos.count * 2);
+        for (let i = 0; i < pos.count; i++) {
+          const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+          const ax = Math.abs(nrm.getX(i)), ay = Math.abs(nrm.getY(i)), az = Math.abs(nrm.getZ(i));
+          if (ay >= ax && ay >= az) { uvs[i * 2] = px * sc; uvs[i * 2 + 1] = pz * sc; }
+          else if (ax >= az) { uvs[i * 2] = pz * sc; uvs[i * 2 + 1] = py * sc; }
+          else { uvs[i * 2] = px * sc; uvs[i * 2 + 1] = py * sc; }
+        }
+        q.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      }
+    });
+  };
+  swapFabric('living_rug', (n) => n === 'living_rug_lodge_1405x1126', 'textures/props/fabric_living_rug.webp', { planarXZ: true, roughness: 0.94 });
+  swapFabric('loft_rug', (n) => n === 'loft_rug_kilim_muted', 'textures/props/fabric_loft_rug.webp', { planarXZ: true, roughness: 0.95 });
+  swapFabric('living_sofa', (n) => /^(living_lodge_cushion_soft|living_sofa_linen_red_xstrong_dark)$/.test(n), 'textures/props/fabric_sofa_cushion.webp', { repeat: [3.2, 3.2], roughness: 0.90 });
+  swapFabric('loft_bed', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_loft_quilt.webp', { repeat: [2.2, 2.2], roughness: 0.92 });
+  swapFabric('loft_bed', (n) => n === 'loft_mattress_linen_red', 'textures/props/fabric_towel_linen.webp', { repeat: [3.2, 3.2], color: 0xa8645a, roughness: 0.92 });
+  swapFabric('loft_rocking_chair', (n) => n === 'loft_mattress_linen_red', 'textures/props/fabric_sofa_cushion.webp', { repeat: [2.4, 2.4], color: 0xc2988c, roughness: 0.90 });
+  swapFabric('entry_coat', (n) => n === 'coat_gabardine_khaki', 'textures/props/fabric_greatcoat_wool.webp', { repeat: [1, 1], boxUV: 4.5, color: 0xd0be9e, roughness: 0.90 });
+  swapFabric('entry_towel_rack', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [2.5, 2.5], roughness: 0.92 });
+  swapFabric('loft_hanging_towel', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [2.5, 2.5], roughness: 0.92 });
+  swapFabric('wall_dish_rack_towels', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [1, 1], boxUV: 3.5, roughness: 0.92 });
+  swapFabric('wall_dish_rack_towels', (n) => n === 'kitchen_towel_faded_red', 'textures/props/fabric_towel_linen.webp', { repeat: [1, 1], boxUV: 3.5, color: 0x9b4d42, roughness: 0.92 });
+  for (const bk of ['living_bookcase', 'living_bookcase_books_1', 'living_bookcase_books_2', 'living_bookcase_books_3', 'living_bookcase_books_4']) {
+    swapFabric(bk, (n) => /^living_book_m_/.test(n), 'textures/props/bookshelf_spines.webp', { repeat: [1.5, 1.5], tintKeep: true, roughness: 0.72 });
+  }
+  // 全屋系统性 PBR 材质通扫：修正 Rhino 导出中金属/黄铜/搪瓷/镜面/皮革/水体缺少金属度、光泽度与微表面凹凸导致的塑料/纸板感
+  const steelBump = d2Canvas(256, 256, (ctx, w, h) => {
+    const r = rng(701); ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i++) { const y = r() * h; ctx.strokeStyle = `rgba(${r() < 0.5 ? 210 : 50},${r() < 0.5 ? 210 : 50},${r() < 0.5 ? 210 : 50},.18)`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y + (r() - 0.5) * 4); ctx.stroke(); }
+    for (let i = 0; i < 65; i++) { const x = r() * w, y = r() * h, rad = 4 + r() * 14; ctx.strokeStyle = 'rgba(40,40,40,.22)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(x, y, rad, r() * 3, r() * 3 + 2.4); ctx.stroke(); }
+  });
+  steelBump.colorSpace = THREE.NoColorSpace; steelBump.wrapS = steelBump.wrapT = THREE.RepeatWrapping; steelBump.repeat.set(3, 3);
+  const grainBump = d2Canvas(256, 256, (ctx, w, h) => {
+    const r = rng(733), im = ctx.createImageData(w, h), d = im.data;
+    for (let i = 0; i < w * h; i++) {
+      const v = Math.max(0, Math.min(255, Math.round(128 + (r() - 0.5) * 70)));
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(im, 0, 0);
+  });
+  grainBump.colorSpace = THREE.NoColorSpace; grainBump.wrapS = grainBump.wrapT = THREE.RepeatWrapping; grainBump.repeat.set(4, 4);
+  const mirrorTex = d2Canvas(256, 256, (ctx, w, h) => {
+    const r = rng(757);
+    const gr = ctx.createRadialGradient(w * 0.48, h * 0.44, w * 0.06, w * 0.5, h * 0.5, w * 0.54);
+    gr.addColorStop(0, '#c8d2d8'); gr.addColorStop(0.62, '#a2aeb4'); gr.addColorStop(0.86, '#767c7a'); gr.addColorStop(1, '#4c4c47');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+    const sh = ctx.createLinearGradient(0, 0, w, h);
+    sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.42, 'rgba(240,248,255,0.18)'); sh.addColorStop(0.56, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sh; ctx.fillRect(0, 0, w, h);
+    // Soft feathered mercury-silver tarnish clouds along the oval perimeter (no sharp circular dots)
+    for (let i = 0; i < 42; i++) {
+      const a = r() * Math.PI * 2, rad = (0.34 + 0.16 * r()) * w;
+      const x = w * 0.5 + Math.cos(a) * rad, y = h * 0.5 + Math.sin(a) * rad, sz = 14 + r() * 28;
+      const mg = ctx.createRadialGradient(x, y, 0, x, y, sz);
+      const dark = r() < 0.72;
+      mg.addColorStop(0, dark ? `rgba(48,44,38,${0.06 + r() * 0.10})` : `rgba(218,228,234,${0.04 + r() * 0.07})`);
+      mg.addColorStop(1, 'rgba(120,120,120,0)');
+      ctx.fillStyle = mg; ctx.fillRect(x - sz, y - sz, sz * 2, sz * 2);
+    }
+  });
+  const walnutTex = d2Canvas(256, 256, (ctx, w, h) => {
+    const r = rng(709); ctx.fillStyle = '#4c2c18'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) { const y = r() * h; ctx.strokeStyle = r() < 0.5 ? 'rgba(26,12,5,.32)' : 'rgba(116,72,38,.22)'; ctx.lineWidth = 1 + r() * 2.4; ctx.beginPath(); ctx.moveTo(0, y); ctx.bezierCurveTo(w * 0.33, y + (r() - 0.5) * 14, w * 0.66, y + (r() - 0.5) * 14, w, y + (r() - 0.5) * 6); ctx.stroke(); }
+  });
+  walnutTex.wrapS = walnutTex.wrapT = THREE.RepeatWrapping; walnutTex.repeat.set(2, 2);
+  const pbrRules = {
+    wall_shotgun_action: (m) => { m.color.setHex(0x42464d); m.metalness = 0.84; m.roughness = 0.40; m.bumpMap = steelBump; m.bumpScale = 0.0025; m.envMapIntensity = 0.95; },
+    wall_shotgun_blued: (m) => { m.color.setHex(0x282e36); m.metalness = 0.88; m.roughness = 0.30; m.bumpMap = steelBump; m.bumpScale = 0.0012; m.envMapIntensity = 1.15; },
+    wall_shotgun_walnut: (m) => { m.map = walnutTex; m.color.setHex(0xd8c6b4); m.metalness = 0.04; m.roughness = 0.44; m.envMapIntensity = 0.85; },
+    stove_reservoir_brass: (m) => { m.color.setHex(0xb8924c); m.metalness = 0.86; m.roughness = 0.30; m.bumpMap = steelBump; m.bumpScale = 0.0014; m.envMapIntensity = 1.15; },
+    boot_eyelet_brass: (m) => { m.color.setHex(0x9e7d40); m.metalness = 0.82; m.roughness = 0.34; m.envMapIntensity = 1.0; },
+    wall_axe_steel: (m) => { m.color.setHex(0x46484c); m.metalness = 0.84; m.roughness = 0.38; m.bumpMap = steelBump; m.bumpScale = 0.0024; m.envMapIntensity = 1.05; },
+    wall_axe_steel_honed: (m) => { m.color.setHex(0xb2b6ba); m.metalness = 0.90; m.roughness = 0.22; m.bumpMap = steelBump; m.bumpScale = 0.0010; m.envMapIntensity = 1.25; },
+    kitchen_blade_dark: (m) => { m.color.setHex(0x525456); m.metalness = 0.85; m.roughness = 0.34; m.bumpMap = steelBump; m.bumpScale = 0.0016; m.envMapIntensity = 1.10; },
+    kitchen_blade_edge: (m) => { m.color.setHex(0xb8bcbd); m.metalness = 0.92; m.roughness = 0.20; m.bumpMap = steelBump; m.bumpScale = 0.0008; m.envMapIntensity = 1.25; },
+    kitchen_steel_dark: (m) => { m.color.setHex(0x5b5d5e); m.metalness = 0.82; m.roughness = 0.36; m.bumpMap = steelBump; m.bumpScale = 0.0018; m.envMapIntensity = 1.05; },
+    dry_sink_zinc: (m) => { m.color.setHex(0x7c8080); m.metalness = 0.72; m.roughness = 0.44; m.bumpMap = steelBump; m.bumpScale = 0.0020; m.envMapIntensity = 0.90; },
+    stove_shield_galv: (m) => { m.color.setHex(0x7d8182); m.metalness = 0.70; m.roughness = 0.44; m.bumpMap = steelBump; m.bumpScale = 0.0022; m.envMapIntensity = 0.90; },
+    boot_tray_galv_dark: (m) => { m.color.setHex(0x505354); m.metalness = 0.68; m.roughness = 0.48; m.bumpMap = steelBump; m.bumpScale = 0.0022; m.envMapIntensity = 0.85; },
+    kitchen_galvanized: (m) => { m.metalness = 0.72; m.roughness = 0.42; m.bumpMap = steelBump; m.bumpScale = 0.0020; m.envMapIntensity = 0.95; },
+    hardware_cast_iron: (m) => { m.metalness = 0.62; m.roughness = 0.50; m.bumpMap = grainBump; m.bumpScale = 0.0022; },
+    key_black_iron: (m) => { m.metalness = 0.74; m.roughness = 0.42; m.bumpMap = steelBump; m.bumpScale = 0.0014; },
+    wall_cast_iron: (m) => { m.metalness = 0.62; m.roughness = 0.44; m.bumpMap = grainBump; m.bumpScale = 0.0024; },
+    toilet_hinge_chrome: (m) => { m.metalness = 0.88; m.roughness = 0.24; m.envMapIntensity = 1.1; },
+    kitchen_enamel_white: (m) => { m.metalness = 0.04; m.roughness = 0.24; m.bumpMap = grainBump; m.bumpScale = 0.0005; m.envMapIntensity = 0.85; },
+    kitchen_enamel_navy: (m) => { m.metalness = 0.06; m.roughness = 0.26; m.bumpMap = grainBump; m.bumpScale = 0.0005; m.envMapIntensity = 0.85; },
+    pendant_enamel_white: (m) => { m.metalness = 0.04; m.roughness = 0.22; m.envMapIntensity = 0.80; },
+    toilet_seat_plastic_offwhite: (m) => { m.roughness = 0.30; m.bumpMap = grainBump; m.bumpScale = 0.0004; m.envMapIntensity = 0.75; },
+    toilet_mirror: (m) => { m.map = mirrorTex; m.color.setHex(0xdce4e8); m.metalness = 0.34; m.roughness = 0.16; m.envMapIntensity = 1.15; },
+    kitchen_water_deep: (m) => { m.color.setHex(0x162428); m.roughness = 0.08; m.metalness = 0.06; m.bumpMap = grainBump; m.bumpScale = 0.0012; m.envMapIntensity = 1.25; },
+    boot_leather_tan_v2: (m) => { m.roughness = 0.50; m.metalness = 0.02; m.bumpMap = grainBump; m.bumpScale = 0.0030; },
+    boot_leather_toe_dark: (m) => { m.roughness = 0.46; m.metalness = 0.02; m.bumpMap = grainBump; m.bumpScale = 0.0028; },
+    boot_welt_brown: (m) => { m.roughness = 0.58; m.bumpMap = grainBump; m.bumpScale = 0.0024; },
+    toilet_soap: (m) => { m.roughness = 0.48; m.bumpMap = grainBump; m.bumpScale = 0.0014; },
+    toilet_paper_white: (m) => { m.roughness = 0.92; m.bumpMap = grainBump; m.bumpScale = 0.0012; },
+    umbrella_forest_green: (m) => { m.roughness = 0.62; m.bumpMap = grainBump; m.bumpScale = 0.0014; },
+    wall_snowshoe_rawhide: (m) => { m.roughness = 0.68; m.bumpMap = grainBump; m.bumpScale = 0.0022; },
+  };
+  const seenPbr = new Set();
+  for (const g of layers.values()) g.traverse((q) => {
+    if (!q.isMesh || !q.material) return;
+    const m = q.material, fn = pbrRules[m.name];
+    if (fn && !seenPbr.has(m)) { seenPbr.add(m); fn(m); m.needsUpdate = true; }
+    if (m.name === 'toilet_mirror' && q.geometry?.attributes?.position) {
+      q.geometry.computeBoundingBox();
+      const b = q.geometry.boundingBox, pos = q.geometry.attributes.position, uvs = new Float32Array(pos.count * 2);
+      const sx = Math.max(1e-4, b.max.x - b.min.x), sy = Math.max(1e-4, b.max.y - b.min.y);
+      for (let i = 0; i < pos.count; i++) { uvs[i * 2] = (pos.getX(i) - b.min.x) / sx; uvs[i * 2 + 1] = (pos.getY(i) - b.min.y) / sy; }
+      q.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    }
+  });
 }
 function shrinkTo(big, w) { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * big.height / big.width); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, c.width, c.height); big.width = big.height = 1; return c; }
 function mmDraw() {
@@ -6693,7 +6928,11 @@ function bailCarryPose(anchor, grip = null) {
   return { anchor: new THREE.Vector3(...anchor), prop, fist, grip: grip ? new THREE.Vector3(...grip) : null };
 }
 const WALL_CARRY = {
-  wall_shotgun: wallCarryPose([1.67, 1.824, 1.30], [-0.83, -0.16, -0.53], [0, 1, 0], [0.018, 0, -0.008]),
+  // 真实右手持双管猎枪低姿戒备握法：右手紧握扳机护圈后的核桃木枪颈，手背朝右外侧、拇指自然扣在枪颈上方，双管朝前方略偏左伸出
+  wall_shotgun: {
+    ...wallCarryPose([1.670, 1.808, 1.055], [-0.26, -0.09, -0.96], [-0.06, 0.99, -0.08], [0.008, -0.012, -0.010]),
+    fist: handRot([0.28, -0.44, 0.85], [0.86, 0.38, -0.22]),
+  },
   wall_axe: wallCarryPose([1.686, 1.547, 1.14], [-0.38, 0.83, -0.41], [0.85, 0.25, 0.1], [0.012, 0, 0.015]),
   take_pot: bailCarryPose([0.978, 1.740, -1.61], [0.006, 0, -0.004]),
 };

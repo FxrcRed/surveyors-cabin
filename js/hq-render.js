@@ -63,6 +63,7 @@ function makeSkyProbe(rainNight, twilight = { value: 0 }) {
       target = pmrem.fromCubemap(cube.texture, target);
     } finally { renderer.shadowMap.needsUpdate = dirty; }
     last = signature;
+    return true;
   }
   update(performance.now(), true);
   return { texture: target.texture, update };
@@ -80,7 +81,8 @@ function makeMirror({ model, ground, receivers, layers, toggles }) {
   const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
   const porch = layers.get('entry_porch_lamp')?.children.find(o => o.isPointLight);
   const door = toggles.get('door_wood');
-  let target, lastAt = -Infinity, lastPower = -1, lastDoor = -1;
+  let target, lastPower = -1, lastDoor = -1, lastLanternPower = -1, lastFlash = 0, lastHemi = -1;
+  const lastLanternPos = new THREE.Vector3(), lastProjection = new THREE.Matrix4();
   const lastEye = new THREE.Vector3(), lastRotation = new THREE.Quaternion();
   const savedDome = new THREE.Vector3();
   // An inclusion layer prevents both feedback and invisible particles/halos from
@@ -96,7 +98,7 @@ function makeMirror({ model, ground, receivers, layers, toggles }) {
     });
   });
   layers.get('d2_block')?.traverse(o => { if (o.isMesh && !o.material.transparent) o.layers.enable(MIRROR_LAYER); });
-  function draw(size, now, outdoors, tier, force, warm = false) {
+  function draw(size, outdoors, tier, force, warm, lanternPower, lanternPos) {
     const y = ground.position.y;
     uniforms.uYardY.value = y;
     const wasActive = uniforms.uMirrorReady.value;
@@ -110,13 +112,17 @@ function makeMirror({ model, ground, receivers, layers, toggles }) {
     if (!warm && (!outdoors || !model.visible || cover.uWet.value < 0.065 ||
         cover.uSnow.value > 0.85 || camera.position.y <= y || !frustum.intersectsBox(yard))) return;
 
-    const scale = tier >= 2 && !force ? 0.25 : 0.5;
+    const scale = tier === 0 ? 0.38 : tier === 1 ? 0.28 : 0.20;
     const w = Math.max(2, Math.floor(size.x * scale)), h = Math.max(2, Math.floor(size.y * scale));
     const changed = !target || target.width !== w || target.height !== h;
-    const cut = lastEye.distanceToSquared(camera.position) > 0.5 || lastRotation.angleTo(camera.quaternion) > 0.16;
+    const moved = lastEye.distanceToSquared(camera.position) > 1e-5 || lastRotation.angleTo(camera.quaternion) > 1e-4;
     const power = porch?.intensity || 0, opening = door?.k || 0;
-    const changedLight = Math.abs(power - lastPower) > 0.08 || Math.abs(opening - lastDoor) > 0.08;
-    if (wasActive && !force && !cut && !changed && !changedLight && now - lastAt < [32, 80, 140][tier]) {
+    const flash = skyU.uFlash?.value || 0, hemiI = hemi.intensity;
+    const changedLight = power !== lastPower || lanternPower !== lastLanternPower ||
+      (lanternPower > 0 && lastLanternPos.distanceToSquared(lanternPos) > 1e-5) ||
+      Math.abs(flash - lastFlash) > 0.005 || Math.abs(hemiI - lastHemi) > 0.04;
+    if (wasActive && !force && !moved && !changed && !changedLight && opening === lastDoor &&
+        lastProjection.equals(camera.projectionMatrix)) {
       uniforms.uMirrorReady.value = 1;
       return;
     }
@@ -153,10 +159,12 @@ function makeMirror({ model, ground, receivers, layers, toggles }) {
     }
     uniforms.uMirror.value = target.texture;
     uniforms.uMirrorReady.value = 1;
-    lastEye.copy(camera.position); lastRotation.copy(camera.quaternion); lastAt = now;
-    lastPower = power; lastDoor = opening;
+    lastEye.copy(camera.position); lastRotation.copy(camera.quaternion);
+    lastProjection.copy(camera.projectionMatrix);
+    lastLanternPower = lanternPower; lastLanternPos.copy(lanternPos);
+    lastPower = power; lastDoor = opening; lastFlash = flash; lastHemi = hemiI;
   }
-  return { uniforms, draw, invalidate() { lastAt = -Infinity; } };
+  return { uniforms, draw, invalidate() { uniforms.uMirrorReady.value = 0; } };
 }
 
 function makePost(sceneTarget, porch, layers = new Map()) {
@@ -585,7 +593,7 @@ async function createHQ(options) {
     layers: options.layers,
     fit: roofWx.fit,
     roofWx,
-    outdoor: options.outdoor,
+    outdoor: options.shiftOutdoor || options.outdoor,
   });
   const lanternSys = createLanternShadowSystem(porch.uniforms, cover, textures, probe.texture, exterior, options.layers, worldAssets.rockGeo);
   const lanternLight = options.layers.get('entry_lantern')?.children.find(o => o.isPointLight) || null;
@@ -662,7 +670,7 @@ async function createHQ(options) {
     porch.uniforms.uMist.value = Math.max(mist, 0.10 * dryAir * smooth(wx.cur.fogK, 0.25, 0.65) * smooth(wx.cur.cloud, 0.45, 0.85));
     porch.uniforms.uTwilight.value = dryAir * darkness * Math.max(mist, snow);
     porch.uniforms.uPorchAtmo.value = Math.max(mist * (0.018 + 0.008 * denseFog), 0.064 * dryAir * darkness * snow);
-    if (outdoors || warm) probe.update(now, capture || warm);
+    if ((outdoors || warm) && probe.update(now, capture || warm)) mirror.invalidate();
     if (lastIntensity !== scene.environmentIntensity || lastExteriorSize !== exterior.size) {
       lastIntensity = scene.environmentIntensity;
       lastExteriorSize = exterior.size;
@@ -693,7 +701,7 @@ async function createHQ(options) {
     porch.update(performance.now(), tier, warm, capture);
     interior.update(performance.now(), tier, capture, warm, casterMotion);
     Object.assign(stats, interior.stats);
-    mirror.draw(size, now, outdoors, tier, capture || warm, warm);
+    mirror.draw(size, outdoors, tier, capture || warm, warm, lanPower, porch.uniforms.uLanternPos.value);
     stats.mirrorActive = !!mirror.uniforms.uMirrorReady.value;
     stats.mirrorWidth = stats.mirrorActive ? mirror.uniforms.uMirror.value.image.width : 0;
     post.fogged.setSize(size.x, size.y);

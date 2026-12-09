@@ -36,14 +36,14 @@ float dens(vec3 p){
   // 非轴对齐旋转 + 低频域扭曲 + 互质尺度叠加 3D 梯度噪声，彻底打碎俯视湖面时的周期棋盘格点阵
   float w1 = texture(tNoise, p * 0.0023 + vec3(uT * 0.0005, 0.0, uT * 0.0003)).r - 0.5;
   float w2 = texture(tNoise, fogRot1 * p * 0.0031 + vec3(0.37, 0.19, uT * 0.0004)).r - 0.5;
-  vec3 pw = p + vec3(w1 * 38.0, w2 * 5.0, w2 * 38.0);
-  float nA = texture(tNoise, pw * 0.0033 + vec3(uT * 0.0009, 0.0, uT * 0.0005)).r;
-  float nB = texture(tNoise, fogRot2 * pw * 0.0079 - vec3(uT * 0.0014, 0.0, uT * 0.0007)).r;
-  float nC = texture(tNoise, fogRot1 * p * 0.0195 + vec3(uT * 0.0018, 0.0, -uT * 0.0011)).r - 0.5;
-  float billow = nA * 0.58 + nB * 0.42 + nC * 0.18;
+  vec3 pw = p + vec3(w1 * 20.0, w2 * 3.0, w2 * 20.0);
+  float nA = texture(tNoise, fogRot1 * pw * 0.0021 + vec3(uT * 0.0009, 0.0, uT * 0.0005)).r;
+  float nB = texture(tNoise, fogRot2 * pw * 0.0043 - vec3(uT * 0.0014, 0.0, uT * 0.0007)).r;
+  float nC = texture(tNoise, fogRot1 * p * 0.0107 + vec3(uT * 0.0018, 0.0, -uT * 0.0011)).r - 0.5;
+  float billow = nA * 0.58 + nB * 0.42 + nC * 0.10;
   float land = uD * exp(-h * uFall) * (1.0 - smoothstep(0.5 * uTop, uTop, h)) * smoothstep(0.30, 0.74, billow)
     * mix(0.4, 1.0, smoothstep(6.0, 36.0, length(p.xz - (uBoxMin.xz + uBoxMax.xz) * 0.5))) * (1.0 - 0.85 * wm); // 小屋四周的雾淡一些，开场落地时小屋看得清
-  float wat = uW * wm * exp(-h * 0.48) * (1.0 - smoothstep(3.0, 7.5, h)) * smoothstep(0.26, 0.72, billow);   // 水面晨雾：贴水大片有机飘散，无规律点阵
+  float wat = uW * wm * exp(-h * 0.48) * (1.0 - smoothstep(3.0, 7.5, h)) * mix(0.48, 1.0, smoothstep(0.18, 0.85, billow));   // 水面晨雾：贴水大片有机飘散，无规律点阵
   return land + wat;
 }
 float sunVis(vec3 p){ vec3 s = (uSunVP * vec4(p, 1.0)).xyz * 0.5 + 0.5; if (min(s.x, s.y) < 0.0 || max(s.x, s.y) > 1.0) return 1.0; return s.z <= texture(tSun, s.xy).r + 0.0015 ? 1.0 : 0.0; }
@@ -55,7 +55,13 @@ void main(){
   b = min(b, a + uMax);
   vec3 sum = vec3(0.0); float T = 1.0;
   if (b > a) { float seg = b - a, j = ign(gl_FragCoord.xy), c = dot(rd, uSunDir), g2 = uG * uG, d = 1.0 + g2 - 2.0 * uG * c, ph = (1.0 - g2) / (12.566 * d * sqrt(d));
-    for (int i = 0; i < STEPS; i++) { float x0 = (float(i) + j) / float(STEPS), t = a + seg * x0 * x0, dt = seg * 2.0 * x0 / float(STEPS) + seg / float(STEPS * STEPS); // 平方分布：近处步子密，树缝里的光束才分得开
+    for (int i = 0; i < STEPS; i++) {
+      float x0 = (float(i) + j) / float(STEPS);
+      float t = a + seg * x0, dt = seg / float(STEPS);
+      if (o.y <= top) {
+        t = a + seg * x0 * x0;
+        dt *= (2.0 * float(i) + 1.0) / float(STEPS);
+      }
       vec3 p = o + rd * t; float D = dens(p) * (1.0 - smoothstep(uMax * 0.7, uMax, t - a)); if (D < 1e-3) continue;
       float e = exp(-D * dt); sum += T * (1.0 - e) * (uAmb + uSunC * ph * sunVis(p)); T *= e; } }
   gl_FragColor = vec4(sum, T);
@@ -177,7 +183,7 @@ function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination =
   let k = 0;
   if (volfog.on && volfog.tier < 2 && (outdoors || force)) {
     k = force ? 1 : sstep(55, 110, far);
-    if (hdr) k = Math.max(k, sstep(96, 48, far) * (1 - rainNight) * 0.90);
+    if (hdr) k = Math.max(k, sstep(96, 48, far) * (1 - rainNight) * 0.42);
   }
   volfog.active = k > 0;
   if (!volfog.active) { renderer.setRenderTarget(hdr); renderer.render(scene, camera); volfog.mainCalls = renderer.info.render.calls; return renderer.info.render.triangles; }
@@ -191,15 +197,15 @@ function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination =
   const fw = Math.max(2, Math.round(_sz.x * T.res)), fh = Math.max(2, Math.round(_sz.y * T.res)); if (fogA.width !== fw || fogA.height !== fh) { fogA.setSize(fw, fh); fogB.setSize(fw, fh); }
   renderer.setRenderTarget(source); renderer.render(scene, camera); const tris = renderer.info.render.triangles;
   volfog.mainCalls = renderer.info.render.calls;
-  U.uSunDir.value.copy(sunD); U.uBase.value = groundY - 0.3; U.uT.value = now / 1000; U.uD.value = 0.05 * k; U.uW.value = 0.22 * k;
+  U.uSunDir.value.copy(sunD); U.uBase.value = groundY - 0.3; U.uT.value = now / 1000; U.uD.value = 0.032 * k; U.uW.value = 0.085 * k;
   U.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity * 1.4 * sstep(-0.02, 0.08, sunD.y)); U.uAmb.value.copy(hemi.color).multiplyScalar(hemi.intensity * 0.45);
   if (hdr) {
     const denseFog = 1 - sstep(24, 72, far);
     const mist = (1 - sstep(70, 110, far)) * (1 - rainNight);
     U.uMax.value = THREE.MathUtils.lerp(Math.min(100, Math.max(24, far * 1.25)), 100, rainNight);
     U.uFall.value = THREE.MathUtils.lerp(0.11, 0.19 + 0.07 * denseFog, mist);
-    U.uD.value *= 1 + mist * (0.36 + 0.18 * denseFog);
-    if (scene.fog && mist > 0) U.uAmb.value.lerp(scene.fog.color, 0.36 * mist);
+    U.uD.value *= 1 + mist * (0.16 + 0.10 * denseFog);
+    if (scene.fog && mist > 0) U.uAmb.value.lerp(scene.fog.color, 0.24 * mist);
   }
   const box = window.cabin && window.cabin.box; if (box && !box.isEmpty()) { U.uBoxMin.value.copy(box.min).subScalar(0.3); U.uBoxMax.value.copy(box.max).addScalar(0.3); }
   fogShadow(now);
