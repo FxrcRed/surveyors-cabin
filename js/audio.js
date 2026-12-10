@@ -187,7 +187,10 @@ export function audioStep(bob, moving, run) {
   const n = Math.floor(bob / Math.PI);
   if (n === stepN) return; stepN = n;
   if (!moving || !steps || !ctx) return;
-  const p = camera.position, kind = onIce(p) ? 'ice' : isIn(p) ? 'wood' : cover.uSnow.value > 0.5 ? 'snow' : cover.uWet.value > 0.3 ? 'wet' : 'dirt';
+  const p = camera.position;
+  const bk = brookAt(p.x + terrain.ox, p.z + terrain.oz, 3);
+  const inBrookWater = bk.d < bk.w + 0.05 && bk.k > 0.4;
+  const kind = onIce(p) ? 'ice' : isIn(p) ? 'wood' : inBrookWater ? 'wet' : cover.uSnow.value > 0.5 ? 'snow' : cover.uWet.value > 0.3 ? 'wet' : 'dirt';
   const cuts = steps[kind], [at, dur] = cuts[Math.floor(Math.random() * cuts.length)];
   play('step-' + kind, (run ? 0.55 : 0.4) * (0.85 + Math.random() * 0.3), { at, dur, rate: 0.92 + Math.random() * 0.16 });
 }

@@ -524,7 +524,8 @@ async function createHQ(options) {
     sh.uniforms.uRainNight = rainNight;
     sh.uniforms.uTwilight = porch.uniforms.uTwilight;
     sh.uniforms.uMistSky = porch.uniforms.uMist;
-    sh.fragmentShader = 'uniform float uRainNight, uTwilight, uMistSky;\n' + sh.fragmentShader
+    sh.uniforms.uSnowSky = cover.uSnow;
+    sh.fragmentShader = 'uniform float uRainNight, uTwilight, uMistSky, uSnowSky;\n' + sh.fragmentShader
       .replace('col = mix(col, cc, ca);', `float cloudBreak = max(dot(d, normalize(vec3(0.90, 0.22, -0.32))), 0.0);
         cc *= 1.0 + 0.14 * uRainNight * pow(cloudBreak, 6.0) * (1.0 - 0.70 * n);
         // Subtle luminous cool silver-blue overcast breaks strictly above the horizon so d.y=0
@@ -568,6 +569,27 @@ async function createHQ(options) {
           cc = mix(cc, volCloud, 0.88 * twDusk * duskFade);
         }
         col = mix(col, cc, ca * (1.0 - 0.75 * twDusk));
+        // Restrained, ethereal high-altitude aurora veil across the northern polar sky on clear snowy nights (zero extra samplers).
+        // Intentionally faint, low-saturation cool teal mist so snow & spruces NEVER turn green and porch warmth stays focal!
+        float auroraVis = uNight * smoothstep(0.42, 0.92, uSnowSky) * (1.0 - smoothstep(0.22, 0.74, uCloud.x)) * (1.0 - ca * 0.85);
+        if (auroraVis > 0.01 && d.y > 0.12) {
+          float northArc = smoothstep(-0.15, 0.45, -d.z);
+          float altMask = smoothstep(0.16, 0.32, d.y) * (1.0 - smoothstep(0.46, 0.72, d.y));
+          vec2 ap = d.xz / (d.y + 0.25);
+          float drift = uTime * 0.014;
+          float wave1 = sin(ap.x * 1.35 + drift) * 0.34 + cos(ap.x * 2.5 - drift * 0.65) * 0.18;
+          float ribbon1 = exp(-pow((ap.y + 1.55 + wave1) * 1.95, 2.0));
+          float wave2 = sin(ap.x * 0.95 - drift * 0.75 + 1.8) * 0.30;
+          float ribbon2 = exp(-pow((ap.y + 2.05 + wave2) * 1.55, 2.0)) * 0.68;
+          float rays = 0.52 + 0.48 * texture2D(uCloudTex, vec2(ap.x * 0.42 + drift * 0.12, d.y * 0.22 + 0.18)).r;
+          float shimmer = 0.60 + 0.40 * texture2D(uCloudTex, vec2(ap.x * 0.88 - drift * 0.18, 0.47)).r;
+          float breathe = 0.84 + 0.16 * sin(uTime * 0.22 + ap.x * 0.7);
+          float curtain = (ribbon1 + ribbon2) * rays * shimmer * altMask * northArc * breathe;
+          vec3 aurLow = vec3(0.085, 0.225, 0.205);
+          vec3 aurHigh = vec3(0.055, 0.115, 0.195);
+          vec3 aurCol = mix(aurLow, aurHigh, smoothstep(0.22, 0.52, d.y));
+          col += aurCol * curtain * auroraVis * 0.42;
+        }
         // Soft distant boreal ridge mist silhouette right above the horizon (blends smoothly to uHor at d.y=0).
         if (d.y > 0.0 && d.y < 0.045) {
           float az = atan(d.z, d.x) / 6.2831853 + 0.5;

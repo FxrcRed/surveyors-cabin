@@ -285,7 +285,7 @@ function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) 
     mat.polygonOffsetUnits = -1;
     const prev = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey?.() || 'soil';
-    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v5';
+    mat.customProgramCacheKey = () => prevKey + ':hq-brook-soil-v6';
     mat.onBeforeCompile = function (sh, r) {
       if (prev) prev.call(this, sh, r);
       sh.uniforms.uSoilColor = { value: textures.mud.diff };
@@ -300,32 +300,56 @@ function enhanceBrookSoil(brookGroup, cover, textures, porch, envMap, exterior) 
       sh.fragmentShader = `uniform sampler2D uSoilColor, uSoilNor, uSoilRough;
 uniform float uSoilSnow, uSoilWet;
 varying vec3 vBsW; varying float vSoilFade;
+vec2 bsHalfUV(vec2 uv, float halfIdx) {
+  vec2 f = fract(uv);
+  return vec2((halfIdx + 0.0625 + f.x * 0.875) * 0.5, 0.0625 + f.y * 0.875);
+}
+vec2 bsHalfGrad(vec2 g) {
+  vec2 s = g * vec2(0.4375, 0.875);
+  float l = length(s);
+  return l > 0.028 ? s * (0.028 / l) : s;
+}
 ` + sh.fragmentShader
         .replace('#include <lights_physical_fragment>', `{
-          // Match exact 2K woodland soil UV tiling & dual-rotation of wetGround so brook_soil continues the forest floor!
+          // Match exact 2x1 Nordic forest floor UV tiling (left: wet needles/silt, right: cushion moss) so brook_soil continues the forest floor!
           mat2 sTurn = mat2(0.8, 0.6, -0.6, 0.8);
-          vec2 sUV = vBsW.xz / 1.48;
-          vec2 sUV2 = sTurn * sUV * 0.57 + vec2(0.31, 0.73);
+          mat2 sFine = mat2(0.28, -0.96, 0.96, 0.28);
+          vec2 sUVraw = vBsW.xz / 1.55;
+          vec2 sUV2raw = sTurn * sUVraw * 0.61 + vec2(0.31, 0.73);
+          vec2 mUVraw = sFine * (vBsW.xz / 1.78) + vec2(0.19, 0.43);
+          vec2 sUV = bsHalfUV(sUVraw, 0.0), sUV2 = bsHalfUV(sUV2raw, 0.0), mUV = bsHalfUV(mUVraw, 1.0);
+          vec2 g1x = bsHalfGrad(dFdx(sUVraw)), g1y = bsHalfGrad(dFdy(sUVraw));
+          vec2 g2x = bsHalfGrad(dFdx(sUV2raw)), g2y = bsHalfGrad(dFdy(sUV2raw));
+          vec2 gmx = bsHalfGrad(dFdx(mUVraw)), gmy = bsHalfGrad(dFdy(mUVraw));
           float wSnow = smoothstep(0.15, 0.72, uSoilSnow);
           float nBreak = 0.5 + 0.5 * sin(vBsW.x * 2.1 + vBsW.z * 1.7) * cos(vBsW.z * 3.1 - vBsW.x * 2.3);
           float nFine = 0.5 + 0.5 * sin(vBsW.x * 7.4 - vBsW.z * 6.1) * cos(vBsW.z * 8.9 + vBsW.x * 5.3);
           float upperBlend = smoothstep(0.06 + 0.10 * nFine, 0.90 + 0.10 * nBreak, vSoilFade);
           diffuseColor.a *= 1.0 - upperBlend;
-          float altW = mix(0.22, 0.62, nBreak);
-          vec3 soilScan = mix(texture2D(uSoilColor, sUV).rgb, texture2D(uSoilColor, sUV2).rgb, altW) * (0.78 + 0.42 * nBreak);
-          vec3 sNor = mix(texture2D(uSoilNor, sUV).xyz * 2.0 - 1.0, texture2D(uSoilNor, sUV2).xyz * 2.0 - 1.0, altW);
-          float sR = mix(texture2D(uSoilRough, sUV).r, texture2D(uSoilRough, sUV2).r, altW);
+          float altW = mix(0.22, 0.60, nBreak);
+          vec3 needScan = mix(textureGrad(uSoilColor, sUV, g1x, g1y).rgb, textureGrad(uSoilColor, sUV2, g2x, g2y).rgb, altW) * (0.86 + 0.28 * nBreak);
+          vec3 mossScan = textureGrad(uSoilColor, mUV, gmx, gmy).rgb * (0.84 + 0.30 * nFine);
+          vec3 sNorN = mix(textureGrad(uSoilNor, sUV, g1x, g1y).xyz * 2.0 - 1.0, textureGrad(uSoilNor, sUV2, g2x, g2y).xyz * 2.0 - 1.0, altW);
+          vec3 sNorM = textureGrad(uSoilNor, mUV, gmx, gmy).xyz * 2.0 - 1.0;
+          float sRN = mix(textureGrad(uSoilRough, sUV, g1x, g1y).r, textureGrad(uSoilRough, sUV2, g2x, g2y).r, altW);
+          float sRM = textureGrad(uSoilRough, mUV, gmx, gmy).r;
           float waterEdge = 1.0 - smoothstep(-0.02, 0.14 + 0.12 * nBreak, vE);
-          // All-weather organic bank transition: textured wet dark silt/pebbles near water -> boreal humus/moss matching ground.
+          float bankMoss = smoothstep(0.22, 0.76, nBreak * 0.58 + nFine * 0.42) * smoothstep(0.08, 0.55, upperBlend) * (1.0 - waterEdge);
+          vec3 sNor = mix(sNorN, sNorM, bankMoss);
+          float sR = mix(sRN, sRM, bankMoss);
+          // All-weather organic bank transition: dark wet silt/pebbles near water -> Nordic needle litter & cushion moss on upper bank.
           float dryK = 1.0 - wSnow;
           if (dryK > 0.001) {
-            vec3 darkEarth = soilScan * vec3(0.58, 0.48, 0.37) * 0.60;
-            vec3 deepMoss = soilScan * vec3(0.36, 0.44, 0.30) * 0.56 + vec3(0.004, 0.007, 0.003);
-            vec3 forestMatch = mix(darkEarth, deepMoss, smoothstep(0.26, 0.78, nBreak * 0.62 + nFine * 0.38) * 0.72);
-            vec3 wetSilt = soilScan * vec3(0.42, 0.37, 0.30) * 0.44;
-            vec3 bankCol = mix(darkEarth * 0.82, wetSilt, waterEdge * 0.85);
-            bankCol = mix(bankCol, forestMatch, upperBlend * 0.90);
-            bankCol *= 1.0 - 0.36 * uSoilWet * (1.0 - 0.25 * waterEdge);
+            vec3 darkEarth = needScan * vec3(0.84, 0.77, 0.70);
+            float bsMLuma = dot(mossScan, vec3(0.2126, 0.7152, 0.0722));
+            vec3 mutedBsMoss = mix(vec3(bsMLuma), mossScan, 0.60);
+            vec3 mossTone = mix(vec3(0.98, 0.88, 0.68), vec3(1.24, 0.94, 0.54), smoothstep(0.18, 0.85, nBreak * 0.65 + nFine * 0.35));
+            vec3 deepMoss = mutedBsMoss * mossTone;
+            vec3 forestMatch = mix(darkEarth, deepMoss, bankMoss);
+            vec3 wetSilt = needScan * vec3(0.46, 0.41, 0.35) * 0.56;
+            vec3 bankCol = mix(darkEarth * 0.78, wetSilt, waterEdge * 0.86);
+            bankCol = mix(bankCol, forestMatch, upperBlend * 0.94);
+            bankCol *= 1.0 - 0.30 * uSoilWet * (1.0 - 0.25 * waterEdge);
             diffuseColor.rgb = mix(diffuseColor.rgb, bankCol, dryK * 0.96);
           }
           // Match exact cool snow crest/trough modulation of wetGround so brook_soil blends invisibly into brook_bank!
@@ -335,8 +359,8 @@ varying vec3 vBsW; varying float vSoilFade;
           diffuseColor.rgb = mix(diffuseColor.rgb, wetSlush, waterEdge * wSnow * 0.82);
           vec3 sp = mat3(viewMatrix) * vec3(sNor.x * 0.62, 0.0, sNor.y * 0.62);
           normal = normalize(normal + 0.82 * (sp - normal * dot(normal, sp)));
-          // Keep non-snow banks authentic matte/damp soil (0.50..0.88), NEVER glossy concrete!
-          float wetSoilR = mix(0.74 + 0.16 * sR, 0.46 + 0.20 * sR, max(waterEdge * 0.75, uSoilWet * 0.60));
+          // Keep non-snow banks authentic matte/damp soil (0.50..0.90), NEVER glossy concrete!
+          float wetSoilR = mix(0.76 + 0.16 * sR, 0.46 + 0.20 * sR, max(waterEdge * 0.75, uSoilWet * 0.55));
           roughnessFactor = mix(wetSoilR, mix(0.56 + 0.24 * sR, 0.24 + 0.18 * sR, waterEdge), wSnow);
         }
         #include <lights_physical_fragment>
@@ -361,7 +385,7 @@ function addBrookEdgeRocks(brookGroup, rockGeo, cover, textures, envMap, exterio
     metalness: 0,
     envMap,
   });
-  rockMat.customProgramCacheKey = () => 'hq-brook-shore-rock-v2';
+  rockMat.customProgramCacheKey = () => 'hq-brook-shore-rock-v3';
   rockMat.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = cover.uSnow;
     sh.uniforms.uRNor = { value: textures.mud.nor_gl };
@@ -373,23 +397,33 @@ function addBrookEdgeRocks(brookGroup, rockGeo, cover, textures, envMap, exterio
     sh.fragmentShader = 'uniform float uSnow;\nuniform sampler2D uRNor;\nvarying vec3 vERW, vERN;\n' + sh.fragmentShader
       .replace('#include <lights_physical_fragment>', `{
         vec3 n = normalize(vERN);
-        vec3 dn = texture2D(uRNor, vERW.xz * 1.1).xyz * 2.0 - 1.0;
+        vec2 erUV = fract(vERW.xz * 1.1);
+        vec2 erAtlasUV = vec2((0.0625 + erUV.x * 0.875) * 0.5, 0.0625 + erUV.y * 0.875);
+        vec2 erGx = dFdx(vERW.xz * 1.1) * vec2(0.4375, 0.875);
+        vec2 erGy = dFdy(vERW.xz * 1.1) * vec2(0.4375, 0.875);
+        vec3 dn = textureGrad(uRNor, erAtlasUV, clamp(erGx, -0.025, 0.025), clamp(erGy, -0.025, 0.025)).xyz * 2.0 - 1.0;
         float wetEdge = 1.0 - smoothstep(-0.1, 0.55, n.y);
+        float mossCap = smoothstep(0.52, 0.88, n.y + 0.18 * dn.y) * smoothstep(0.25, 0.72, 0.5 + 0.5 * sin(vERW.x * 3.1 + vERW.z * 2.7)) * (1.0 - smoothstep(0.12, 0.55, uSnow));
         float snowCap = smoothstep(0.48, 0.86, n.y + 0.14 * dn.x) * smoothstep(0.18, 0.82, uSnow);
-        diffuseColor.rgb = mix(diffuseColor.rgb * (0.79 + 0.18 * dn.y - 0.19 * wetEdge), vec3(0.66, 0.71, 0.78), snowCap);
+        vec3 baseCol = diffuseColor.rgb * (0.79 + 0.18 * dn.y - 0.19 * wetEdge);
+        float erHue = 0.5 + 0.5 * sin(vERW.x * 2.1 - vERW.z * 1.8);
+        vec3 erMoss = mix(vec3(0.098, 0.104, 0.056), vec3(0.152, 0.114, 0.048), erHue);
+        baseCol = mix(baseCol, erMoss * (0.78 + 0.35 * dn.y), mossCap * 0.62);
+        float erSnG = 0.5 + 0.5 * sin(vERW.x * 28.0 + vERW.z * 24.0) * cos(vERW.z * 32.0 - vERW.x * 20.0);
+        diffuseColor.rgb = mix(baseCol, vec3(0.68, 0.73, 0.80) * (0.92 + 0.12 * erSnG), snowCap);
         vec3 rp = mat3(viewMatrix) * vec3(dn.x, 0.0, dn.y);
-        normal = normalize(normal + 0.32 * (rp - normal * dot(normal, rp)));
-        roughnessFactor = mix(mix(0.56, 0.24, wetEdge), 0.84, snowCap);
+        normal = normalize(normal + mix(0.32, 0.56, snowCap) * (rp - normal * dot(normal, rp)));
+        roughnessFactor = mix(mix(mix(0.56, 0.24, wetEdge), 0.86, mossCap), 0.88, snowCap);
       }
       #include <lights_physical_fragment>`);
   };
   if (exterior) exterior.add(rockMat);
 
   const pts = brook.pts, crossing = pts.findIndex(p => p[2] >= brook.sc);
-  const im = new THREE.InstancedMesh(rockGeo, rockMat, 160);
+  const im = new THREE.InstancedMesh(rockGeo, rockMat, 340);
   im.name = 'hq_brook_shore_stones';
   const stone = new THREE.Object3D(), tint = new THREE.Color();
-  const colors = [0x51575b, 0x575450, 0x61584e, 0x474c51, 0x66615a];
+  const colors = [0x474c50, 0x524d47, 0x5e5346, 0x3d4247, 0x625b52, 0x4b4642];
   const ray = new THREE.Raycaster();
   ray.layers.set(OUT_LAYER);
   ray.firstHitOnly = true;
@@ -397,29 +431,30 @@ function addBrookEdgeRocks(brookGroup, rockGeo, cover, textures, envMap, exterio
   brookGroup.updateWorldMatrix(true, true);
   let count = 0;
   for (const side of [-1, 1]) {
-    // Forty pockets on each bank, with forty extra pebbles unevenly divided among them.
-    const extras = new Uint8Array(40);
-    for (let i = 0; i < 40; i++) extras[Math.floor(R() * extras.length)]++;
+    // 60 rocky gravel pockets on each bank + 110 nested pebbles for authentic wet Nordic cobble edges.
+    const extras = new Uint8Array(60);
+    for (let i = 0; i < 110; i++) extras[Math.floor(R() * extras.length)]++;
     for (let j = 0; j < extras.length; j++) {
-      const row = j < 24 ? 2 + (j + R()) / 24 * (pts.length - 10)
-        : crossing - 18 + (j - 24 + R()) / 16 * 50;
-      const offset = -0.12 + 1.02 * R();
+      const row = j < 26 ? 2 + (j + R()) / 26 * (pts.length - 10)
+        : crossing - 22 + (j - 26 + R()) / 34 * 56;
+      const offset = -0.22 + 1.05 * R();
       for (let k = 0; k <= extras[j]; k++) {
-        const at = THREE.MathUtils.clamp(row + (k ? (R() - 0.5) * 1.45 : 0), 1, pts.length - 2);
+        if (count >= 340) break;
+        const at = THREE.MathUtils.clamp(row + (k ? (R() - 0.5) * 1.55 : 0), 1, pts.length - 2);
         const i = Math.floor(at), f = at - i, a = pts[i], b = pts[i + 1];
         const along = col => THREE.MathUtils.lerp(a[col], b[col], f);
-        const radius = k ? 0.075 + 0.11 * R() : 0.17 + 0.40 * R() ** 2;
-        const edge = offset + (k ? (R() - 0.5) * 0.66 : 0);
+        const radius = k ? 0.055 + 0.115 * R() : 0.16 + 0.36 * R() ** 2;
+        const edge = offset + (k ? (R() - 0.5) * 0.72 : 0);
         const d = side * (along(3) + (Math.abs(along(2) - brook.sc) < 1.5 ? Math.max(edge, radius) : edge));
         const x = along(0) + along(6) * d, z = along(1) - along(5) * d;
         brookGroup.localToWorld(ray.ray.origin.set(x, 32, z));
         const hit = ray.intersectObjects(brook.bed, false)[0];
         if (!hit) continue;
         stone.position.copy(brookGroup.worldToLocal(hit.point));
-        const height = radius * (0.34 + 0.36 * R());
-        stone.position.y -= height * (0.24 + 0.24 * R());
+        const height = radius * (0.30 + 0.34 * R());
+        stone.position.y -= height * (0.28 + 0.22 * R());
         stone.rotation.set((R() - 0.5) * 0.32, R() * Math.PI * 2, (R() - 0.5) * 0.25);
-        stone.scale.set(radius * (1.0 + 0.35 * R()), height, radius * (0.67 + 0.42 * R()));
+        stone.scale.set(radius * (1.0 + 0.38 * R()), height, radius * (0.66 + 0.42 * R()));
         stone.updateMatrix();
         im.setMatrixAt(count, stone.matrix);
         im.setColorAt(count++, tint.setHex(colors[Math.floor(R() * colors.length)]));
@@ -627,7 +662,8 @@ function enhanceSnowParticles(porch) {
           vL += vec3(1.25, 0.72, 0.26) * pg;
           vWarm = max(vWarm, clamp(pg * 0.65, 0.0, 1.0));
         }
-        gl_PointSize = min(uScale * (0.042 + 0.038 * aSeed.w + 0.028 * vWarm) / max(d, 0.1), 32.0);
+        gl_PointSize = min(uScale * (0.022 + 0.020 * aSeed.w + 0.012 * vWarm) / max(d, 0.1), 15.0);
+        vA *= smoothstep(0.7, 2.0, d);
       }`);
     m.fragmentShader = 'varying float vWarm, vFlakeSeed;\n' + m.fragmentShader
       .replace('a *= smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5));', `

@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { HQ_FADE_FRAG_DECL, HQ_FADE_VERT_DECL, makeDefaultFadeUniforms, makeSpruceAssets } from './hq-spruce-geometry.js';
 import { FOG_LAYER, volfog } from './volfog.js';
 
-const LIMIT = 1800;
-const R_INNER = 74;
-const R_OUTER = 104;
-const JITTER = 12;
+const LIMIT = 3200;
+const R_INNER = 92;
+const R_OUTER = 132;
+const JITTER = 18;
 const HIDE_MARGIN = 0.75;
 const FULL_HQ_CUTOFF = R_INNER - JITTER - HIDE_MARGIN;
 const MAX_SWAP_RADIUS = R_OUTER + JITTER + 1.0;
@@ -88,11 +88,13 @@ function patchLowPolyMaterial(origMat, fadeUniforms, id) {
 
 export function computeGlobalBlend(eye, introState) {
   if (!introState) return 1;
+  // Keep HQ spruces active throughout the entire intro fly-in so low-poly cones
+  // never pop or morph into HQ trees inside the misty approach corridor.
+  if (introState.active) return 1;
   const camH = eye.y - (introState.groundY ?? 0);
-  if (introState.active) return smoothstep(22, 11, camH);
-  // Normal exploration & yard views: full HQ near the ground; smoothly return to
-  // the painterly low-poly forest canopy when zooming high into bird's-eye view.
-  return smoothstep(25, 13, camH);
+  // Normal exploration & yard views: full HQ near the ground; only smoothly fall back
+  // when zooming very high into model bird's-eye view.
+  return smoothstep(42, 26, camH);
 }
 
 // Chunking packs bark and crowns independently. Match the original planting

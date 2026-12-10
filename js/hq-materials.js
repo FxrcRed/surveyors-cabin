@@ -236,7 +236,7 @@ function moonRim(material, role, fit, cover, rainNight) {
 
 function wetGround(material, mirror, rainNight, maps, mist = { value: 0 }) {
   const cobbles = material.name.startsWith('path_mossy_cobblestone');
-  extend(material, cobbles ? 'wet-cobbles' : 'wet-yard', (sh) => {
+  extend(material, cobbles ? 'wet-cobbles-v2' : 'wet-yard-v2', (sh) => {
     Object.assign(sh.uniforms, mirror, { uMist: mist, uRainNight: rainNight, uMudColor: { value: maps.diff },
       uMudNormal: { value: maps.nor_gl }, uMudRoughDisp: { value: maps.roughDisp || maps.rough } });
     sh.vertexShader = 'varying vec3 vYardWorld;\n' + sh.vertexShader.replace('#include <project_vertex>',
@@ -246,8 +246,19 @@ uniform sampler2D uMirror;
 uniform sampler2D uMudColor, uMudNormal, uMudRoughDisp;
 uniform mat4 uMirrorProjection;
 uniform float uMist, uMirrorReady, uYardY, uRainNight;
+// 2x1 Nordic floor atlas (2048x1024): half 0 = wet spruce needles & twigs, half 1 = cushion moss.
+// Each 1024x1024 half has an 896x896 seamless core + 64px wrap gutter on all 4 sides.
+vec2 mudHalfUV(vec2 uv, float halfIdx) {
+  vec2 f = fract(uv);
+  return vec2((halfIdx + 0.0625 + f.x * 0.875) * 0.5, 0.0625 + f.y * 0.875);
+}
+vec2 mudHalfGrad(vec2 g) {
+  vec2 s = g * vec2(0.4375, 0.875);
+  float l = length(s);
+  return l > 0.028 ? s * (0.028 / l) : s;
+}
 ` + sh.fragmentShader
-      .replace('vec3 rip3 =', `float yard = 1.0 - smoothstep(14.0, 26.0, length(vYardWorld.xz));
+      .replace('vec3 rip3 =', `float yard = 1.0 - smoothstep(54.0, 92.0, length(vYardWorld.xz));
         float flatYard = (1.0 - smoothstep(10.0, 17.0, length(vYardWorld.xz)))
           * (1.0 - smoothstep(0.04, 0.28, abs(vYardWorld.y - uYardY)));
         // The apron drains diagonally from the porch toward the foreground.
@@ -255,27 +266,27 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
         float along = clamp(sillDelta.y, 0.0, 6.3);
         vec2 runoff = sillDelta - vec2(-1.14, 1.0) * along;
         mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-        float macro = cn(turn * vCovP / 4.7);
-        mat2 fineTurn = mat2(0.28,-0.96,0.96,0.28);
-        vec3 loam = cnd(fineTurn * vCovP * 2.3 + 5.8);
-        vec3 sand = cnd(turn * vCovP * 9.1 + 1.7);
-        vec2 mudUV = vCovP / 1.48;
+        mat2 fineTurn = mat2(0.28, -0.96, 0.96, 0.28);
+        float macro = cn(turn * vCovP / 5.4);
+        float macro2 = cn(fineTurn * vCovP / 2.35 + vec2(4.2, -1.9));
+        vec3 loam = cnd(fineTurn * vCovP * 1.9 + 5.8);
+        vec3 sand = cnd(turn * vCovP * 7.8 + 1.7);
+        vec2 mudUV = vCovP / 1.55;
+        vec2 mudDx = dFdx(mudUV), mudDy = dFdy(mudUV);
+        vec2 mudGx = mudHalfGrad(mudDx), mudGy = mudHalfGrad(mudDy);
         float basin = 1.0 - smoothstep(0.45, 2.15, length(runoff) + 0.5 * (macro - 0.5));
-        // The central 80% of the source height field spans about 0.34..0.59.
         float waterLevel = -0.16 + uWet * (0.33 + 0.50 * cLow + 0.21 * basin)
           + 0.06 * (macro - 0.5) + 0.045 * (loam.x - 0.5) + 0.016 * (sand.x - 0.5) - ${cobbles ? '0.13' : '0.0'};
-        // Trace the exposed relief toward the water plane. At grazing angles
-        // a pebble can hide the water behind it. Submerged texels stay put.
-        vec2 mudDx = dFdx(mudUV), mudDy = dFdy(mudUV);
+        // Trace exposed needle/soil relief toward the water plane for crisp puddle shorelines.
         vec3 toEye = cameraPosition - vYardWorld;
-        float relief = 0.045 * flatYard * uWet * ${cobbles ? '0.2' : '1.0'};
+        float relief = 0.042 * flatYard * uWet * ${cobbles ? '0.2' : '1.0'};
         vec2 rayUV = toEye.xz / max(0.02, max(toEye.y, 0.12 * length(toEye))) * (relief / 2.4);
         if (relief > 0.001 && toEye.y > 0.02) {
           float top = max(0.78, waterLevel), prevGap = 1.0, prevZ = top;
           for (int i = 0; i <= 3; i++) {
             float z = mix(top, waterLevel, float(i) / 3.0);
-            vec2 probeUV = mudUV + (z - waterLevel) * rayUV;
-            float gap = z - textureGrad(uMudRoughDisp, probeUV, mudDx, mudDy).g;
+            vec2 probeUV = mudHalfUV(mudUV + (z - waterLevel) * rayUV, 0.0);
+            float gap = z - textureGrad(uMudRoughDisp, probeUV, mudGx, mudGy).g;
             if (gap <= 0.0) {
               float hit = mix(prevZ, z, prevGap / max(prevGap - gap, 0.0001));
               mudUV += (hit - waterLevel) * rayUV;
@@ -285,91 +296,165 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
             prevZ = z;
           }
         }
-        float h = textureGrad(uMudRoughDisp, mudUV, mudDx, mudDy).g;
+        vec2 nUV0 = mudHalfUV(mudUV, 0.0);
+        vec2 altUV = turn * mudUV * 0.61 + vec2(0.31, 0.73);
+        vec2 altDx = mudHalfGrad(turn * mudDx * 0.61), altDy = mudHalfGrad(turn * mudDy * 0.61);
+        vec2 nUV1 = mudHalfUV(altUV, 0.0);
+        float altMix = mix(0.20, 0.60, smoothstep(0.22, 0.78, macro));
+        vec2 rdN0 = textureGrad(uMudRoughDisp, nUV0, mudGx, mudGy).rg;
+        vec2 rdN1 = textureGrad(uMudRoughDisp, nUV1, altDx, altDy).rg;
+        float hNeed = mix(rdN0.g, rdN1.g, altMix);
+        float rNeed = mix(rdN0.r, rdN1.r, altMix);
+        // Right half (1.0): lush velvety Nordic cushion moss tiled at independent angle & scale.
+        vec2 mossUVRaw = fineTurn * (vCovP / 1.78) + vec2(0.19, 0.43);
+        vec2 mossUV = mudHalfUV(mossUVRaw, 1.0);
+        vec2 mossGx = mudHalfGrad(fineTurn * dFdx(vCovP / 1.78));
+        vec2 mossGy = mudHalfGrad(fineTurn * dFdy(vCovP / 1.78));
+        vec2 rdM = textureGrad(uMudRoughDisp, mossUV, mossGx, mossGy).rg;
+        float hMoss = rdM.g;
+        float rMoss = rdM.r;
+        // Worn earth clearance immediately around the cabin walls and south entry apron.
+        vec2 stepOffset = (vYardWorld.xz - vec2(0.0, 2.35)) * vec2(1.15, 0.80);
+        float wear = 1.0 - smoothstep(0.32, 1.38, length(stepOffset) + 0.32 * (loam.x - 0.5));
+        vec2 apronD = (vYardWorld.xz - vec2(0.0, 3.85)) * vec2(0.30, 0.28);
+        float cabinFootprint = 1.0 - smoothstep(2.4, 4.4, length(vYardWorld.xz) + 0.7 * (macro2 - 0.5));
+        float yardApron = max(cabinFootprint, 1.0 - smoothstep(0.68, 1.28, length(apronD) + 0.25 * (macro - 0.5)));
+        // Multi-frequency organic woodland moss field (forest floor, tree skirts, path shoulders).
+        vec2 mWarp = vCovP + 1.9 * vec2(macro - 0.5, macro2 - 0.5);
+        float mossNoise = 0.50 * cn(turn * mWarp / 5.2 + vec2(2.1, -3.4))
+          + 0.32 * cn(fineTurn * mWarp / 2.1 - vec2(1.3, 4.7))
+          + 0.18 * loam.x;
+        float forestDepth = smoothstep(3.2, 11.0, length(vYardWorld.xz));
+        float mossBias = clamp((mossNoise - mix(0.46, 0.36, forestDepth)) * 2.05, 0.0, 1.0)
+          * (1.0 - yardApron * 0.90);
+        float h = mix(hNeed, hMoss, mossBias * 0.35);
         float shore = h - waterLevel;
         float aa = 0.045 + 0.022 * loam.x + min(fwidth(shore) * 0.65, 0.035);
         pud = mix(pud, (1.0 - smoothstep(-aa, aa, shore)) * smoothstep(0.03, 0.14, uWet), flatYard);
-        // The door opens at x=0 on the south wall. Keep dry wear close to its sill.
-        vec2 stepOffset = (vYardWorld.xz - vec2(0.,2.35)) * vec2(1.15,.80);
-        float wear = 1.0 - smoothstep(.32,1.38,length(stepOffset) + .32*(loam.x-.5));
+        mossBias *= 1.0 - pud * 0.85;
+        // True height-blend: raised moss cushions emerge organically out of lower needle crevices.
+        float hbA = hNeed + (1.0 - mossBias);
+        float hbB = hMoss + mossBias;
+        float hbMax = max(hbA, hbB) - 0.16;
+        float wA = max(hbA - hbMax, 0.0);
+        float wB = max(hbB - hbMax, 0.0);
+        float mossW = wB / max(wA + wB, 0.0001);
         float mistSoil = uMist * (1.0 - smoothstep(0.02, 0.26, uSnow));
         float dampFactor = max(uWet, 0.92 * mistSoil);
-        float mudMix = yard * mix(${cobbles ? '.08' : '.30'} * wear, ${cobbles ? '.28' : '.94'}, dampFactor);
-        // Rotate and rescale the same scan. Transform its slopes back to yard axes.
-        vec2 altUV = turn * mudUV * .57 + vec2(.31,.73);
-        vec2 altDx = turn * mudDx * .57, altDy = turn * mudDy * .57;
-        float altMix = mix(.18,.62,smoothstep(.22,.78,macro));
-        vec3 mudColor = mix(textureGrad(uMudColor, mudUV, mudDx, mudDy).rgb,
-          textureGrad(uMudColor, altUV, altDx, altDy).rgb, altMix) * (0.78 + 0.44 * macro);
-        float cavity = mix(0.62, 1.04, smoothstep(0.22, 0.62, h));
+        float mudMix = yard * mix(${cobbles ? '0.08 * wear' : '0.88'}, ${cobbles ? '0.28' : '0.96'}, dampFactor);
+        vec3 needleScan = mix(textureGrad(uMudColor, nUV0, mudGx, mudGy).rgb,
+          textureGrad(uMudColor, nUV1, altDx, altDy).rgb, altMix) * (0.86 + 0.28 * macro);
+        vec3 mossScan = textureGrad(uMudColor, mossUV, mossGx, mossGy).rgb * (0.84 + 0.32 * macro2);
+        vec3 mudColor = mix(needleScan, mossScan, mossW);
+        float cavity = mix(0.68, 1.06, smoothstep(0.18, 0.76, mix(hNeed, hMoss, mossW)));
         float wetRim = (1.0 - smoothstep(0.0, 0.055, shore)) * (1.0 - pud) * uWet;
         ${cobbles
-          ? `// Preserve authentic grey-brown damp cobblestones calibrated to post-PATH_TONE linear luma (0.02..0.11).
+          ? `// Authentic damp weathered grey cobblestones with subtle dark humus & moss tucked strictly inside mortar seams.
         float cobLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         float cobSeam = 1.0 - smoothstep(0.022, 0.068, cobLuma);
         float cobTop = smoothstep(0.042, 0.115, cobLuma);
-        diffuseColor.rgb *= mix(0.58, 1.18, cobTop);
-        // Restrained dark damp humus & subtle moss tucked strictly inside mortar crevices (never paints stone tops green!).
-        vec3 seamEarth = mix(mudColor * 0.42, vec3(0.026, 0.036, 0.020), smoothstep(0.35, 0.82, macro) * 0.55);
-        diffuseColor.rgb = mix(diffuseColor.rgb, seamEarth * cavity, cobSeam * max(mudMix * 0.65, mistSoil * 0.45));`
-          : `// Unified damp boreal woodland floor: muted conifer-needle humus & deep cool olive moss (no blotchy neon green or orange patches).
-        float mossPatch = smoothstep(0.28, 0.78, macro * 0.58 + loam.x * 0.42 - 0.35 * wear);
-        float needleSpeck = smoothstep(0.38, 0.82, sand.x * 0.62 + loam.x * 0.38);
-        vec3 darkEarth = mudColor * vec3(0.58, 0.48, 0.37) * 0.62;
-        vec3 deepMoss = mudColor * vec3(0.36, 0.44, 0.30) * 0.58 + vec3(0.005, 0.008, 0.004);
-        vec3 humusCol = mix(darkEarth, deepMoss, mossPatch * 0.72);
-        humusCol = mix(humusCol, vec3(0.072, 0.056, 0.038), needleSpeck * 0.34 * (1.0 - 0.35 * mossPatch));
-        vec3 targetSoil = mix(humusCol, mudColor * vec3(0.76, 0.72, 0.66) * (1.0 - 0.42 * uWet), uWet * 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, targetSoil * cavity, mudMix);
-        // Ground cabin foundation walls solidly into damp earth
+        diffuseColor.rgb *= mix(0.62, 1.20, cobTop);
+        vec3 seamEarth = mix(needleScan * 0.42, mossScan * 0.52, smoothstep(0.32, 0.78, macro * 0.65 + macro2 * 0.35) * 0.72);
+        diffuseColor.rgb = mix(diffuseColor.rgb, seamEarth * cavity, cobSeam * max(0.55, max(mudMix * 0.75, mistSoil * 0.55)));`
+          : `// Dual-layer Nordic spruce floor: crisp damp brown needle litter/twigs + velvety cushion moss pillows.
+        float nLum = dot(needleScan, vec3(0.30, 0.58, 0.12));
+        vec3 crispNeedle = mix(needleScan * 0.78, needleScan * 1.32, smoothstep(0.035, 0.145, nLum));
+        vec3 needleCol = crispNeedle * vec3(0.96, 0.84, 0.72) * (1.0 - 0.30 * uWet);
+        // Slightly grey-brown compacted damp earth right on the worn apron in front of the cabin door.
+        float apronTone = yardApron * (1.0 - 0.45 * mossW);
+        vec3 wornEarth = vec3(dot(needleCol, vec3(0.30, 0.58, 0.12))) * vec3(1.16, 1.04, 0.90);
+        needleCol = mix(needleCol, wornEarth, apronTone * 0.48);
+        // Earthy Nordic moss hue variation: muted sage-olive -> warm olive-ochre sphagnum -> dry russet peat (zero dark spinach green!).
+        float mossScanLuma = dot(mossScan, vec3(0.2126, 0.7152, 0.0722));
+        vec3 mutedMossScan = mix(vec3(mossScanLuma), mossScan, 0.60);
+        float mossHue = 0.55 * cn(turn * vCovP / 3.9 + vec2(7.3, -2.6)) + 0.45 * cn(fineTurn * vCovP / 1.45 - vec2(4.1, 6.2));
+        float mossDry = cn(turn * vCovP / 2.2 + vec2(-5.4, 8.1));
+        vec3 mossPalette = mossHue < 0.48
+          ? mix(vec3(0.98, 0.88, 0.68), vec3(1.12, 0.96, 0.66), mossHue / 0.48)
+          : mix(vec3(1.12, 0.96, 0.66), vec3(1.28, 0.92, 0.52), (mossHue - 0.48) / 0.52);
+        mossPalette = mix(mossPalette, vec3(1.18, 0.82, 0.50), smoothstep(0.62, 0.90, mossDry) * 0.46);
+        vec3 mossCol = mutedMossScan * mossPalette * (1.0 - 0.22 * uWet);
+        vec3 nordicFloor = mix(needleCol, mossCol, mossW);
+        // Ground cabin foundation walls solidly into damp earth.
         vec2 cabD = max(abs(vYardWorld.xz - vec2(0.0, 0.0)) - vec2(2.08, 2.08), vec2(0.0));
-        float cabContact = 1.0 - smoothstep(0.0, 0.72, length(cabD));
-        diffuseColor.rgb *= 1.0 - cabContact * (1.0 - smoothstep(0.05, 0.45, uSnow)) * 0.54;
-        float farMoss = (1.0 - yard) * mistSoil;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.62, 0.58, 0.50), vec3(0.52, 0.58, 0.46), macro), farMoss * 0.45);`}
-        diffuseColor.rgb *= 1.0 - 0.33 * wetRim * mudMix;
-        float grit = mix(textureGrad(uMudRoughDisp, mudUV, mudDx, mudDy).r,
-          textureGrad(uMudRoughDisp, altUV, altDx, altDy).r, altMix);
-        roughnessFactor = mix(roughnessFactor, mix(${cobbles ? '0.32 + 0.34 * grit + 0.28 * cobSeam' : '0.42 + 0.42 * grit'}, 0.22 + 0.24 * grit + 0.05 * (loam.x - 0.5) + 0.025 * (sand.x - 0.5), max(uWet, 0.52 * mistSoil)), ${cobbles ? 'max(mudMix, 0.65 * mistSoil)' : 'mudMix'});
+        float cabContact = 1.0 - smoothstep(0.0, 0.78, length(cabD));
+        nordicFloor *= 1.0 - cabContact * (1.0 - smoothstep(0.05, 0.45, uSnow)) * 0.48;
+        diffuseColor.rgb = mix(diffuseColor.rgb, nordicFloor * cavity, mudMix);`}
+        diffuseColor.rgb *= 1.0 - 0.30 * wetRim * mudMix;
+        float grit = mix(rNeed, rMoss, mossW);
+        roughnessFactor = mix(roughnessFactor, mix(${cobbles ? '0.32 + 0.34 * grit + 0.28 * cobSeam' : 'mix(0.46 + 0.34 * rNeed, 0.78 + 0.16 * rMoss, mossW)'}, mix(0.24 + 0.26 * rNeed, 0.66 + 0.22 * rMoss, mossW) + 0.04 * (loam.x - 0.5), max(uWet, 0.45 * mistSoil)), ${cobbles ? 'max(mudMix, 0.65 * mistSoil)' : 'mudMix'});
         vec3 rip3 =`)
       .replace('normal = normalize(normal + ripN', `
         float apron = flatYard * (1.0 - sn);
-        vec2 texSlope = mix(textureGrad(uMudNormal, mudUV, mudDx, mudDy).xy * 2.0 - 1.0,
-          (textureGrad(uMudNormal, altUV, altDx, altDy).xy * 2.0 - 1.0) * turn, altMix);
-        vec2 slope = 0.62 * texSlope + 0.24 * (loam.yz * fineTurn) + 0.14 * (sand.yz * turn);
+        vec2 nSlope = mix(textureGrad(uMudNormal, nUV0, mudGx, mudGy).xy * 2.0 - 1.0,
+          (textureGrad(uMudNormal, nUV1, altDx, altDy).xy * 2.0 - 1.0) * turn, altMix);
+        vec2 mSlope = (textureGrad(uMudNormal, mossUV, mossGx, mossGy).xy * 2.0 - 1.0) * fineTurn;
+        vec2 texSlope = mix(nSlope, mSlope, mossW);
+        vec2 slope = 0.76 * texSlope + 0.16 * (loam.yz * fineTurn) + 0.08 * (sand.yz * turn);
         ${cobbles
           ? `// Emboss individual cobblestone relief normals from post-tone stone luma derivatives.
         float cobGx = dFdx(cobLuma) * 9.0, cobGy = dFdy(cobLuma) * 9.0;
-        vec3 rockN = normalize(normal + vec3(-cobGx, -cobGy, 0.0) * (1.0 - sn) * 0.50 + mat3(viewMatrix) * vec3(0.08 * slope.x, 0.0, 0.08 * slope.y));
-        normal = normalize(mix(normal, rockN, (0.68 + 0.24 * mistSoil) * (1.0 - sn) * (1.0 - pud)));`
-          : `float reliefGain = mix(0.08, 0.20, max(uWet, 0.80 * mistSoil));
+        vec3 rockN = normalize(normal + vec3(-cobGx, -cobGy, 0.0) * (1.0 - sn) * 0.50 + mat3(viewMatrix) * vec3(0.10 * slope.x, 0.0, 0.10 * slope.y));
+        normal = normalize(mix(normal, rockN, (0.70 + 0.22 * mistSoil) * (1.0 - sn) * (1.0 - pud)));`
+          : `float reliefGain = mix(0.36, 0.50, max(uWet, 0.72 * mistSoil)) * mix(1.0, 0.85, mossW);
         vec3 rockN = normalize(mat3(viewMatrix) * vec3(reliefGain * slope.x, 1.0, reliefGain * slope.y));
         normal = normalize(mix(normal, rockN, mudMix * (1.0 - sn) * (1.0 - pud)));`}
         vec2 wave = cnd(turn * vCovP * 1.85 + vec2(0.15, -0.09) * uCovT).yz * turn;
         vec3 waterN = normalize(mat3(viewMatrix) * vec3(0.018 * wave.x * uRain, 1.0, 0.018 * wave.y * uRain));
         normal = normalize(mix(normal, waterN, pud * apron));
         float glints = uWet * apron * (1.0 - pud) * (1.0 - grit);
-        vec3 driftL = cnd(turn * vCovP * vec2(0.14, 0.36) + vec2(3.1, 1.7));
-        vec3 driftM = cnd(fineTurn * vCovP * vec2(0.46, 1.42) + vec2(8.3, 2.4));
-        vec3 driftF = cnd(vCovP * vec2(3.1, 3.6) + vec2(1.4, 6.2));
-        float snowCrest = 0.52 * driftL.x + 0.32 * driftM.x + 0.16 * driftF.x;
-        vec2 snowGrad = 0.54 * (driftL.yz * turn * vec2(0.14, 0.36))
-                      + 0.34 * (driftM.yz * fineTurn * vec2(0.46, 1.42))
-                      + 0.085 * (driftF.yz * vec2(3.1, 3.6));
+        vec3 driftL = cnd(turn * vCovP * vec2(0.16, 0.42) + vec2(3.1, 1.7));
+        vec3 driftM = cnd(fineTurn * vCovP * vec2(0.58, 1.65) + vec2(8.3, 2.4));
+        vec3 driftF = cnd(vCovP * vec2(3.8, 4.4) + vec2(1.4, 6.2));
+        // Fine crisp crystalline powder snow micro-grain & sastrugi ripples (reuses bound uMudNormal/uMudRoughDisp, 0 extra samplers!).
+        vec2 snUvFine = vCovP * 2.1;
+        vec2 snUvMicro = fineTurn * (vCovP * 7.2) + vec2(0.37, 0.71);
+        vec2 snFineHalf = mudHalfUV(snUvFine, 0.0);
+        vec2 snMicroHalf = mudHalfUV(snUvMicro, 0.0);
+        vec2 snFineN = textureGrad(uMudNormal, snFineHalf, mudHalfGrad(dFdx(snUvFine)), mudHalfGrad(dFdy(snUvFine))).xy * 2.0 - 1.0;
+        vec2 snMicroN = (textureGrad(uMudNormal, snMicroHalf, mudHalfGrad(dFdx(snUvMicro)), mudHalfGrad(dFdy(snUvMicro))).xy * 2.0 - 1.0) * fineTurn;
+        float snMicroH = textureGrad(uMudRoughDisp, snMicroHalf, mudHalfGrad(dFdx(snUvMicro)), mudHalfGrad(dFdy(snUvMicro))).g;
+        vec3 granC = cnd(vCovP * 32.0 + vec2(5.2, 11.4));
+        vec3 granF = cnd(fineTurn * vCovP * 68.0 - vec2(2.7, 7.8));
+        float snowCrest = 0.46 * driftL.x + 0.30 * driftM.x + 0.14 * driftF.x + 0.10 * snMicroH;
+        float snowGrain = 0.48 * granC.x + 0.32 * granF.x + 0.20 * snMicroH;
+        vec2 snowGrad = 0.56 * (driftL.yz * turn * vec2(0.16, 0.42))
+                      + 0.42 * (driftM.yz * fineTurn * vec2(0.58, 1.65))
+                      + 0.16 * (driftF.yz * vec2(3.8, 4.4))
+                      + 0.18 * snFineN + 0.22 * snMicroN
+                      + 0.048 * granC.yz + 0.036 * (granF.yz * fineTurn);
         vec3 hqSnowN = normalize(mat3(viewMatrix) * vec3(-snowGrad.x, 1.0, -snowGrad.y));
-        normal = normalize(mix(normal, hqSnowN, sn * 0.92));
+        ${cobbles
+          ? `// Recessed trodden snow footpath leading to the cabin porch: compacted central trough & raised soft snow banks.
+        float treadWave = 0.16 * sin(vYardWorld.z * 0.85 + 0.4) + 0.08 * cos(vYardWorld.z * 1.9);
+        float treadX = vYardWorld.x - treadWave;
+        float treadCore = exp(-pow(treadX / 0.44, 2.0));
+        float treadBank = exp(-pow((abs(treadX) - 0.56) / 0.24, 2.0));
+        float treadSlope = -sign(treadX) * exp(-pow((abs(treadX) - 0.38) / 0.22, 2.0)) * 0.55;
+        vec3 treadN = normalize(mat3(viewMatrix) * vec3(-snowGrad.x + treadSlope, 1.0, -snowGrad.y + 0.14 * (loam.y - 0.5)));
+        hqSnowN = normalize(mix(hqSnowN, treadN, smoothstep(0.30, 0.90, uSnow)));`
+          : ''}
+        normal = normalize(mix(normal, hqSnowN, sn * 0.96));
         normal = normalize(normal + ripN`)
       .replace('#include <lights_physical_fragment>', `
-        // Crisp bright winter snow relief: clear icy blue troughs + bright powder crests (never muddy dark purple!).
-        vec3 snowTint = mix(vec3(0.80, 0.89, 1.02), vec3(1.18, 1.19, 1.21), smoothstep(0.14, 0.80, snowCrest));
+        // Crisp powdery Nordic snow relief: cool shaded wind troughs + fine matte crystal grain (never blurry clay or coarse gravel!).
+        float snowDetailMod = mix(0.92, 1.07, smoothstep(0.18, 0.84, snowGrain));
+        vec3 snowTint = mix(vec3(0.84, 0.89, 0.95), vec3(1.12, 1.14, 1.16), smoothstep(0.14, 0.82, snowCrest)) * snowDetailMod;
+        ${cobbles
+          ? `// Darken compacted trodden snow trough slightly and lift pillowy side banks for crisp footpath depth!
+        float treadDepth = smoothstep(0.30, 0.92, uSnow);
+        snowTint *= mix(1.0, 0.78 + 0.14 * loam.x, treadCore * treadDepth * 0.85);
+        snowTint *= 1.0 + 0.10 * treadBank * treadDepth;`
+          : ''}
         diffuseColor.rgb *= mix(vec3(1.0), snowTint, sn);
-        roughnessFactor = mix(roughnessFactor, 0.48 + 0.28 * (1.0 - smoothstep(0.16, 0.78, snowCrest)), sn);
+        // Authentic dry cold powder snow roughness (0.80..0.95): eliminates blurry waxy/plastic sheen under porch lamp!
+        roughnessFactor = mix(roughnessFactor, 0.80 + 0.15 * (1.0 - smoothstep(0.18, 0.82, snowGrain)), sn);
         #include <lights_physical_fragment>
-        float waterFilm = uWet * apron * mix(0.60, 1.0, pud);
+        float waterFilm = uWet * apron * mix(0.48, 1.0, pud) * (1.0 - mossW * 0.65);
         material.specularColor = mix(material.specularColor, vec3(0.0204), waterFilm);
-        material.specularColor = mix(material.specularColor, vec3(0.036), sn);
+        material.specularColor = mix(material.specularColor, vec3(0.024), sn);
         material.specularColor += vec3(0.007) * glints * uRainNight;
-        material.specularF90 = mix(material.specularF90, 1.0, max(waterFilm, sn * 0.65));`)
+        material.specularF90 = mix(material.specularF90, 1.0, max(waterFilm, sn * 0.42));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         float drySoil = (1.0 - smoothstep(0.0, 0.2, max(uWet, uSnow))) * (1.0 - pud);
         float mistGround = drySoil * uMist;
@@ -377,28 +462,34 @@ uniform float uMist, uMirrorReady, uYardY, uRainNight;
         ${cobbles
           ? `reflectedLight.indirectDiffuse += (material.diffuseColor * vec3(0.22, 0.23, 0.24) + vec3(0.003, 0.003, 0.004)) * mistGround * cavity;
         reflectedLight.indirectSpecular += vec3(0.012, 0.013, 0.015) * mistGround * mistFresnel * (1.0 - 0.55 * grit);`
-          : `vec3 mossLift = mix(vec3(0.22, 0.25, 0.20), vec3(0.28, 0.30, 0.26), macro);
-        reflectedLight.indirectDiffuse += (material.diffuseColor * mossLift + vec3(0.003, 0.004, 0.003) * smoothstep(0.35, 0.82, macro)) * mistGround * cavity;
-        reflectedLight.indirectSpecular += vec3(0.010, 0.012, 0.014) * mistGround * mistFresnel * (1.0 - 0.65 * grit);`}
+          : `// Soft damp-needle overcast sky sheen (moss stays velvety matte, wet twigs/needles catch soft sky glint).
+        float dampNeedleSheen = (1.0 - sn) * (1.0 - pud) * (1.0 - mossW * 0.85) * max(uWet, 0.35 * mistSoil);
+        reflectedLight.indirectSpecular += vec3(0.012, 0.014, 0.016) * dampNeedleSheen * mistFresnel * (1.0 - 0.62 * rNeed) * envMapIntensity;
+        vec3 mossLift = mix(vec3(0.17, 0.17, 0.14), vec3(0.23, 0.22, 0.17), mossW);
+        reflectedLight.indirectDiffuse += (material.diffuseColor * mossLift + vec3(0.002, 0.002, 0.0015) * mossW) * mistGround * cavity;`}
         if (sn > 0.01) {
           float snowDist = length(toEye);
           float snowRim = pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 3.0);
           reflectedLight.indirectSpecular += vec3(0.048, 0.060, 0.080) * sn * snowRim * (0.45 + 0.55 * snowCrest) * envMapIntensity;
-          // Crisp 1-2px view-dependent ice-crystal pinpoint glints (radial dot, never chunky squares).
-          float sparkFade = (1.0 - smoothstep(2.5, 11.5, snowDist)) * sn;
+          // Crisp 1-2px view-dependent ice-crystal pinpoint glints responding to both sky light and porch warmth.
+          float sparkFade = (1.0 - smoothstep(1.8, 13.5, snowDist)) * sn;
           if (sparkFade > 0.001) {
-            vec2 spPos = vYardWorld.xz * 125.0;
-            float spFoot = 1.0 - smoothstep(0.65, 1.85, length(fwidth(spPos)));
+            vec2 spPos = vYardWorld.xz * 108.0;
+            float spFoot = 1.0 - smoothstep(0.75, 2.0, length(fwidth(spPos)));
             vec2 spCell = floor(spPos);
             vec2 spFrac = fract(spPos) - 0.5;
-            float spDot = smoothstep(0.28, 0.04, length(spFrac));
+            float spDot = smoothstep(0.30, 0.04, length(spFrac));
             float hA = fract(sin(dot(spCell, vec2(127.1, 311.7))) * 43758.5453);
             float hB = fract(sin(dot(spCell + 19.3, vec2(269.5, 183.3))) * 43758.5453);
-            vec3 crystalN = normalize(vec3(hA * 2.0 - 1.0, 1.25, hB * 2.0 - 1.0));
+            vec3 crystalN = normalize(vec3(hA * 2.0 - 1.0, 1.15, hB * 2.0 - 1.0));
             vec3 viewW = normalize(toEye);
-            float sparkle = pow(max(0.0, dot(crystalN, normalize(viewW + vec3(0.22, 0.94, 0.22)))), 48.0);
-            sparkle *= step(0.84, fract(hA * 13.7 + hB * 7.3)) * spDot * spFoot;
-            reflectedLight.directSpecular += vec3(0.42, 0.50, 0.62) * sparkle * sparkFade * (0.35 + 0.65 * snowCrest) * max(0.25, envMapIntensity);
+            float spSky = pow(max(0.0, dot(crystalN, normalize(viewW + vec3(0.20, 0.95, 0.20)))), 42.0);
+            vec3 toPorch = vec3(0.65, 2.15, 2.25) - vYardWorld;
+            float porchProx = 1.0 - smoothstep(1.2, 10.5, length(toPorch));
+            float spWarm = pow(max(0.0, dot(crystalN, normalize(viewW + normalize(toPorch)))), 36.0) * porchProx;
+            float spMask = step(0.76, fract(hA * 13.7 + hB * 7.3)) * spDot * spFoot;
+            reflectedLight.directSpecular += (vec3(0.55, 0.66, 0.80) * spSky * max(0.32, envMapIntensity)
+              + vec3(0.95, 0.72, 0.44) * spWarm * 0.85) * spMask * sparkFade * (0.45 + 0.55 * snowGrain);
           }
         }
         vec3 moon = mat3(viewMatrix) * normalize(vec3(-0.78, 0.53, -0.36));

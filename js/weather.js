@@ -17,7 +17,7 @@ const WEATHERS = [
   ['Blizzard',     { cloud: 0.9,  fogK: 1,   near: 1,  far: 32,  rain: 0,   snow: 1,   wind: 9,   bolt: 0, cool: 0 }],
   ['Fog',          { cloud: 0.6,  fogK: 1,   near: 0,  far: 24,  rain: 0,   snow: 0,   wind: 0.2, bolt: 0, cool: 0 }],
 ];
-const MIST = { cloud: 0.68, fogK: 0.78, near: 12, far: 96, rain: 0, snow: 0, wind: 0.3, bolt: 0, cool: 0.65 }; // 第 1 天到达：傍晚薄雾，不在天气面板里（setMist）；cool = 天和雾偏冷蓝灰的程度
+const MIST = { cloud: 0.84, fogK: 0.66, near: 11, far: 86, rain: 0.50, snow: 0, wind: 1.3, bolt: 0, cool: 0.32 }; // 第 1 天到达：傍晚阴雨薄雾（setMist）；冷湿雨幕 + 薄雾，门廊暖灯为唯一暖源
 const wx = { name: 'Fair', goal: WEATHERS[0][1], cur: { ...WEATHERS[0][1] }, t: 0, flashes: [], nextBolt: 4, flash: 0 };
 // 天气按钮前的抽象图标：20×20 细线（样式见 #wxIco）。晴 = 圆 + 八道短芒；云系 = 地平线上的半圆（DOME），下面加雨丝 / 闪电 / 雪点；雾 = 三道错开的横线
 const DOME = 'M4 10a6 6 0 0 1 12 0M2.5 10h15', wxDot = (x, y) => `<circle class="f" cx="${x}" cy="${y}" r=".95"/>`;
@@ -51,7 +51,7 @@ function setWeather(n, now, show = n) { // show：界面上写的名字和图标
   wxTimer = setTimeout(() => { const o = WEATHERS.filter((w) => w[0] !== wx.name && (!wx.pool || wx.pool.includes(w[0]))); setWeather(o[Math.floor(Math.random() * o.length)][0]); }, (120 + Math.random() * 120) * 1000);
 }
 setWeather(WEATHERS[Math.floor(Math.random() * WEATHERS.length)][0], true);
-function setMist() { setWeather('Overcast', true, 'Fog'); clearTimeout(wxTimer); wx.goal = MIST; wx.cur = { ...MIST }; } // 标签写雾；不自动换天气
+function setMist() { setWeather('Rain', true, 'Rain'); clearTimeout(wxTimer); wx.goal = MIST; wx.cur = { ...MIST }; } // 第 1 天开场默认阴雨薄雾，标签写雨，不自动换天气
 // 底部三个按钮：天气在正中，时间、Journal 分在两边、离它一样远（CSS grid 1fr auto 1fr）；时钟按最宽的数字定宽、右对齐，
 // 每分钟跳字时什么都不动；只有时段名、天气名变的那一下整排挪一次（原来按最长文字给每个按钮留宽，Snow 后面空一大截，看着不居中）
 function fixClockWidth() {
@@ -123,31 +123,37 @@ const wxLite = matchMedia('(pointer: coarse)').matches; // 手机粒子减半
 const RAIN_N = wxLite ? 7000 : 14000, SNOW_N = wxLite ? 6000 : 12000;
 export const rainFx = new THREE.LineSegments(precipGeo(RAIN_N, 2), precipMat(false, 0xb2c3d3, 0.34));
 const snowFx = new THREE.Points(precipGeo(SNOW_N, 1), precipMat(true, 0xffffff, 0.9));
-const SPLASH_N = wxLite ? 250 : 500, SPLASH_SPAN = 24;
+const SPLASH_N = wxLite ? 220 : 420, SPLASH_SPAN = 22;
 const rainSplashFx = new THREE.Points(precipGeo(SPLASH_N, 1), new THREE.ShaderMaterial({
-  uniforms: precipU, transparent: true, depthWrite: false,
+  uniforms: { ...precipU, uColor: rainFx.material.uniforms.uColor }, transparent: true, depthWrite: false,
   vertexShader: `uniform float uTime, uGround, uFogN, uFogF, uScale;
-    uniform vec3 uCam; uniform vec4 uHole; attribute vec4 aSeed; varying float vAge, vAlpha;
+    uniform vec3 uCam; uniform vec4 uHole; attribute vec4 aSeed; varying float vAge, vAlpha, vSeed;
     void main() {
-      float cycle = uTime * (1.1 + 1.4 * aSeed.w) + aSeed.z;
+      float cycle = uTime * (2.2 + 2.4 * aSeed.w) + aSeed.z * 7.0;
       vAge = fract(cycle);
+      vSeed = fract(aSeed.w * 13.7 + floor(cycle) * 0.618);
       vec3 p = position;
-      p.xz += 0.08 * sin(vec2(2.4, 4.7) * floor(cycle) + aSeed.xy * 17.0);
-      p.y += uGround + 0.01 + 0.15 * aSeed.w * sin(vAge * 3.14159);
+      p.xz += 0.14 * sin(vec2(3.1, 5.3) * floor(cycle) + aSeed.xy * 19.0);
+      p.y += uGround + 0.008 + 0.032 * (0.4 + 0.6 * aSeed.w) * sin(vAge * 3.14159);
       vec4 mv = viewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = clamp(uScale * mix(0.045, 0.14, vAge) / max(0.1, -mv.z), 1.0, 18.0);
-      vAlpha = (1.0 - smoothstep(uFogN, uFogF, -mv.z)) * (1.0 - smoothstep(8.0, 11.0, distance(p.xz, uCam.xz)));
+      gl_PointSize = clamp(uScale * mix(0.018, 0.042, vAge) / max(0.1, -mv.z), 1.0, 6.5);
+      vAlpha = (1.0 - smoothstep(uFogN, uFogF, -mv.z)) * (1.0 - smoothstep(6.5, 10.0, distance(p.xz, uCam.xz)));
       if (all(lessThan(abs(p.xz - uHole.xy), vec2(uHole.z))) && p.y < uHole.w)
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }`,
-  fragmentShader: `varying float vAge, vAlpha;
+  fragmentShader: `uniform vec3 uColor; varying float vAge, vAlpha, vSeed;
     void main() {
-      vec2 q = (gl_PointCoord - 0.5) * vec2(2.0, 3.2);
-      float r = length(q), ring = 1.0 - smoothstep(0.02, 0.24, abs(r - mix(0.18, 0.75, vAge)));
-      float mist = 1.0 - smoothstep(0.0, 0.72, r);
-      float alpha = vAlpha * smoothstep(0.0, 0.08, vAge) * pow(1.0 - vAge, 1.6);
-      gl_FragColor = vec4(0.44, 0.53, 0.61, (0.32 * ring + 0.17 * mist) * alpha);
+      // Tiny transient micro-droplet spray right above wet earth (never bright white rings or floating discs!).
+      vec2 uv = gl_PointCoord - 0.5;
+      float spread = mix(0.06, 0.28, vAge);
+      float lift = mix(0.18, -0.10, vAge);
+      float a1 = 1.0 - smoothstep(0.05, 0.17, length(uv - vec2(-spread * 0.72, lift)));
+      float a2 = 1.0 - smoothstep(0.05, 0.16, length(uv - vec2(spread * 0.65, lift + 0.04)));
+      float a3 = 1.0 - smoothstep(0.06, 0.19, length(uv - vec2((vSeed - 0.5) * 0.25, lift - 0.08)));
+      float spray = clamp((a1 + a2 + a3 * 0.85) * 0.65, 0.0, 1.0);
+      float env = vAlpha * smoothstep(0.0, 0.10, vAge) * pow(1.0 - vAge, 2.0);
+      gl_FragColor = vec4(uColor * 0.68, spray * env * 0.24);
       #include <colorspace_fragment>
     }`,
 }));
@@ -230,16 +236,19 @@ vec3 ripples(vec2 p, float t, float amt) {
     sn = clamp(sn + clr * exp(-pow((dr - uDoor.z - 0.05) / 0.05, 2.0)) * smoothstep(0.02, 0.08, uSnow), 0.0, 1.0);
     // 风棱（11-11 r2 art #3）：顺风拉长的低矮雪垄（转 37° 不和坐标轴对齐，3m 长、0.8m 宽、高约 10cm），法线跟着歪，太阳下看得出起伏；
     // 阴天漫射光对这点倾斜几乎没反应，所以垄沟再压暗至多 10%（少见一点天；色调映射在雪的亮度上很平，3.5% 看不出）；低洼处的雪偏冷一点
-    vec3 wr = cnd(mat2(0.8, 0.6, -0.6, 0.8) * vCovP * vec2(0.333, 1.25)); vec2 wg = mat2(0.8, -0.6, 0.6, 0.8) * (wr.yz * vec2(0.333, 1.25)) * 0.1;
-    vec3 snN = (viewMatrix * vec4(-wg.x, 0.0, -wg.y, 0.0)).xyz * sn;
-    vec3 snC = vec3(0.86, 0.88, 0.92) * (0.93 + 0.07 * cn(vCovP / 0.2)) * (0.9 + 0.1 * smoothstep(0.15, 0.85, wr.x)) * mix(vec3(1.0), vec3(0.9, 0.93, 1.0), smoothstep(0.45, 0.8, cLow));
+    vec3 wr = cnd(mat2(0.8, 0.6, -0.6, 0.8) * vCovP * vec2(0.333, 1.25)); vec2 wg = mat2(0.8, -0.6, 0.6, 0.8) * (wr.yz * vec2(0.333, 1.25)) * 0.14;
+    vec3 sg = cnd(vCovP * 14.5 + vec2(3.7, 9.1)); vec3 sg2 = cnd(vCovP * 38.0 - vec2(1.9, 5.4));
+    vec2 gGrad = sg.yz * 0.032 + sg2.yz * 0.018;
+    vec3 snN = (viewMatrix * vec4(-(wg.x + gGrad.x), 0.0, -(wg.y + gGrad.y), 0.0)).xyz * sn;
+    float snGrain = 0.91 + 0.11 * sg.x + 0.06 * (sg2.x - 0.5);
+    vec3 snC = vec3(0.86, 0.88, 0.92) * snGrain * (0.89 + 0.12 * smoothstep(0.15, 0.85, wr.x)) * mix(vec3(1.0), vec3(0.88, 0.92, 1.0), smoothstep(0.45, 0.8, cLow));
     diffuseColor.rgb = mix(diffuseColor.rgb, snC, sn);
-    roughnessFactor = mix(roughnessFactor, 0.85, sn);`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n    normal = normalize(normal + ripN * (1.0 - sn) + snN);')
+    roughnessFactor = mix(roughnessFactor, 0.90, sn);`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n    normal = normalize(normal + ripN * (1.0 - sn) + snN);')
     // 水洼近镜面，直接反射 scene.environment（RoomEnvironment = 一间有方形灯箱的屋子）会照出一块块方形亮斑 → 水洼里换成模糊的环境光（irradiance/π），涟漪的环再亮一点
     .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n    radiance = mix(radiance, iblIrradiance * RECIPROCAL_PI * (1.0 + 1.5 * rip), pud * (1.0 - sn));')
     // 11-13 美术 #3：雪的冷暖。雪本身近白，颜色来自照它的光：太阳照到的地方是直射光（留白），背光和朝下的地方只有天光，现实里偏天空的颜色。
     // 积雪的间接漫射（半球光 + 环境）再乘一次天光的色度（亮度归一，不变亮暗），不写死蓝：阴天偏灰蓝、第 3 天发黄的天光就发黄，和林墙、体积雾同一个来源
-    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n    #if NUM_HEMI_LIGHTS > 0\n    vec3 snSky = hemisphereLights[0].skyColor; float snL = dot(snSky, vec3(0.2126, 0.7152, 0.0722));\n    if (snL > 1e-5) reflectedLight.indirectDiffuse *= mix(vec3(1.0), snSky / snL, 1.0 * sn);\n    #endif');
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n    #if NUM_HEMI_LIGHTS > 0\n    vec3 snSky = hemisphereLights[0].skyColor; float snL = dot(snSky, vec3(0.2126, 0.7152, 0.0722));\n    if (snL > 1e-5) reflectedLight.indirectDiffuse *= mix(vec3(1.0), snSky / snL, 0.34 * sn);\n    #endif');
 }
 
 const _grey = new THREE.Color(), _snowB = new THREE.Color(), _cool = new THREE.Color(), _wDir = new THREE.Vector2(0.8, 0.6);
@@ -310,12 +319,31 @@ function updatePrecip(dt) { // 渲染循环里，雾算完之后
 // 屋顶积雪 → 积厚了整片滑下来、从檐口落成墙边的雪堆；下雨时檐口滴水；有雪时开大门把门前的雪扫开。
 // 屋顶是沿 z 的双坡、檐口在 x≈±2.6：加载后按瓦顶最高点拟合坡面 y = top − slope·|x|（setupRoofWeather），渲染循环里 updateRoofWeather
 const roofWx = { sides: [], piles: [], fit: null, door: null, hold: null };
-const snowMat = new THREE.MeshStandardMaterial({ color: 0xe4e8ee, roughness: 0.85 });
-function moundGeo() { // 雪堆：沿 z 的半圆柱（长 1、半径 1），两头收尖、顶上起伏，缩放成实际大小
-  const g = new THREE.CylinderGeometry(1, 1, 1, 14, 30, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), p = g.attributes.position;
+const snowMat = new THREE.MeshStandardMaterial({ color: 0xe4e8ee, roughness: 0.92 });
+snowMat.customProgramCacheKey = () => 'powdery-snow-mat-v1';
+snowMat.onBeforeCompile = (sh) => {
+  sh.vertexShader = 'varying vec3 vSnMP;\n' + sh.vertexShader
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnMP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = `varying vec3 vSnMP;
+float smH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+vec3 smN(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f);float a=smH(i),b=smH(i+vec2(1,0)),c=smH(i+vec2(0,1)),d=smH(i+1.),e=a-b-c+d;return vec3(a+(b-a)*u.x+(c-a)*u.y+e*u.x*u.y,du*vec2(b-a+e*u.y,c-a+e*u.x));}
+` + sh.fragmentShader
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 sG1 = smN(vSnMP.xz * 7.5 + vSnMP.y * 5.0);
+      vec3 sG2 = smN(vSnMP.xz * 26.0 - vSnMP.y * 19.0);
+      float sCrust = smoothstep(0.18, 0.84, sG1.x * 0.65 + sG2.x * 0.35);
+      diffuseColor.rgb *= mix(vec3(0.84, 0.88, 0.95), vec3(1.06, 1.07, 1.08), sCrust);`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      vec2 sg = sG1.yz * 0.14 + sG2.yz * 0.10;
+      normal = normalize(normal + (viewMatrix * vec4(-sg.x, 0.0, -sg.y, 0.0)).xyz);`);
+};
+function moundGeo() { // 雪堆：沿 z 的半圆柱（长 1、半径 1），两头收尖、带有机风蚀起伏，消除光滑半圆馒头感
+  const g = new THREE.CylinderGeometry(1, 1, 1, 18, 36, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const z = p.getZ(i), t = Math.min(1, (0.5 - Math.abs(z)) * 5), w = 0.75 + 0.25 * Math.sin(z * 23) * Math.sin(z * 9 + 1);
-    p.setX(i, p.getX(i) * (0.4 + 0.6 * t)); p.setY(i, Math.max(0, p.getY(i)) * Math.sqrt(t) * w);
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = Math.min(1, (0.5 - Math.abs(z)) * 4.5);
+    const wind = 0.72 + 0.24 * Math.sin(z * 19 + x * 2.1) * Math.sin(z * 8 + 1.2) + 0.10 * Math.cos(z * 37 - x * 4.3);
+    p.setX(i, x * (0.42 + 0.58 * t) * (0.90 + 0.16 * Math.sin(z * 13 + 0.7)));
+    p.setY(i, Math.max(0, y) * Math.sqrt(t) * wind);
   }
   g.computeVertexNormals(); return g;
 }

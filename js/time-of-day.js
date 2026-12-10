@@ -7,8 +7,8 @@ import { shared, share } from './state.js';
 // 关键帧按小时插值（循环）：天顶色、地平线色（= 雾色）、太阳光色/强度、半球光、环境光、曝光。
 // 18.6–5.6 点之间平行光改当月光用（方向换到月亮），强度由关键帧在交接处降到 0，看不出跳变。
 const SKY_KEYS = [
-  { h: 0,    top: 0x070d1c, hor: 0x18202f, sun: 0x9ab2dc, sunI: 0.3, hs: 0x2c3a58, hg: 0x15130f, hI: 0.22, env: 0.06, exp: 0.95 },
-  { h: 4.8,  top: 0x0b1428, hor: 0x2a2f42, sun: 0x8fa6d0, sunI: 0.18, hs: 0x34405e, hg: 0x17140f, hI: 0.24, env: 0.08, exp: 0.95 },
+  { h: 0,    top: 0x060b11, hor: 0x141d24, sun: 0xaab7c4, sunI: 0.30, hs: 0x343f48, hg: 0x161513, hI: 0.25, env: 0.08, exp: 0.96 },
+  { h: 4.8,  top: 0x0a121c, hor: 0x222a33, sun: 0xa0b0be, sunI: 0.18, hs: 0x39434d, hg: 0x171512, hI: 0.25, env: 0.09, exp: 0.96 },
   { h: 5.6,  top: 0x26355c, hor: 0x8a6f72, sun: 0xff8a50, sunI: 0.0,  hs: 0x6a7090, hg: 0x2a2219, hI: 0.32, env: 0.14, exp: 1.0 },
   { h: 6.4,  top: 0x5577a8, hor: 0xeeaa7c, sun: 0xff9a5a, sunI: 0.9,  hs: 0xa6a8c0, hg: 0x4a3c2c, hI: 0.5,  env: 0.28, exp: 1.0 },
   { h: 8.5,  top: 0x7ea5cb, hor: 0xdfe2d8, sun: 0xffe0b4, sunI: 1.9,  hs: 0xd6e2ee, hg: 0x65553f, hI: 0.75, env: 0.45, exp: 1.0 },
@@ -16,8 +16,8 @@ const SKY_KEYS = [
   { h: 15.5, top: 0x84a6c6, hor: 0xddd6c2, sun: 0xffe2b2, sunI: 2.1,  hs: 0xe0e2e0, hg: 0x6e5a40, hI: 0.78, env: 0.46, exp: 1.0 },
   { h: 17.6, top: 0x56699a, hor: 0xf2a466, sun: 0xffb46b, sunI: 1.2,  hs: 0x98a8d0, hg: 0x46423c, hI: 0.62, env: 0.3,  exp: 1.0 }, // 11-13 美术 #2：夕阳只染受光面，背光面吃的是蓝天 → 天光蓝灰（原粉灰 0xb4a4a8、0.55）、地面反光不再是亮棕（原 0x5a4430）；夕阳色按约 3000K 黑体（原 0xff8a40 线性绿只剩 0.25，橄榄色树冠被照成锈红），18.6 点约 2300K（原 0xff6a3a）
   { h: 18.6, top: 0x2a3560, hor: 0xb0605a, sun: 0xff9858, sunI: 0.0,  hs: 0x6a6488, hg: 0x2e241b, hI: 0.36, env: 0.16, exp: 1.0 },
-  { h: 19.6, top: 0x111a34, hor: 0x3a3448, sun: 0x8fa6d0, sunI: 0.12, hs: 0x3a4262, hg: 0x1a1611, hI: 0.26, env: 0.09, exp: 0.95 },
-  { h: 24,   top: 0x070d1c, hor: 0x18202f, sun: 0x9ab2dc, sunI: 0.3, hs: 0x2c3a58, hg: 0x15130f, hI: 0.22, env: 0.06, exp: 0.95 },
+  { h: 19.6, top: 0x0e1624, hor: 0x2c303c, sun: 0x9cb0c4, sunI: 0.14, hs: 0x394350, hg: 0x1a1611, hI: 0.27, env: 0.10, exp: 0.96 },
+  { h: 24,   top: 0x060b11, hor: 0x141d24, sun: 0xaab7c4, sunI: 0.30, hs: 0x343f48, hg: 0x161513, hI: 0.25, env: 0.08, exp: 0.96 },
 ].map((k) => ({ ...k, top: new THREE.Color(k.top), hor: new THREE.Color(k.hor), sun: new THREE.Color(k.sun), hs: new THREE.Color(k.hs), hg: new THREE.Color(k.hg) }));
 const SKY_PRESETS = [['Dawn', 6.3], ['Forenoon', 9], ['Noon', 12], ['Afternoon', 15.5], ['Dusk', 18.1], ['Night', 22]];
 const hourName = (h) => h < 5 ? 'Night' : h < 7.5 ? 'Dawn' : h < 11 ? 'Forenoon' : h < 13.5 ? 'Noon' : h < 17 ? 'Afternoon' : h < 19.6 ? 'Dusk' : 'Night';

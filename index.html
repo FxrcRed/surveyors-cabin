@@ -764,10 +764,10 @@ function grassTexture() { // 程序生成的草地贴图（可平铺，8m 一块
   const n = 512, c = document.createElement('canvas'); c.width = c.height = n;
   const g = c.getContext('2d');
   const tile = (draw) => { for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) draw(dx, dy); };
-  g.fillStyle = '#373d2c'; g.fillRect(0, 0, n, n); // 北方针叶林下暗冷橄榄，和深色云杉林统一
-  for (let i = 0; i < 50; i++) { // 大块深浅变化：冷深绿 / 暗枯草 / 落针褐
+  g.fillStyle = '#40412f'; g.fillRect(0, 0, n, n); // 北方针叶林下低饱和暖橄榄/苔藓褐，去掉偏冷深绿
+  for (let i = 0; i < 50; i++) { // 大块深浅变化：暗橄榄 / 暗枯草 / 落针褐
     const x = Math.random() * n, y = Math.random() * n, r = 30 + Math.random() * 90;
-    const u = Math.random(), col = u < 0.45 ? '40,50,34' : u < 0.75 ? '72,68,48' : '64,54,40';
+    const u = Math.random(), col = u < 0.45 ? '56,58,39' : u < 0.75 ? '76,70,48' : '68,56,40';
     tile((dx, dy) => {
       const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
       gr.addColorStop(0, `rgba(${col},.32)`); gr.addColorStop(1, `rgba(${col},0)`);
@@ -1079,8 +1079,8 @@ const loader = new GLTFLoader().setDRACOLoader(draco);
 // 森林：Quaternius 的 CC0 低多边形树（trees/，从 poly.pizza 下载），InstancedMesh 实例化。
 // 院子周围留空地，近处稀、远处密；65m 外换成两节圆锥的简化版，雾里淡出。树不参与点选、不投影。
 const TREE_URLS = ['trees/pine.glb', 'trees/pines.glb', 'trees/pine-autumn.glb', 'trees/dead.glb']; // trees/birch.glb 白桦用户嫌突兀，不用了
-// 色卡（和小屋的原木/深橡木/亚麻色搭）：低饱和的云杉绿为主，少量橄榄、枯金
-const CROWNS = [[0x2f3a2e, 0.30], [0x3d4a37, 0.26], [0x56604a, 0.18], [0x6e6e47, 0.16], [0x8c7f4e, 0.10]];
+// 色卡（和小屋的原木/深橡木/亚麻色搭）：低饱和暖橄榄云杉为主，夹灰绿、枯黄、棕褐（去掉偏冷深绿）
+const CROWNS = [[0x3e4432, 0.26], [0x4c523b, 0.26], [0x5d6146, 0.20], [0x706a46, 0.18], [0x827349, 0.10]];
 const lite = matchMedia('(pointer: coarse)').matches; // 手机少种一些
 
 const treeCache = {};
@@ -1198,8 +1198,8 @@ function crownMaterial(opts = {}, bush = false) { // bush：灌木、草（loadP
         float crN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(crH(i), crH(i + vec2(1.0, 0.0)), f.x), mix(crH(i + vec2(0.0, 1.0)), crH(i + 1.0), f.x), f.y); }`))
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= vTreeK.x;                                                 // 下暗上亮
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.13, 0.07), vTreeK.y * 0.55);  // 克制枯针褐，与近景写实云杉统一色板
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025, 0.042, 0.028), vTreeK.z); // 深松绿块` + (bush ? '' : `
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.145, 0.118, 0.056), vTreeK.y * 0.62); // 枯黄/暖褐枝团，与近景写实云杉统一多色层次
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.036, 0.040, 0.025), vTreeK.z); // 暗松褐橄榄块（去除冷深绿）` + (bush ? '' : `
         { float dv = -vViewPosition.z, tex = 0.0; // 柔和多频枝团明暗（彻底移除 40 条放射正弦斑马条纹）
           if (dv < ${CR_NEAR}.0) {
             float cl1 = crN(vec2(vCrL.x * 2.2 + vCrL.y * 0.7, vCrL.z * 2.2 - vCrL.y * 0.5) + vCrS * 7.0);
@@ -1699,7 +1699,7 @@ function clearOrbitView() {
 // ===== 地形与灌木草（2026-10-30）：terrainH（js/terrain.js）抬起伏；小屋/路/踪迹/河/湖/✕屋周围压平，其余林地起伏 ±1.5m，几处陡坡洼地和密灌丛走不进去 =====
 // 素材：plants/bush1.glb（poly.pizza/m/ooG6CkLyE8）、bush3.glb（/m/92EytlU1El）、grass.glb（/m/iw6l7gqcdQ），Quaternius，CC0；颜色全由实例色给
 const BUSH_URLS = ['plants/bush1.glb', 'plants/bush3.glb'], GRASS_URL = 'plants/grass.glb';
-const BUSHES = [[0x2c3a2a, 0.3], [0x3a4a33, 0.3], [0x4b5740, 0.2], [0x5e5f3c, 0.12], [0x7a6a40, 0.08]]; // 和树冠色卡同一路，略亮一点（矮，贴地要读得出来）
+const BUSHES = [[0x3d4331, 0.28], [0x4b5038, 0.28], [0x595b42, 0.22], [0x6b643e, 0.14], [0x7d6b42, 0.08]]; // 和树冠色卡同一路，低饱和暖橄榄/苔藓褐，去掉冷深绿
 const SHRUB_XZ = []; // 挡路的灌木 x, z, 半径 交替（第一人称 fpShrubs 往外推）
 const THICKETS = []; // 密灌丛 [x, z, 半径]：灌木密到走不进去，树照常种
 const minDist = (list, x, z) => { let d = 1e9; for (const q of list) d = Math.min(d, Math.hypot(q[0] - x, q[1] - z)); return d; };
@@ -1849,8 +1849,17 @@ float bWave(vec2 p, float t) {
   float cap = bF(vec2(xw * 6.5, yw * 3.4 - t * 1.85)) * 2.0 - 1.0;
   return 0.5 + 0.15 * w1 + 0.14 * w2 + 0.09 * w3 + 0.06 * w4 + 0.14 * cap;
 }
+// Organic dark Nordic streambed silt, flow-scoured sand bands & subtle submerged slate slabs (zero trypophobia dot grid!).
+vec2 bStreambed(vec2 p) {
+  vec2 w = vec2(bN(p * 1.15 + vec2(3.1, 7.4)) - 0.5, bN(p * 0.95 - vec2(5.2, 2.8)) - 0.5);
+  vec2 q = p + w * 0.65;
+  float sandBands = bF(vec2(q.x * 2.4, q.y * 0.85));
+  float siltCloud = bF(mat2(0.8, -0.6, 0.6, 0.8) * q * 1.65 + vec2(4.7, 1.3));
+  float slateTone = smoothstep(0.32, 0.78, bF(vec2(q.x * 1.9 - 2.3, q.y * 1.4 + 6.1)));
+  return vec2(clamp(sandBands * 0.55 + siltCloud * 0.45, 0.0, 1.0), slateTone);
+}
 ` + sh.fragmentShader
-        // 冰沿：雪天两边 0.16–0.46m 结一圈不透明的灰白冰，中间保持流动暗溪水；非雪天交叉自然流水波纹 + 水轮下游充气泡沫尾流
+        // 冰沿：雪天两边 0.16–0.46m 结一圈不透明的灰白冰，中间保持流动暗溪水；非雪天清澈暗泥沙河床 + 微波天光 + 水轮泡沫尾流
         .replace('#include <color_fragment>', `#include <color_fragment>
   float bA = vB.x, bS = vB.y, bW = vB.z, iceW = (0.22 + 0.4 * bN(vec2(bS * 0.21, bA > 0.0 ? 3.0 : 9.0))) * smoothstep(0.15, 0.75, uSnow);
   float iceE = abs(bA) - (bW - iceW * (0.7 + 0.6 * bN(vec2(bS * 2.1, bA * 3.0 + 5.0))));
@@ -1858,14 +1867,22 @@ float bWave(vec2 p, float t) {
   float channel = clamp(1.0 - abs(bA) / max(0.1, bW), 0.0, 1.0);
   float bend = bN(vec2(bS * 0.34, bA * 0.82));
   float wH = bWave(vec2(bA, bS), uT);
-  float shallow = smoothstep(bW - 0.38, bW, abs(bA));
-  // 幽暗清澈林间山溪：深水区偏深冷墨青褐，近岸浅水自然透出湿暗卵石河床，水面清亮通透无斑点
-  vec3 deepWater = mix(vec3(0.015, 0.023, 0.020), vec3(0.025, 0.036, 0.044), 0.55 * smoothstep(0.15, 0.75, uSnow));
-  vec3 bedCol = vec3(0.036, 0.031, 0.022) * (0.82 + 0.34 * bN(vec2(bA * 6.5, bS * 5.2)));
-  diffuseColor.rgb = mix(deepWater * (0.88 + 0.24 * wH), bedCol, shallow * 0.58);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.16, 0.19), thin * 0.68);
-  // 浅岸轻柔水缘涟漪微光（极淡、无孤立白点）
-  float eddyFoam = smoothstep(0.74, 0.94, bF(vec2(bA * 9.0 + bend * 1.4, bS * 5.2 - uT * 2.2))) * smoothstep(0.30, 0.85, shallow) * 0.07;
+  float shallow = smoothstep(bW - 0.54, bW, abs(bA));
+  // 幽暗清冽的林间泥沙与板岩河床：柔和顺流砂纹与深暗水体折射，彻底去除密集圆形斑点
+  vec2 bedP = vec2(bA, bS) + vec2(bend - 0.5, wH - 0.5) * 0.08;
+  vec2 bed = bStreambed(bedP);
+  vec3 siltDark = vec3(0.014, 0.015, 0.013);
+  vec3 siltMid = vec3(0.036, 0.034, 0.028);
+  vec3 slateWet = vec3(0.044, 0.049, 0.046);
+  vec3 bedCol = mix(mix(siltDark, siltMid, bed.x), slateWet, bed.y * 0.52);
+  // 清冽山溪水体吸收：中心幽深沉静，浅滩略透暗泥与岸色
+  float waterDepth = clamp((1.0 - shallow) * (0.50 + 0.50 * channel), 0.0, 1.0);
+  vec3 deepTint = mix(vec3(0.010, 0.017, 0.016), vec3(0.020, 0.028, 0.034), 0.55 * smoothstep(0.15, 0.75, uSnow));
+  vec3 clearCol = mix(bedCol * (0.86 + 0.24 * wH), deepTint * 0.62 + bedCol * 0.42, waterDepth * 0.70);
+  diffuseColor.rgb = mix(clearCol, vec3(0.13, 0.16, 0.19), thin * 0.68);
+  // 浅滩与溪缘柔和细碎白水纹（清冽山溪流动感）
+  float riffleBand = smoothstep(0.32, 0.88, shallow + 0.26 * (bed.x - 0.5));
+  float eddyFoam = smoothstep(0.64, 0.90, bF(vec2(bA * 10.5 + bend * 1.6, bS * 6.0 - uT * 2.6)) * 0.7 + wH * 0.35) * riffleBand * 0.20;
   // 水轮下游有机扩散湍流与充气白沫尾迹（替代同心圆波纹，随 uWheel.z 停转自然消散）
   float wakeFoam = 0.0;
   float wakeChop = 0.0;
@@ -1887,12 +1904,12 @@ float bWave(vec2 p, float t) {
     wakeChop = plume * (0.75 + 0.85 * boil);
   }
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.64, 0.70) * (0.9 + 0.1 * bN(vec2(bA * 9.0, bS * 2.0))), ice);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(mix(0.22 + 0.24 * (1.0 - wH), 0.74, clamp(wakeFoam * 1.15, 0.0, 1.0)), 0.45, ice);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(mix(0.12 + 0.18 * (1.0 - wH), 0.74, clamp(wakeFoam * 1.15, 0.0, 1.0)), 0.45, ice);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   { float e = 0.045, h0 = wH;
     float ha = bWave(vec2(bA + e, bS), uT);
     float hs = bWave(vec2(bA, bS + e), uT);
-    float nGain = (0.12 + 0.24 * wakeChop) * (1.0 - ice);
+    float nGain = (0.16 + 0.26 * wakeChop) * (1.0 - ice);
     vec2 g = vec2(ha - h0, hs - h0) / e * nGain;
     if (wakeChop > 0.005) {
       float wc0 = bN(vec2(bA * 14.0, bS * 10.0 - uWheel.y * 5.2));
@@ -1905,19 +1922,21 @@ float bWave(vec2 p, float t) {
         .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n  radiance = vec3(0.0); iblIrradiance = vec3(0.0);')
         .replace('#include <fog_fragment>', `{ vec3 wV = normalize(vViewPosition);
     float ndv = clamp(dot(normal, wV), 0.0, 1.0);
-    float fr = pow(1.0 - ndv, 3.2);
+    float fr = pow(1.0 - ndv, 3.0);
 #ifdef USE_FOG
     vec3 wRefW = normalize(inverseTransformDirection(reflect(-wV, normal), viewMatrix));
-    float skyOpen = (0.24 + 0.76 * smoothstep(-0.28, 0.52, wRefW.y)) * (0.48 + 0.52 * channel);
-    vec3 canopyCol = mix(vec3(0.016, 0.024, 0.018), vec3(0.055, 0.075, 0.095), uSnow * 0.65);
-    vec3 skyCol = fogColor * mix(0.48, 0.74, uSnow);
-    vec3 envRef = mix(canopyCol, skyCol, skyOpen * mix(0.46, 0.74, uSnow));
-    // Crisp gentle capillary sheen along tilted wavelets facing the overcast sky opening
-    float crestGlint = pow(clamp(wRefW.y, 0.0, 1.0), 4.0) * smoothstep(0.46, 0.72, wH) * (0.35 + 0.65 * channel);
-    envRef += skyCol * crestGlint * 0.32;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, envRef, clamp(0.10 + 0.58 * fr, 0.0, 0.72) * (1.0 - ice) * (1.0 - wakeFoam * 0.75));
+    float skyOpen = (0.28 + 0.72 * smoothstep(-0.22, 0.55, wRefW.y)) * (0.45 + 0.55 * channel);
+    vec3 canopyCol = mix(vec3(0.014, 0.020, 0.016), vec3(0.048, 0.064, 0.080), uSnow * 0.65);
+    vec3 skyCol = fogColor * mix(0.62, 0.78, uSnow);
+    vec3 envRef = mix(canopyCol, skyCol, skyOpen * mix(0.54, 0.74, uSnow));
+    // Crisp sparkling capillary reflections catching overcast sky opening along flowing wavelets
+    float crestGlint = pow(clamp(wRefW.y, 0.0, 1.0), 5.5) * smoothstep(0.48, 0.74, wH) * (0.35 + 0.65 * channel);
+    float sparkle = pow(clamp(wRefW.y, 0.0, 1.0), 14.0) * smoothstep(0.62, 0.84, wH);
+    envRef += skyCol * (crestGlint * 0.52 + sparkle * 0.95);
+    float refMix = clamp(0.06 + 0.56 * fr, 0.0, 0.68) * (1.0 - ice) * (1.0 - wakeFoam * 0.75) * mix(1.0, 0.48, shallow * 0.75);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, envRef, refMix);
     float ambLuma = clamp(dot(fogColor, vec3(0.299, 0.587, 0.114)), 0.05, 0.85);
-    vec3 foamCol = mix(vec3(0.28, 0.32, 0.34), vec3(0.68, 0.73, 0.76), smoothstep(0.08, 0.62, ambLuma)) * (0.45 + 0.75 * ambLuma);
+    vec3 foamCol = mix(vec3(0.32, 0.36, 0.38), vec3(0.76, 0.80, 0.84), smoothstep(0.08, 0.62, ambLuma)) * (0.48 + 0.72 * ambLuma);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, foamCol, clamp(wakeFoam + eddyFoam * (1.0 - ice), 0.0, 0.84));
 #endif
     gl_FragColor.a = vB.w; }
@@ -2274,51 +2293,50 @@ async function scatterPoints(rand, n, r0, r1, gap, center, taken) {
 async function plantUnderstory(center) {
   const [b1, b3, grass] = await Promise.all([...BUSH_URLS, GRASS_URL].map(loadPlant)); lastYield = performance.now(); // 等下载不算卡
   const rand = rng(53), f = lite ? 0.6 : 1, taken = [], gtaken = [];
-  await maybeYield(); // 路两边：灌木按 18m 级噪声成团（10-31，用户：原来 3–6m 均匀一排像绿化带），团里密、团外空，有的贴路缘（中心 ≥2.2m：再近灌木的碰撞半径会盖住路，navmap 测出路点走不到）有的离路 9m；大小差三倍；草紧贴 2.4–5m
-  const clump = (x, z) => vnoise(x / 18 + 5.3, z / 18 - 2.1) > 0.58 || vnoise(x / 5 - 1.7, z / 5 + 8.2) > 0.9;
-  plantUnder(b1, await roadsidePoints(rand, 130 * f, 2.2, 9, 1.2, taken, 130, clump), rand, 0.43, 1.6, 0.25, true); // 路边、走廊的灌木缩小 15%（11-04 复测 ENV7：少露层间的缝）
-  plantUnder(b3, await roadsidePoints(rand, 100 * f, 2.2, 9, 1.2, taken, 130, clump), rand, 0.38, 1.45, 0.25, true);
+  await maybeYield(); // 路两边：北欧针叶林林下通透，大幅裁撤并压低为稀疏低矮越橘/林下矮丛（防堵视野，视野留给 3D 青苔土包与腐木巨石）
+  const clump = (x, z) => vnoise(x / 18 + 5.3, z / 18 - 2.1) > 0.64 || vnoise(x / 5 - 1.7, z / 5 + 8.2) > 0.92;
+  plantUnder(b1, await roadsidePoints(rand, 22 * f, 3.8, 11, 2.2, taken, 130, clump), rand, 0.26, 0.56, 0.14, true);
+  plantUnder(b3, await roadsidePoints(rand, 18 * f, 3.8, 11, 2.2, taken, 130, clump), rand, 0.24, 0.52, 0.14, true);
   // 10-31 用户：Quaternius 弯曲草丛像触手、和画风不符 → 路边、林下、密灌丛、路缘的草全删（湖岸那部分归水岸对话）；路边过渡靠地面颜色和灌木
-  await maybeYield(); // 密灌丛：灌木间距 1.0m、个头大，挤成一堵墙
+  await maybeYield(); // 密灌丛：保留远景边界碰撞，适度压低防死黑圆球团
   const bt = [];
-  for (const th of THICKETS) { bt.push(...await blobPoints(rand, Math.round(th[2] * th[2] * 0.42 * f), th, 1.0, taken)); }
-  plantUnder(b1, bt.filter((_, i) => i % 2), rand, 1.2, 2.0, 0.25, true); plantUnder(b3, bt.filter((_, i) => !(i % 2)), rand, 1.1, 1.9, 0.25, true);
-  await maybeYield(); // 林下散点：8–70m
-  plantUnder(b1, await scatterPoints(rand, 90 * f, 8, 70, 3.2, center, taken), rand, 0.8, 1.6, 0.25, true);
-  plantUnder(b3, await scatterPoints(rand, 80 * f, 8, 70, 3.2, center, taken), rand, 0.7, 1.4, 0.25, true);
-  { const rb = rng(101), X = { x: XSHIFT.x, z: XSHIFT.y }, ok = (x, z) => underOk(x, z, 2.6) && clump(x, z); // 步行走廊、✕ 那间屋外的灌木（11-04 环境评审 #4：原来 90m 外一丛都没有），同样成团；另用随机数
-    await maybeYield(); plantUnder(b1, await walkPoints(rb, 70 * f, 2.4, 24, 1.3, taken, ok), rb, 0.51, 1.45, 0.25, true);
-    plantUnder(b3, await walkPoints(rb, 55 * f, 2.4, 24, 1.3, taken, ok), rb, 0.43, 1.28, 0.25, true);
-    plantUnder(b1, await scatterPoints(rb, 40 * f, 10, 34, 2.2, X, taken), rb, 0.7, 1.6, 0.25, true);
-    plantUnder(b3, await scatterPoints(rb, 30 * f, 10, 34, 2.2, X, taken), rb, 0.6, 1.4, 0.25, true); }
+  for (const th of THICKETS) { bt.push(...await blobPoints(rand, Math.round(th[2] * th[2] * 0.28 * f), th, 1.15, taken)); }
+  plantUnder(b1, bt.filter((_, i) => i % 2), rand, 0.78, 1.28, 0.20, true); plantUnder(b3, bt.filter((_, i) => !(i % 2)), rand, 0.72, 1.18, 0.20, true);
+  await maybeYield(); // 林下散点：8–70m（稀疏矮丛，保林下通透纵深）
+  plantUnder(b1, await scatterPoints(rand, 24 * f, 12, 70, 5.2, center, taken), rand, 0.28, 0.62, 0.14, true);
+  plantUnder(b3, await scatterPoints(rand, 20 * f, 12, 70, 5.2, center, taken), rand, 0.26, 0.56, 0.14, true);
+  { const rb = rng(101), X = { x: XSHIFT.x, z: XSHIFT.y }, ok = (x, z) => underOk(x, z, 3.6) && clump(x, z); // 步行走廊、✕ 那间屋外的稀疏矮灌丛
+    await maybeYield(); plantUnder(b1, await walkPoints(rb, 18 * f, 3.6, 24, 2.4, taken, ok), rb, 0.28, 0.62, 0.14, true);
+    plantUnder(b3, await walkPoints(rb, 14 * f, 3.6, 24, 2.4, taken, ok), rb, 0.26, 0.56, 0.14, true);
+    plantUnder(b1, await scatterPoints(rb, 12 * f, 12, 34, 3.8, X, taken), rb, 0.30, 0.65, 0.14, true);
+    plantUnder(b3, await scatterPoints(rb, 10 * f, 12, 34, 3.8, X, taken), rb, 0.28, 0.58, 0.14, true); }
   await maybeYield(); await plantShore(rand, f, b1, b3, grass, taken, gtaken);
 }
-// 11-12 用户试玩：第 2 天活动范围（踪迹 s 5–108m）和第 1 天开场沿路（卵石路 s 6–140m）灌木偏少 → 林缘成丛加密：每丛 3–7 棵、间距 ≥0.95m，丛心离路 3.2–12m（偏近）、按 14m 级噪声成片；
-// 路中心 ≥2.9m（navmap 要路通）、标桩 / 刻记云杉 / 石堆 4.5m、岔口林间空地（s 35）7m、小溪 s 11 和兔子 s 27 的小景 3.5m 内不种，个头 ≤1.4m（眼高 1.65m，不挡记号视线）。另用随机数 rng(211)，在 plantFloor 和 r5 补种之后、chunkForest 之前种，原有物件不挪
+// 沿踪迹和卵石路林缘仅保留极稀疏低矮越橘/矮丛（离路 ≥4.8m、高 ≤0.56m），把近景路侧完全让给 3D 青苔土包、腐木与巨石
 async function plantEdgeShrubs() {
   const [b1, b3] = await Promise.all(BUSH_URLS.map(loadPlant)); lastYield = performance.now();
   const r = rng(211), f = lite ? 0.6 : 1, tl = trailCurve.getLength(), pl = pathCurve.getLength(), nt = [], P1 = [], P3 = [], at = (c, L, s) => c.getPointAt(Math.min(1, s / L));
   const marks = [[8, 4.5], [31, 4.5], [46, 4.5], [11, 3.5], [27, 3.5], [35, 7]].map(([s, rr]) => { const p = at(trailCurve, tl, s); return [p.x, p.z, rr]; });
   const ok = (x, z) => {
-    if (!underOk(x, z, 3.0) || nearD(trailClear, x, z) < 2.9 || nearAny(nt, x, z, 0.95)) return false;
+    if (!underOk(x, z, 4.8) || nearD(trailClear, x, z) < 4.2 || nearAny(nt, x, z, 1.5)) return false;
     if (marks.some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr) || THICKETS.some(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) < tr + 1)) return false;
-    for (let i = 0; i < TREE_XZ.length; i += 2) if ((TREE_XZ[i] - x) ** 2 + (TREE_XZ[i + 1] - z) ** 2 < 1.4) return false; // 离树干、倒木 1.2m
-    for (let i = 0; i < SHRUB_XZ.length; i += 3) if (Math.hypot(SHRUB_XZ[i] - x, SHRUB_XZ[i + 1] - z) < SHRUB_XZ[i + 2] + 0.4) return false;
+    for (let i = 0; i < TREE_XZ.length; i += 2) if ((TREE_XZ[i] - x) ** 2 + (TREE_XZ[i + 1] - z) ** 2 < 1.8) return false; // 离树干、倒木 1.35m
+    for (let i = 0; i < SHRUB_XZ.length; i += 3) if (Math.hypot(SHRUB_XZ[i] - x, SHRUB_XZ[i + 1] - z) < SHRUB_XZ[i + 2] + 0.5) return false;
     return true; };
   const run = async (curve, L, s0, s1, nClump, dMax) => { let got = 0;
     for (let t = 0; got < nClump && t < nClump * 60; t++) {
       if (!(t & 15)) await maybeYield();
       const s = s0 + (s1 - s0) * r(), p = at(curve, L, s), q = at(curve, L, s + 0.6), tx = q.x - p.x, tz = q.z - p.z, l = Math.hypot(tx, tz) || 1;
-      const d = (r() < 0.5 ? -1 : 1) * (3.2 + (dMax - 3.2) * r() ** 1.7), cx = p.x + (tz / l) * d, cz = p.z - (tx / l) * d;
-      if (vnoise(cx / 14 + 2.7, cz / 14 - 6.1) < 0.42) continue; // 成片：噪声低的地方整块空着
-      const k = 3 + Math.floor(r() * 5); let n = 0;
-      for (let u = 0; u < k * 4 && n < k; u++) { const a = r() * 6.283, rr = 0.7 + 1.9 * Math.sqrt(r()), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+      const d = (r() < 0.5 ? -1 : 1) * (4.8 + (dMax - 4.8) * r() ** 1.6), cx = p.x + (tz / l) * d, cz = p.z - (tx / l) * d;
+      if (vnoise(cx / 14 + 2.7, cz / 14 - 6.1) < 0.56) continue;
+      const k = 2 + Math.floor(r() * 2); let n = 0;
+      for (let u = 0; u < k * 4 && n < k; u++) { const a = r() * 6.283, rr = 0.8 + 1.8 * Math.sqrt(r()), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
         if (ok(x, z)) { (n & 1 ? P3 : P1).push([x, z]); takeAt(nt, x, z); n++; } }
       if (n >= 2) got++; } };
-  await run(trailCurve, tl, 5, 108, Math.round(38 * f), 12);
-  await run(pathCurve, pl, 6, 140, Math.round(26 * f), 12);
-  if (pl > 150) await run(pathCurve, pl, 140, pl - 6, Math.round(14 * f), 12); // 11-13 评审 V4：开场飞行在 s140 以外（湖那头）原来没灌木
-  plantUnder(b1, P1, r, 0.55, 1.4, 0.25, true); plantUnder(b3, P3, r, 0.5, 1.25, 0.25, true);
+  await run(trailCurve, tl, 5, 108, Math.round(10 * f), 13);
+  await run(pathCurve, pl, 10, 140, Math.round(7 * f), 13);
+  if (pl > 150) await run(pathCurve, pl, 140, pl - 6, Math.round(5 * f), 13);
+  plantUnder(b1, P1, r, 0.28, 0.56, 0.14, true); plantUnder(b3, P3, r, 0.26, 0.52, 0.14, true);
 }
 // 湖岸（2026-10-31）：芦苇、石头用代码生成（平面着色低多边形，同树和码头；网上没找到授权明确、风格一致的），灌木和草用 plants/ 里的 Quaternius CC0。
 // 只种开场看得到的一段岸（introSees），离卵石路/码头 3m 外。s = 沿那个方向「离湖心 / 岸线」的倍数：<1 在水里
@@ -2480,21 +2498,19 @@ async function plantForest(center, y) {
     await maybeYield(); P.push(...await walkPoints(r3, 160 * f, 2.6, 28, 2.4, taken, treeOk)); A.push(...await walkPoints(r3, 40 * f, 2.6, 28, 2.4, taken, treeOk));
     D.push(...await walkPoints(r3, 45 * f, 3, 28, 3, taken, treeOk)); // 枯立木
     await maybeYield(); P.push(...await ringPoints(r3, 120 * f, 12, 40, 2.3, X, taken)); A.push(...await ringPoints(r3, 40 * f, 12, 40, 2.3, X, taken)); D.push(...await ringPoints(r3, 6 * f, 14, 40, 3, X, taken)); // ✕ 那间屋外一圈（同自家外一圈加密）
-    // 幼树 2–5m：减面细模（个子小看不出减面），不避让树冠、长在大树底下（不进 taken，只离树干 1.2m）
-    await maybeYield(); Y.push(...await walkPoints(r3, 110 * f, 2.6, 26, 1.6, yt, (x, z) => treeOk(x, z) && free(x, z)), ...await ringPoints(r3, 40 * f, 12, 36, 1.6, X, yt, free));
-    await maybeYield(); plant(pine, P, r3, 3.5, 9, y, true); plant(autumn, A, r3, 3.5, 8, y, true); plant(dead, D, r3, 3, 6, y, true); plant(lodP, Y, r3, 0.9, 2.1, y, true); }
+    // 移除 0.9–2.1m 缩微盆栽感幼树，林下低层留给真实灌木、苔藓土包与倒木巨石
+    await maybeYield(); plant(pine, P, r3, 3.5, 9, y, true); plant(autumn, A, r3, 3.5, 8, y, true); plant(dead, D, r3, 3, 6, y, true); }
   await plantUnderstory(center);
   await plantFloor(taken);
-  { const r5 = rng(151), X = { x: XSHIFT.x, z: XSHIFT.y }, tl = trailCurve.getLength(), door = [], yt = [], P = [], D = [], Y = []; // 11-04 复测：门口 s0–20、✕ 那间屋 20m 内只有 25–32 棵（目标 ≥35），枯立木 20m 内 0–2 棵 → 林下物件种完再补：另用随机数，上面各组的树和树桩、倒木、石头、灌木都不挪
+  { const r5 = rng(151), X = { x: XSHIFT.x, z: XSHIFT.y }, tl = trailCurve.getLength(), door = [], P = [], D = []; // 11-04 复测：门口 s0–20、✕ 那间屋 20m 内补成年云杉与枯立木（不种缩微迷你树）
     for (let s = 0; s <= 24; s += 2) { const p = trailCurve.getPointAt(s / tl); door.push([p.x, p.z]); }
     const clear = (x, z) => { for (let i = 0; i < TREE_XZ.length; i += 2) if ((TREE_XZ[i] - x) ** 2 + (TREE_XZ[i + 1] - z) ** 2 < 1.4) return false; // 离树干、倒木、杆子 1.2m，离灌木边 0.4m
       for (let i = 0; i < SHRUB_XZ.length; i += 3) if (Math.hypot(SHRUB_XZ[i] - x, SHRUB_XZ[i + 1] - z) < SHRUB_XZ[i + 2] + 0.4) return false; return true; };
-    const nearDoor = (x, z) => door.some(([px, pz]) => Math.hypot(x - px, z - pz) < 17) && clear(x, z), free = (x, z) => !nearAny(taken, x, z, 1.2) && clear(x, z);
+    const nearDoor = (x, z) => door.some(([px, pz]) => Math.hypot(x - px, z - pz) < 17) && clear(x, z);
     await maybeYield(); P.push(...await ringPoints(r5, 14 * f, 9, 30, 2.3, center, taken, nearDoor), ...await ringPoints(r5, 16 * f, 12, 21, 2.3, X, taken, clear));
     const dt = [], snag = (x, z) => !nearAny(taken, x, z, 2.5) && !nearAny(trailClear, x, z, 4) && clear(x, z); // 枯立木：离大树干 ≥2.5m（枝杈别插进旁边树冠）、离踪迹 ≥4m（11-04 r3 #5：出门正对一棵、3 棵贴着大树）
-    D.push(...await walkPoints(r5, 8 * f, 3, 18, 2.5, dt, (x, z) => treeOk(x, z) && snag(x, z)), ...await ringPoints(r5, 4 * f, 9, 22, 2.5, center, dt, (x, z) => nearDoor(x, z) && snag(x, z)), ...await ringPoints(r5, 4 * f, 12, 20, 2.5, X, dt, snag)); // 枯立木（同幼树，不进 taken）
-    await maybeYield(); Y.push(...await ringPoints(r5, 28 * f, 9, 26, 1.6, center, yt, (x, z) => nearDoor(x, z) && free(x, z)), ...await ringPoints(r5, 14 * f, 12, 20, 1.6, X, yt, free)); // 幼树（同上面，不进 taken）；门口树冠已排满，大树多半种不下（plant 里按树冠缩成 0）
-    plant(pine, P, r5, 3.5, 9, y, true); plant([...dead], D, r5, 3, 6, y, true); /* 枯立木没有树冠：拷一份不带 radius 的，不和旁边的树冠互相避让（原来走廊 45 棵大多被缩成 0） */ plant(lodP, Y, r5, 0.9, 2.1, y, true); }
+    D.push(...await walkPoints(r5, 8 * f, 3, 18, 2.5, dt, (x, z) => treeOk(x, z) && snag(x, z)), ...await ringPoints(r5, 4 * f, 9, 22, 2.5, center, dt, (x, z) => nearDoor(x, z) && snag(x, z)), ...await ringPoints(r5, 4 * f, 12, 20, 2.5, X, dt, snag)); // 枯立木（不进 taken）
+    plant(pine, P, r5, 3.5, 9, y, true); plant([...dead], D, r5, 3, 6, y, true); /* 枯立木没有树冠：拷一份不带 radius 的，不和旁边的树冠互相避让 */ }
   // The day-three fork crosses two sparse pockets between the cabins.
   // Plant small groups on the shoulders, leaving both footprint routes clear.
   {
@@ -2510,7 +2526,7 @@ async function plantForest(center, y) {
         const point=[x,z]; takeAt(taken,x,z); (i%3 ? young : mature).push(point);
       }
     }
-    plant(lodP, young, rng3, 2.4, 4.6, y, true); plant(pine, mature,rng3,4.2,7.1,y,true);
+    plant(lodP, young, rng3, 3.8, 5.8, y, true); plant(pine, mature,rng3,4.5,7.4,y,true);
   }
   await plantEdgeShrubs(); // 11-12：第 2 天踪迹两侧、第 1 天开场沿路的灌木加密（成丛）；放在 brookClear 前，溪里的会一起清掉
   brookClear();
@@ -4486,7 +4502,7 @@ function gameInit() { // 模型和开关都建好后调（loadPeople 之前）�
   sky.goal = null; sky.play = false; sky.bearing = skyEl.bearing.value = game.day === 1 ? 335 : 55; /* 第 1 天：太阳转到小屋前方（15:30 方位约 21°），正面受光、山墙檐口影子落在前墙上；55 时下午太阳在侧面、前墙背光，黄昏时逆光 */ sky.indoorK = game.day === 1 ? 0.3 : 1; /* 第 1 天屋里不靠天光：灯没开前是暗的 */ sky.hour = game.night && game.day > 1 ? 21 : game.day >= 3 ? 9.5 : game.day >= 2 ? d2Hour() : game.night ? 18.3 : 16.4; // 第 1 天下午到，找齐线索后转黄昏（用户 2026-10-31：17 点太暗，改回下午；11-11 配薄雾挪到 16:24，17 点以后前景发黑）
   if (game.day === 2 && game.found.has('notes2')) endDay2(); // 读完第 2 夜的记录还没点「第三天早上」就刷新了
   if (game.day === 1 && game.found.has('notes1')) endDay(); // 读完第 1 夜的记录还没点「第二天早上」就刷新了 // 下午到，找齐线索时天黑；时间不自己走，免得找着找着天就黑了
-  if (game.day === 1 && !/[?&]wx=/.test(location.search)) { setMist(); cover.uSnow.value = 0; } // 第 1 天傍晚薄雾、不下雪、不换天气（11-11 Fable 评审 A1：原来随机晴 / 阴，平光下写实木屋和低多边形树画风撞在一起，是第一印象里最弱的一段；雾把两者统一成冷灰，门廊灯是唯一暖色。三天升级：薄雾 → 雪雾 → 更浓）；?wx= 试玩照旧
+  if (game.day === 1 && !/[?&]wx=/.test(location.search)) { setMist(); cover.uSnow.value = 0; cover.uWet.value = 0.72; } // 第 1 天傍晚阴雨薄雾（直接开场即雨+雾+湿润地面），不自动换天气；?wx= 试玩照旧
   if (game.day >= 2) { setWeather('Snow', true, 'Fog'); clearTimeout(wxTimer); cover.uSnow.value = 1; game.entered = true; } // 第 2、3 天：地面积雪 + 小雪，不自动换天气（2026-10-29 起不再起雾；玩家走过留脚印）
   if (game.night) { const w = toggles.get('wall_lamp'); if (w) w.on = true; }
   setupJournal(); showQuest();
@@ -7543,13 +7559,20 @@ function fpTrees(o) { // 树是 InstancedMesh、不进碰撞网格：按树干�
     if (d < R && d > 1e-6) { o.x += dx / d * (R - d); o.z += dz / d * (R - d); }
   }
 }
-function brookWet(x, z) { const b = brookAt(x + terrain.ox, z + terrain.oz, 3); return b.d < b.w + 0.05 && b.k > 0.4; } // 挖了沟的溪里（过踪迹那几米挖得浅，k ≤ 0.4，可以走）
+function brookWet(x, z) { const b = brookAt(x + terrain.ox, z + terrain.oz, 3); return b.d < b.w + 0.05 && b.k > 0.4; } // 溪水范围（供种树防落水与涉水减速判定）
+function brookWheelHit(x, z) { // 只拦水轮本体，避免穿进旋转木轮；浅溪其余任意段均可直接涉水横跨
+  if (!BROOK.wheel) return false;
+  const w = wheelAt();
+  return Math.hypot(x - w.x, z - w.z) < 1.15;
+}
 function fpTryMove(r, dx, dz, s) { // 整步走不了就试只走 x、只走 z（贴着墙滑）；落脚处要有地、头顶净空够弯腰（≥0.95m）
   for (const [mx, mz] of [[dx, dz], [dx, 0], [0, dz]]) {
     if (!mx && !mz) continue;
-    const q = fpProbe(r.position.x + mx, r.position.y, r.position.z + mz);
-    if (terrainSlope(r.position.x + mx, r.position.z + mz) > STEEP) continue; // 洼地的陡壁
-    if (brookWet(r.position.x + mx, r.position.z + mz)) continue; // 溪里不下水（过踪迹那几米浅，踩着踏石过）
+    const nx = r.position.x + mx, nz = r.position.z + mz;
+    const q = fpProbe(nx, r.position.y, nz);
+    const inBrook = brookAt(nx + terrain.ox, nz + terrain.oz, 4).d < 3.6;
+    if (!inBrook && terrainSlope(nx, nz) > STEEP) continue; // 洼地的陡壁（浅溪岸坡允许自由上下涉水）
+    if (brookWheelHit(nx, nz)) continue; // 仅拦旋转水轮本体，浅溪全线可自然横跨
     if (q.floor === null) continue; const minH = 0.95 * s / 0.94, nextH = q.ceil - q.floor; if (nextH < minH) { const c = fpProbe(r.position.x, r.position.y, r.position.z), curH = c.floor === null ? minH : c.ceil - c.floor; if (!(curH < minH && nextH > curH + 0.004)) continue; }
     r.position.x += mx; r.position.z += mz; return true;
   }
@@ -7703,7 +7726,8 @@ function updateFP(dt) {
       let sp = 0; const ox = r.position.x, oz = r.position.z; // sp：这帧想走的速度；ox oz：移动前的位置（真正走了多远 → 脚步、起伏按路程推进）
       // 走路动画步频 = 实际速度 / 原速（倒着走、弯腰、屋外 ×1.8 都跟着变，动画检查 #13）
       if (f || st || go) {
-        sp = (run ? FP.RUN : WALK_SPEED) * s * (f < 0 ? 0.7 : 1) * (fp.crouch ? 0.6 : 1) * (game.day >= 2 && outdoors(r) ? 1.8 : 1) * (joy ? 0.3 + 0.7 * joy.m : 1); // 屋外路长（到 ✕ 110m）：走快些
+        const wading = brookWet(r.position.x, r.position.z) ? 0.78 : 1;
+        sp = (run ? FP.RUN : WALK_SPEED) * s * (f < 0 ? 0.7 : 1) * (fp.crouch ? 0.6 : 1) * (game.day >= 2 && outdoors(r) ? 1.8 : 1) * wading * (joy ? 0.3 + 0.7 * joy.m : 1); // 屋外路长（到 ✕ 110m）：走快些；涉水过溪微降速
         if (go) _fpV.set(go[0], 0, go[1]).multiplyScalar(sp * dt);
         else _fpV.set(Math.sin(fp.yaw) * f - Math.cos(fp.yaw) * st, 0, Math.cos(fp.yaw) * f + Math.sin(fp.yaw) * st).normalize().multiplyScalar(sp * dt);
         moving = fpTryMove(r, _fpV.x, _fpV.z, s);
@@ -7950,7 +7974,7 @@ function restoreStoryEnv() {
   sky.bearing = skyEl.bearing.value = spec.bearing;
   sky.strength = skyEl.strength.value = spec.strength;
   sky.goal = spec.hour; sky.goalRate = 6;
-  if (spec.mode === 'mist') { setMist(); cover.uSnow.value = 0; }
+  if (spec.mode === 'mist') { setMist(); cover.uSnow.value = 0; cover.uWet.value = 0.72; }
   else { setWeather('Snow', false, 'Fog'); clearTimeout(wxTimer); cover.uSnow.value = spec.snow; }
   showQuest();
 }
