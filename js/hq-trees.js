@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { HQ_FADE_FRAG_DECL, HQ_FADE_VERT_DECL, makeDefaultFadeUniforms, makeSpruceAssets } from './hq-spruce-geometry.js';
 import { FOG_LAYER, volfog } from './volfog.js';
 
-const LIMIT = 3200;
-const R_INNER = 92;
-const R_OUTER = 132;
+const LIMIT = 4000;
+const SLOT_LIMIT = 1500;
+const R_INNER = 250;
+const R_OUTER = 300;
 const JITTER = 18;
 const HIDE_MARGIN = 0.75;
+const NEAR_KEEP = 42;
 const FULL_HQ_CUTOFF = R_INNER - JITTER - HIDE_MARGIN;
 const MAX_SWAP_RADIUS = R_OUTER + JITTER + 1.0;
 
@@ -81,20 +83,19 @@ function patchLowPolyMaterial(origMat, fadeUniforms, id) {
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         if (vHqFade > 0.001 && (vHqFade >= 0.999 || hqIgn(gl_FragCoord.xy) < vHqFade)) discard;`);
   };
-  mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) : ''}|hqLowFade:${id}`;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) : ''}|hqLowFade`;
+  // Scheme A: desktop HQ replaces all live conifers with procedural spruces across the
+  // entire fog envelope, so never draw the legacy low-poly meshes (zero draw calls, zero pop-in).
+  mat.visible = false;
   mat.needsUpdate = true;
   return mat;
 }
 
 export function computeGlobalBlend(eye, introState) {
-  if (!introState) return 1;
-  // Keep HQ spruces active throughout the entire intro fly-in so low-poly cones
-  // never pop or morph into HQ trees inside the misty approach corridor.
-  if (introState.active) return 1;
-  const camH = eye.y - (introState.groundY ?? 0);
-  // Normal exploration & yard views: full HQ near the ground; only smoothly fall back
-  // when zooming very high into model bird's-eye view.
-  return smoothstep(42, 26, camH);
+  // Desktop HQ keeps procedural spruces active at all heights (intro fly-in,
+  // first-person exploration, ending shots, and model-room aerial views) so
+  // legacy low-poly conifers never pop in during camera animations.
+  return 1;
 }
 
 // Chunking packs bark and crowns independently. Match the original planting
@@ -108,8 +109,15 @@ export function createSpruceSwap(
   getIntroState = null,
 ) {
   const liveMaterials = new Map(liveParts.map(part => [part.material, part]));
-  const sources = scene.children.filter(mesh =>
-    mesh.name === 'forest' && mesh.isInstancedMesh && liveMaterials.has(mesh.material));
+  const sources = scene.children.filter(mesh => {
+    if (mesh.name !== 'forest' || !mesh.isInstancedMesh) return false;
+    if (liveMaterials.has(mesh.material)) return true;
+    if (mesh.geometry?.userData?.hqSimpleConifer) {
+      liveMaterials.set(mesh.material, { material: mesh.material, geometry: mesh.geometry, trunk: false });
+      return true;
+    }
+    return false;
+  });
   // walkCull uses these canonical rows when entering/leaving dense fog. Seed
   // them before the first substitution so a culled slot is never snapshotted.
   for (const mesh of sources) {
@@ -145,13 +153,14 @@ export function createSpruceSwap(
   const meshes = variants.map(variant => {
     function makeMesh(part, name) {
       const geo = part.geometry.clone();
-      const roots = new THREE.InstancedBufferAttribute(new Float32Array(LIMIT * 2), 2);
+      const roots = new THREE.InstancedBufferAttribute(new Float32Array(SLOT_LIMIT * 2), 2);
       roots.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aHqRoot', roots);
-      const mesh = new THREE.InstancedMesh(geo, part.material, LIMIT);
+      const mesh = new THREE.InstancedMesh(geo, part.material, SLOT_LIMIT);
       mesh.name = name;
       mesh.count = 0;
       mesh.receiveShadow = true;
+      mesh.castShadow = true;
       mesh.layers.set(5);
       mesh.layers.enable(FOG_LAYER);
       mesh.layers.enable(12);
@@ -162,7 +171,7 @@ export function createSpruceSwap(
     }
     const trunkObj = makeMesh(variant.trunk, 'nearTrunk');
     const crownObj = makeMesh(variant.crown, 'hqSpruceBoughs');
-    crownObj.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LIMIT * 3), 3);
+    crownObj.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(SLOT_LIMIT * 3), 3);
     crownObj.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     return {
       trunk: trunkObj.mesh,
@@ -179,7 +188,8 @@ export function createSpruceSwap(
   const jitterPos = new THREE.Vector3();
   const lastEye = new THREE.Vector3(Infinity, 0, Infinity);
   const lastOrigin = new THREE.Matrix4();
-  const view = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
+  const view = new THREE.Frustum(), viewProjection = new THREE.Matrix4(), padBox = new THREE.Box3();
+  const camFwd = new THREE.Vector3();
   const lastProjection = new THREE.Matrix4(), rotation = new THREE.Quaternion(), lastRotation = new THREE.Quaternion();
   const treeBounds = variants.map(({ trunk, crown }) => {
     for (const { geometry } of [trunk, crown]) if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -190,6 +200,7 @@ export function createSpruceSwap(
   let sourceVersion = sources[0]?.instanceMatrix.version;
   let lastGlobalBlend = -1;
   let lastBlendMode = -1; // 0 = off, 1 = fading, 2 = full
+  let lastActiveOuter = -1;
 
   function restore() {
     for (const { mesh, slot, matrix } of hidden) {
@@ -200,11 +211,11 @@ export function createSpruceSwap(
   }
 
   let eligible = [];
-  function nearby(eye) {
+  function nearby(eye, maxSwapRadius = MAX_SWAP_RADIUS) {
     // The retained matrices also represent the hidden rows while we find the
     // next selection. Only restore/resubmit batches when membership changes.
     const candidates = new Map();
-    const maxR2 = MAX_SWAP_RADIUS * MAX_SWAP_RADIUS;
+    const maxR2 = maxSwapRadius * maxSwapRadius;
     function consider(mesh, slot, matrix) {
       world.multiplyMatrices(mesh.matrixWorld, matrix);
       base.setFromMatrixPosition(world);
@@ -263,7 +274,7 @@ export function createSpruceSwap(
   function emitInstance(variantIdx, mat4, rootX, rootZ, tint) {
     const slot = meshes[variantIdx];
     const idx = slot.crown.count;
-    if (idx >= LIMIT) return false;
+    if (idx >= SLOT_LIMIT) return false;
     slot.trunk.setMatrixAt(idx, mat4);
     slot.trunkRoots.setXY(idx, rootX, rootZ);
     slot.trunk.count = idx + 1;
@@ -304,16 +315,33 @@ export function createSpruceSwap(
     origin.updateWorldMatrix(true, false);
     const shifted = !lastOrigin.equals(origin.matrixWorld);
 
-    // The shader's outer fade edge must fit inside the CPU candidate radius.
+    // Scale the active HQ radius to the wide-screen corner fog envelope (just like walkCull)
+    // so distant fogged-out trees never burn GPU triangles while corners stay fully populated.
+    const fogFar = scene.fog?.far;
+    let corner = 1.25;
+    if (camera && camera.fov && camera.aspect) {
+      const tanHalf = Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1);
+      corner = Math.hypot(1, tanHalf, tanHalf * camera.aspect);
+    }
+    const activeOuter = Number.isFinite(fogFar)
+      ? THREE.MathUtils.clamp(fogFar * corner + 28, 128, R_OUTER)
+      : R_OUTER;
+    const activeInner = Number.isFinite(fogFar)
+      ? Math.max(88, activeOuter - 40)
+      : R_INNER;
+    const activeCutoff = activeInner - JITTER - HIDE_MARGIN;
+    const activeMaxRadius = activeOuter + JITTER + 1.0;
+
     const introState = getIntroState ? getIntroState() : null;
     const globalBlend = computeGlobalBlend(eye, introState);
     fadeUniforms.uHqEye.value.set(eye.x, eye.z);
     fadeUniforms.uHqShift.value.set(-origin.matrixWorld.elements[12], -origin.matrixWorld.elements[14]);
-    fadeUniforms.uHqBand.value.set(R_INNER, R_OUTER, globalBlend, JITTER);
+    fadeUniforms.uHqBand.value.set(activeInner, activeOuter, globalBlend, JITTER);
     lastGlobalBlend = globalBlend;
 
     const blendMode = globalBlend <= 0.001 ? 0 : globalBlend >= 0.999 ? 2 : 1;
     const modeChanged = blendMode !== lastBlendMode;
+    const fogChanged = Math.abs(activeOuter - lastActiveOuter) >= (force ? 1e-3 : 6);
 
     // Fast path when HQ trees are completely off (e.g. intro aerial fly-over or high bird's-eye).
     if (blendMode === 0) {
@@ -337,29 +365,49 @@ export function createSpruceSwap(
     }
 
     if (camera) camera.getWorldQuaternion(rotation);
-    const moved = lastEye.distanceToSquared(eye) >= (force ? 1e-10 : 2.25);
+    const moved = lastEye.distanceToSquared(eye) >= (force ? 1e-10 : 4.0);
     const reframed = camera && (!camera.projectionMatrix.equals(lastProjection) ||
-      rotation.angleTo(lastRotation) > (force ? 1e-6 : 0.045));
-    if (!repacked && !shifted && !modeChanged && !reframed && !moved) return false;
+      rotation.angleTo(lastRotation) > (force ? 1e-6 : 0.06));
+    if (!repacked && !shifted && !modeChanged && !fogChanged && !reframed && !moved) return false;
     if (camera) {
       lastProjection.copy(camera.projectionMatrix);
       lastRotation.copy(rotation);
       view.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      camera.getWorldDirection(camFwd);
     }
-    if (repacked || shifted || modeChanged || moved) {
-      eligible = nearby(eye);
+    if (repacked || shifted || modeChanged || fogChanged || moved) {
+      eligible = nearby(eye, activeMaxRadius);
       lastEye.copy(eye);
       lastOrigin.copy(origin.matrixWorld);
+      lastActiveOuter = activeOuter;
     }
-    for (const tree of eligible) tree.visible = !!camera && view.intersectsBox(tree.box);
+    // Keep trees in the padded 3D frustum, near the camera, OR in the forward horizontal
+    // reflection/shadow cone (so looking down at yard puddles never drops trees from the mirror pass).
+    const fwdLen = Math.hypot(camFwd.x, camFwd.z);
+    const fx = fwdLen > 1e-4 ? camFwd.x / fwdLen : 0;
+    const fz = fwdLen > 1e-4 ? camFwd.z / fwdLen : -1;
+    const cabX = introState?.cabinX ?? 0, cabZ = introState?.cabinZ ?? 0;
+    const nearCabin = Math.hypot(eye.x - cabX, eye.z - cabZ) < 28;
+    for (const tree of eligible) {
+      let vis = !camera || view.intersectsBox(padBox.copy(tree.box).expandByScalar(10));
+      if (!vis && nearCabin && tree.distance <= 96) {
+        const dx = tree.rootX - eye.x, dz = tree.rootZ - eye.z;
+        const d = Math.max(tree.distance, 1e-4);
+        if ((dx * fx + dz * fz) / d > 0.15 || Math.hypot(tree.rootX - cabX, tree.rootZ - cabZ) <= 46) vis = true;
+      }
+      tree.visible = vis;
+    }
 
-    const nearest = eligible
+    const active = camera
+      ? eligible.filter(tree => tree.visible || tree.distance <= NEAR_KEEP)
+      : eligible;
+    const nearest = active
       .sort((a, b) => Number(b.visible) - Number(a.visible) || a.distanceSq - b.distanceSq)
       .slice(0, LIMIT);
-    visibleOverflow = eligible.slice(LIMIT).filter(tree => tree.visible).length;
+    visibleOverflow = active.slice(LIMIT).filter(tree => tree.visible).length;
 
-    const nextHideKey = tree => blendMode === 2 && tree.distance <= FULL_HQ_CUTOFF;
-    if (!repacked && !shifted && !modeChanged && nearest.length === selected.size &&
+    const nextHideKey = tree => blendMode === 2 && tree.distance <= activeCutoff;
+    if (!repacked && !shifted && !modeChanged && !fogChanged && nearest.length === selected.size &&
         nearest.every(tree => {
           const prev = selected.get(tree.key);
           return prev && prev.hidden === nextHideKey(tree);
@@ -405,13 +453,26 @@ export function createSpruceSwap(
     }
 
     for (const slot of meshes) {
+      const cnt = slot.crown.count;
       for (const mesh of [slot.trunk, slot.crown]) {
-        mesh.instanceMatrix.needsUpdate = true;
+        if (cnt > 0) {
+          mesh.instanceMatrix.clearUpdateRanges();
+          mesh.instanceMatrix.addUpdateRange(0, cnt * 16);
+          mesh.instanceMatrix.needsUpdate = true;
+        }
         mesh.computeBoundingSphere();
       }
-      slot.trunkRoots.needsUpdate = true;
-      slot.crownRoots.needsUpdate = true;
-      slot.crown.instanceColor.needsUpdate = true;
+      if (cnt > 0) {
+        slot.trunkRoots.clearUpdateRanges();
+        slot.trunkRoots.addUpdateRange(0, cnt * 2);
+        slot.trunkRoots.needsUpdate = true;
+        slot.crownRoots.clearUpdateRanges();
+        slot.crownRoots.addUpdateRange(0, cnt * 2);
+        slot.crownRoots.needsUpdate = true;
+        slot.crown.instanceColor.clearUpdateRanges();
+        slot.crown.instanceColor.addUpdateRange(0, cnt * 3);
+        slot.crown.instanceColor.needsUpdate = true;
+      }
     }
     sourceVersion = origin.instanceMatrix.version;
     onChanged();
@@ -510,7 +571,10 @@ function legacyCrownsInView(scene, camera, crownMaterials, fadeUniforms) {
   const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()
     .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   const m = new THREE.Matrix4(), sphere = new THREE.Sphere(), pos = new THREE.Vector3();
-  const maxD2 = FULL_HQ_CUTOFF * FULL_HQ_CUTOFF;
+  const activeCutoff = fadeUniforms
+    ? Math.max(0, fadeUniforms.uHqBand.value.x - fadeUniforms.uHqBand.value.w - HIDE_MARGIN)
+    : FULL_HQ_CUTOFF;
+  const maxD2 = activeCutoff * activeCutoff;
   let count = 0;
   scene.traverseVisible(mesh => {
     if (!mesh.isInstancedMesh || !mesh.material.visible || !camera.layers.test(mesh.layers)) return;
@@ -544,7 +608,7 @@ export function installHQTrees(scene, liveParts, snow, onChanged, getIntroState 
   for (const mesh of scene.children) {
     if (mesh.name === 'forest' && mesh.isInstancedMesh && mesh.instanceColor) {
       // Include the cloned+patched live crown materials in the near-field audit.
-      if (liveParts.some(p => !p.trunk && p.geometry === mesh.geometry) || mesh.material.customProgramCacheKey?.()?.includes('hqLowFade')) {
+      if (liveParts.some(p => !p.trunk && p.geometry === mesh.geometry) || mesh.geometry?.userData?.hqSimpleConifer || mesh.material.customProgramCacheKey?.()?.includes('hqLowFade')) {
         crownMaterials.add(mesh.material);
       }
     }

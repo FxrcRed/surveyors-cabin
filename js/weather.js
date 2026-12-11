@@ -223,11 +223,11 @@ vec3 ripples(vec2 p, float t, float amt) {
     float cLow = 0.55 * cn(basinTurn * basinP / 6.8) + 0.30 * cn(lobeTurn * basinP / 2.9 + 7.0)
       + 0.15 * cn(basinTurn * lobeTurn * basinP / 0.95 + 19.4);
     diffuseColor.rgb *= 1.0 - 0.35 * uWet;
-    roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, uWet);
-    float pud = smoothstep(1.02 - 0.42 * uWet, 1.06 - 0.42 * uWet, cLow) * step(0.05, uWet);
+    roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.72, uWet);
+    float pud = smoothstep(1.08 - 0.34 * uWet, 1.12 - 0.34 * uWet, cLow) * step(0.08, uWet);
     vec3 rip3 = uRain > 0.01 ? ripples(vCovP, uCovT, min(uRain, 1.0)) : vec3(0.0); float rip = min(rip3.x, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35 + 0.02, pud);
-    roughnessFactor = mix(roughnessFactor, 0.04 + 0.3 * rip, pud);
+    roughnessFactor = mix(roughnessFactor, 0.05 + 0.3 * rip, pud);
     vec3 ripN = (viewMatrix * vec4(rip3.y, 0.0, rip3.z, 0.0)).xyz * 0.5 * pud; // 环上法线往外/往里歪，水面倒影跟着扭
     float sn = smoothstep(0.0, 0.18, uSnow * 1.2 - 0.6 * cLow - 0.05);
     vec2 dp = vCovP - uDoor.xy; float dr = length(dp), da = atan(dp.y, dp.x); // 开门扫过的扇形里没雪，扇形外沿被推出一圈更厚的雪

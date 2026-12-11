@@ -306,7 +306,8 @@ function indoorShade(model) {
           .replace('#include <lights_physical_fragment>', `float inRoof = vInP.y - (4.25 - 0.72 * abs(vInP.x)); float inNy = inverseTransformDirection(normal, viewMatrix).y;
           float inK = (1.0 - smoothstep(1.83, 1.89, max(abs(vInP.x), abs(vInP.z)))) * max(1.0 - smoothstep(-0.16, -0.08, inRoof), (1.0 - smoothstep(0.14, 0.2, inRoof)) * max(1.0 - smoothstep(0.35, 0.55, inNy), uCamIn));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), uWood * inK);
-          #include <lights_physical_fragment>`)
+          #include <lights_physical_fragment>
+          if (metalnessFactor < 0.08 && roughnessFactor > 0.72) material.specularColor *= mix(1.0, 0.12, inK);`)
           // 闪电只加在半球光上：屋内把半球光乘回「没闪电时 / 闪电时」的比例，屋里不跟着亮
           .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance(', 'irradiance += mix(1.0, uFlashIn, inK) * getHemisphereLightIrradiance('))
           // 夜里点着灯时暗部垫一层冷灰（uFill，applySky 按天黑程度给）：灯光在屋里来回反射是有的，人眼在暗处辨色变弱、偏蓝（浦肯野效应），暗部不该和灯下一样橙。只给灯照得到的屋（uFillR 按房间），家具底下跟着 rU 压暗，灯全灭时没有

@@ -21,6 +21,7 @@ float porchVisibilitySoft(vec3 delta, vec3 wN, float bias) {
   if (uPorchShadow < 0.5 || d0 < 0.04 || d0 > ${RANGE.toFixed(1)}) return 1.0;
   vec3 dir0 = delta / d0;
   float ndotl = dot(wN, -dir0);
+  if (ndotl <= 0.0) return 1.0;
   float slope = sqrt(max(0.0, 1.0 - ndotl * ndotl));
   vec3 offDelta = delta + wN * clamp(0.006 + (0.008 + 0.018 * slope) * (d0 / 2.5), 0.006, 0.045);
   float d = length(offDelta);
@@ -77,7 +78,7 @@ export function makePorch({ layers, people }, rainNight) {
   light.userData.decay0 = 8 + (light.userData.decay0 ?? (light.decay % 16));
   retirePorchHalo(light);
   light.color.setHex(0xffbb78);
-  const target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType,
+  const target = new THREE.WebGLCubeRenderTarget(512, { format: THREE.RedFormat, type: THREE.HalfFloatType,
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
   const eye = new THREE.CubeCamera(0.02, RANGE, target);
   const uniforms = {
@@ -143,6 +144,11 @@ export function makePorch({ layers, people }, rainNight) {
   light.parent.traverse(o => { if (o.material?.name === 'mat_doghouse_dark') add(o, null, capDistanceMat); });
   const actors = Array.from(people.values(), p => ({ root: p.root, near: false, posing: false }));
   for (const actor of actors) actor.root.traverse(o => add(o, actor));
+  function matMoved(a, b, eps = 0.045) {
+    const ae = a.elements, be = b.elements;
+    for (let i = 0; i < 16; i++) if (Math.abs(ae[i] - be[i]) > eps) return true;
+    return false;
+  }
   let dirty = true, next = 0, renders = 0;
   function update(now, tier, warm = false, capture = false) {
     const pos = uniforms.uPorchPos.value;
@@ -155,21 +161,26 @@ export function makePorch({ layers, people }, rainNight) {
     uniforms.uDoorSpill.value = wallU.x * Math.min(2.8, 0.50 * power + (entry && shown(entry) ? entry.intensity * 0.62 : 0));
     uniforms.uPorchShadow.value = tier < 3 && (power > 0 || warm) ? 1 : 0;
     if (!uniforms.uPorchShadow.value || (!warm && !capture && now < next)) return;
-    next = now + [0, 150, 300][tier];
-    dirty ||= !eye.position.equals(pos);
+    let geomDirty = !eye.position.equals(pos);
+    dirty ||= geomDirty;
     for (const actor of actors) {
       actor.posing = false;
       actor.root.getWorldPosition(actorPos);
       actor.near = shown(actor.root) && pos.distanceToSquared(actorPos) < 36;
       if (actor.near || warm) actor.root.updateWorldMatrix(true, true);
     }
+    let actorDirty = false;
     for (const { source, proxy, actor } of members) {
       const visible = actor && warm || ((!actor || actor.near) && shown(source) && source.material.visible &&
         (source.layers.isEnabled(0) || source.layers.isEnabled(5)));
-      if (proxy.visible !== !!visible) { dirty = true; proxy.visible = !!visible; }
+      if (proxy.visible !== !!visible) { dirty = true; if (actor) actorDirty = true; else geomDirty = true; proxy.visible = !!visible; }
       if (!visible) continue;
       source.updateWorldMatrix(true, false);
-      if (!proxy.matrixWorld.equals(source.matrixWorld)) { dirty = true; proxy.matrixWorld.copy(source.matrixWorld); }
+      if (!proxy.matrixWorld.equals(source.matrixWorld)) {
+        dirty = true;
+        if (actor) actorDirty = true; else geomDirty = true;
+        proxy.matrixWorld.copy(source.matrixWorld);
+      }
       if (source.isSkinnedMesh) {
         actor.posing = true;
         // SkinnedMesh.updateMatrixWorld updates bindMatrixInverse even for detached
@@ -179,9 +190,10 @@ export function makePorch({ layers, people }, rainNight) {
         proxy.bindMatrixInverse.copy(source.bindMatrixInverse);
       }
     }
-    for (const [bone, state] of bones) if (state.actor.posing && !state.last.equals(bone.matrixWorld)) {
-      state.last.copy(bone.matrixWorld); dirty = true;
+    for (const [bone, state] of bones) if (state.actor.posing && matMoved(state.last, bone.matrixWorld, 0.045)) {
+      state.last.copy(bone.matrixWorld); dirty = true; actorDirty = true;
     }
+    next = now + (tier === 0 ? (geomDirty ? 0 : actorDirty ? 95 : 10) : [0, 150, 300][tier]);
     if (!dirty && !warm) return;
     eye.position.copy(pos);
     const pending = renderer.shadowMap.needsUpdate;

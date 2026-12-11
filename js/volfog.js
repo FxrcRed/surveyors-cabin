@@ -33,14 +33,11 @@ float dens(vec3 p){
   float h = max(p.y - uBase, 0.0);                          // 世界高度。林间雾：贴地最浓、往上慢慢淡（树干中段还在，树冠高度只剩薄薄一层），雾顶 uTop 在树冠上沿
   vec2 wu = vec2((p.x - uWO.x) * uWS.x, (uWO.y - p.z) * uWS.y);
   float wm = (wu.x > 0.0 && wu.y > 0.0 && wu.x < 1.0 && wu.y < 1.0) ? textureLod(tWater, wu, 2.5).r : 0.0; // 水面遮罩（湖、河），取模糊的一级：晨雾从岸上漂出去一点，边缘是软的
-  // 非轴对齐旋转 + 低频域扭曲 + 互质尺度叠加 3D 梯度噪声，彻底打碎俯视湖面时的周期棋盘格点阵
-  float w1 = texture(tNoise, p * 0.0023 + vec3(uT * 0.0005, 0.0, uT * 0.0003)).r - 0.5;
-  float w2 = texture(tNoise, fogRot1 * p * 0.0031 + vec3(0.37, 0.19, uT * 0.0004)).r - 0.5;
-  vec3 pw = p + vec3(w1 * 20.0, w2 * 3.0, w2 * 20.0);
-  float nA = texture(tNoise, fogRot1 * pw * 0.0021 + vec3(uT * 0.0009, 0.0, uT * 0.0005)).r;
-  float nB = texture(tNoise, fogRot2 * pw * 0.0043 - vec3(uT * 0.0014, 0.0, uT * 0.0007)).r;
-  float nC = texture(tNoise, fogRot1 * p * 0.0107 + vec3(uT * 0.0018, 0.0, -uT * 0.0011)).r - 0.5;
-  float billow = nA * 0.58 + nB * 0.42 + nC * 0.10;
+  // 双旋转互质尺度 3D 梯度噪声 + 自平流域扭曲（每步仅 2 次 3D 采样，零网格点阵、性能 2.5×）
+  float nA = texture(tNoise, fogRot1 * p * 0.0022 + vec3(uT * 0.0008, 0.0, uT * 0.0004)).r;
+  vec3 pw = p + vec3((nA - 0.5) * 18.0, (nA - 0.5) * 2.4, (0.5 - nA) * 18.0);
+  float nB = texture(tNoise, fogRot2 * pw * 0.0047 - vec3(uT * 0.0013, 0.0, uT * 0.0007)).r;
+  float billow = nA * 0.56 + nB * 0.44;
   float land = uD * exp(-h * uFall) * (1.0 - smoothstep(0.5 * uTop, uTop, h)) * smoothstep(0.30, 0.74, billow)
     * mix(0.4, 1.0, smoothstep(6.0, 36.0, length(p.xz - (uBoxMin.xz + uBoxMax.xz) * 0.5))) * (1.0 - 0.85 * wm); // 小屋四周的雾淡一些，开场落地时小屋看得清
   float wat = uW * wm * exp(-h * 0.48) * (1.0 - smoothstep(3.0, 7.5, h)) * mix(0.48, 1.0, smoothstep(0.18, 0.85, billow));   // 水面晨雾：贴水大片有机飘散，无规律点阵

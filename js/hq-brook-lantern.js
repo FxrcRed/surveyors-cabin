@@ -463,7 +463,7 @@ function addBrookEdgeRocks(brookGroup, rockGeo, cover, textures, envMap, exterio
   }
   im.count = count;
   im.computeBoundingSphere();
-  im.castShadow = true;
+  im.castShadow = false;
   im.receiveShadow = true;
   im.userData.noHL = true;
   im.raycast = () => {};

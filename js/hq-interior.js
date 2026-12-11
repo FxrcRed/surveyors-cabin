@@ -253,7 +253,7 @@ function makeContacts(model, layers, people = null) {
   };
 }
 
-const EXCLUDE_CASTER_LAYER = /^(ceiling_light_|wall_lamp$|entry_lantern$|entry_porch_lamp$|contact_shadow|hq_support_contacts|hq_actor_contacts|stove_fire$|base_box|path_|ground|terrain|water|brook|lake|river|forest|snow|roof_snow)/;
+const EXCLUDE_CASTER_LAYER = /^(ceiling_light_|wall_lamp$|entry_lantern$|entry_porch_lamp$|contact_shadow|hq_support_contacts|hq_actor_contacts|stove_fire$|base_box|path_|ground|terrain|water|brook|lake|river|forest|snow|roof_snow|entry_boots|wall_shotgun|wall_utensil_rack|wall_tapestry|wall_antlers|loft_coat_hooks)/;
 
 export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people = null }) {
   const gl = renderer.getContext();
@@ -432,7 +432,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
       actor.inside = shown(actor.root) && Math.abs(actorPos.x) < 2.15 && Math.abs(actorPos.z) < 2.15 && actorPos.y < 4.35;
       if (actor.inside || warm) actor.root.updateWorldMatrix(true, true);
     }
-    let changed = false;
+    let changed = false, geomChanged = false;
     const hidden = cameraHiddenNoren?.();
     for (let i = 0; i < members.length; i++) {
       const { source, proxy, cloth, actor } = members[i], state = casterChecks[i];
@@ -443,6 +443,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
       const version = source.geometry.attributes.position.version;
       if (state.on !== on || (on && (!state.matrix.equals(source.matrixWorld) || state.version !== version))) {
         changed = true;
+        if (!actor) geomChanged = true;
         stats.interiorChangedCaster = actor ? 'person' : (source.parent?.name || source.name);
       }
       state.on = proxy.visible = on;
@@ -467,7 +468,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     for (let i = 0; i < bones.length; i++) {
       const { bone, actor } = bones[i];
       if (!actor.posing) continue;
-      if (matMoved(boneChecks[i], bone.matrixWorld, 0.015)) {
+      if (matMoved(boneChecks[i], bone.matrixWorld, 0.045)) {
         boneChecks[i].copy(bone.matrixWorld);
         changed = true;
         stats.interiorChangedCaster = 'person';
@@ -475,7 +476,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     }
     if (changed) {
       sceneRev++;
-      if (fullQuality) nextCasterCheck = 0;
+      if (fullQuality && geomChanged) nextCasterCheck = 0;
     }
     return changed;
   }
@@ -586,7 +587,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     }
 
     const fullQuality = tier === 0;
-    const checkNow = force || warm || (fullQuality && (doorMoved || casterMotion));
+    const checkNow = force || warm || (fullQuality && (doorMoved || (casterMotion && stats.interiorChangedCaster !== 'person')));
     const anySlotNeedsInit = desired.some((entry, i) => entry && slots[i].dirty);
     // Freeze caster poses while a multi-frame progressive job is mid-cube so all 6 faces match one instant.
     if (fullQuality || force || warm || !job) {

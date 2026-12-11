@@ -613,9 +613,9 @@ export function inspectStart(name, text, done, mate) { // text = { en, zh }ï¼ˆä¹
     fillPages(text.en, false);
     V = { kind, name, g, home: { p: BOOK_HOME.p.clone(), q: BOOK_HOME.q.clone() }, spec: [BW * 2 + OV * 2, BH + OV * 2], f: 0, busy: true };
     const A = book.A; A.open = A.cover = 0; A.l.fill(0);
-    go(V, 'f', 1, 0.9); go(A, 'open', 1, 0.8, 1.3); go(A, 'cover', 1, 0.8, 1.3);
-    for (let i = 0; i < 3; i++) go(A.l, i, 1, 0.65, 2.25 + i * 0.75);
-    after(4.7, () => { V.busy = false; done(); });
+    go(V, 'f', 1, 0.42); go(A, 'open', 1, 0.36, 0.32); go(A, 'cover', 1, 0.36, 0.32);
+    for (let i = 0; i < 3; i++) go(A.l, i, 1, 0.28, 0.56 + i * 0.16);
+    after(1.18, () => { V.busy = false; done(); });
   } else {
     const m = g.children[0], b = new THREE.Box3().setFromObject(m), s = b.getSize(new THREE.Vector3()), long = Math.max(s.x, s.z), short = Math.min(s.x, s.z);
     V = { kind, name, g, home: { p: g.position.clone(), q: g.quaternion.clone() }, spec: [long, short < 0.1 ? short * 1.2 : long, m.quaternion.clone()], slot: mate ? 'main' : 'solo', mate: mate || null, f: 0, busy: true };

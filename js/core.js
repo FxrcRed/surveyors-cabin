@@ -30,7 +30,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 const PR_MAX = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2); // 像素比上限：触屏（手机）1.5，3 倍屏上和 2 肉眼分不出、少画 44% 像素（2026-11-02 对比截图）
 renderer.setPixelRatio(PR_MAX);
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.AgXToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // 渲染循环里按需设 needsUpdate（太阳转了/门在动/积雪在变）
@@ -41,9 +41,36 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xcfd8dc);
 export const roomEnvironment = (() => {
   const generator = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const texture = generator.fromScene(room, 0.04).texture;
-  room.dispose();
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0d0a08);
+  // Warm dark-timber Nordic cabin IBL (replaces sterile white photo-studio RoomEnvironment)
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 6, 10),
+    new THREE.MeshBasicMaterial({ color: 0x1a130d, side: THREE.BackSide })
+  );
+  envScene.add(box);
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 10),
+    new THREE.MeshBasicMaterial({ color: 0x110c09 })
+  );
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -2.95; envScene.add(floor);
+  const warmLamp1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 2.6),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 0.72, 0.36) })
+  );
+  warmLamp1.position.set(1.5, 2.6, -1.2); warmLamp1.rotation.x = Math.PI / 2; envScene.add(warmLamp1);
+  const warmHearth = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.0, 1.8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.30, 0.62, 0.24) })
+  );
+  warmHearth.position.set(2.8, -0.8, -2.5); warmHearth.lookAt(0, 0, 0); envScene.add(warmHearth);
+  const coolDoor = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.4, 2.6),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.26, 0.31, 0.36) })
+  );
+  coolDoor.position.set(0, -0.2, 4.9); coolDoor.rotation.y = Math.PI; envScene.add(coolDoor);
+  const texture = generator.fromScene(envScene, 0.12).texture;
+  envScene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
   generator.dispose();
   return texture;
 })();

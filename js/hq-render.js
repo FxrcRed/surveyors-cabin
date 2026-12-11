@@ -259,7 +259,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
   // Integrate a compact quadratic density along the visible part of the view ray.
   // Signed power distinguishes the smaller fire lobe in front of the iron opening.
   const air = pass('indoor-air', `varying vec2 uv0; uniform sampler2D src,tDepth;
-    uniform mat4 invProj,camWorld; uniform vec4 centers[${centers.length}]; uniform int count; uniform float weight;
+    uniform mat4 invProj,camWorld; uniform vec4 centers[${centers.length}]; uniform int count; uniform float weight, uTime;
+    float dustHash(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
     void main(){
       vec3 c=texture2D(src,uv0).rgb;
       vec4 hit=invProj*vec4(uv0*2.-1.,texture2D(tDepth,uv0).r*2.-1.,1.);
@@ -319,15 +320,23 @@ function makePost(sceneTarget, porch, layers = new Map()) {
           float midY=o.y+.5*(a+b)*ray.y;
           clipSoft=smoothstep(0.,.06,capY-midY)*smoothstep(0.,.06,midY-baseY);
         }
+        float midT=0.5*(a+b);
+        vec3 dustP=o+ray*midT;
         a-=mid; b-=mid;
         float density=(b-a)*(h2-(a*a+a*b+b*b)/3.)/(radius*radius);
         float wallBoost=(!fire && lamp.y<1.85)?7.2:1.0;
-        c+=weight*abs(lamp.w)*density*(h2/(radius*radius))*clipSoft
+        vec3 baseGlow=weight*abs(lamp.w)*density*(h2/(radius*radius))*clipSoft
           *(fire?vec3(.128,.054,.017):proximity*wallBoost*vec3(.021,.010,.0032));
+        // Ultra-restrained low-density floating dust motes strictly inside warm lamp cones.
+        vec3 cellP=(dustP+vec3(sin(uTime*0.18+dustP.y*3.0)*0.018,-uTime*0.014,cos(uTime*0.15+dustP.x*3.0)*0.018))*22.0;
+        vec3 ci=floor(cellP), cf=fract(cellP)-0.5;
+        float dh=dustHash(ci);
+        float mote=step(0.955,dh)*smoothstep(0.18,0.03,length(cf))*(0.45+0.55*sin(uTime*1.4+dh*31.0));
+        c+=baseGlow*(1.0+mote*4.2);
       }
       gl_FragColor=vec4(c,1.);
     }`, {src:source,tDepth:{value:sceneTarget.depthTexture},invProj:{value:camera.projectionMatrixInverse},
-      camWorld:{value:camera.matrixWorld},centers:{value:centers},count:{value:0},weight:{value:0}});
+      camWorld:{value:camera.matrixWorld},centers:{value:centers},count:{value:0},weight:{value:0},uTime:{value:0}});
   const reduce = pass('bloom-down', `varying vec2 uv0; uniform sampler2D src; uniform vec2 px; uniform float extract,wetLook,camIn;
     vec3 tap(vec2 d){
       vec3 c=texture2D(src,uv0+d*px).rgb;
@@ -352,30 +361,63 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       }
       gl_FragColor=vec4(0.38*texture2D(detail,uv0).rgb+0.62*v/16.,1.);
     }`, { src: source, detail: { value: null }, px: pixel });
-  const output = pass('hq-display', `varying vec2 uv0; uniform sampler2D src,bloom;
-    uniform float strength,wetLook,phase,mistGrade,twilightGrade,nightBlackout;
+  const output = pass('hq-display', `varying vec2 uv0; uniform sampler2D src,bloom,tDepth;
+    uniform vec2 px,uClip;
+    uniform float strength,wetLook,phase,mistGrade,twilightGrade,nightBlackout,camIn,aoAmt;
+    float linZ(float d){ return uClip.x * uClip.y / max(1e-5, uClip.y - d * (uClip.y - uClip.x)); }
     void main(){
       vec3 c=texture2D(src,uv0).rgb;
+      // Zero-extra-pass depth-buffer Screen-Space Contact AO (8-tap golden-angle spiral, discontinuity-aware).
+      if(aoAmt > 0.01){
+        float d0 = texture2D(tDepth, uv0).r;
+        if(d0 < 0.9994){
+          float z0 = linZ(d0);
+          float distFade = 1.0 - smoothstep(14.0, 28.0, z0);
+          if(distFade > 0.01){
+            float rad = clamp(16.0 / max(z0, 0.45), 3.0, 22.0);
+            float ang0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+            float occ = 0.0;
+            for(int i = 0; i < 8; i++){
+              float fi = float(i);
+              float a = ang0 + fi * 2.3999632;
+              float r = rad * (0.35 + 0.65 * (fi + 0.5) / 8.0);
+              vec2 tapUv = clamp(uv0 + vec2(cos(a), sin(a)) * r * px, vec2(0.001), vec2(0.999));
+              float zt = linZ(texture2D(tDepth, tapUv).r);
+              float dz = z0 - zt;
+              float range = 1.0 - smoothstep(0.18, mix(0.85, 0.48, camIn), abs(dz));
+              occ += smoothstep(0.014 * max(z0, 0.5), 0.14 * max(z0, 0.5), dz) * range;
+            }
+            float ao = 1.0 - clamp(occ / 8.0, 0.0, 1.0) * mix(0.46, 0.62, camIn) * distFade * aoAmt;
+            float warmKeep = smoothstep(0.28, 0.95, max(c.r, max(c.g, c.b)));
+            c *= mix(ao, 1.0, warmKeep * 0.85);
+          }
+        }
+      }
       if(strength>0.0)c+=strength*texture2D(bloom,uv0).rgb;
       float l=dot(c,vec3(.2126,.7152,.0722));
-      vec3 tint=mix(vec3(1.0),vec3(1.035,1.,.965),smoothstep(.10,.95,l));
-      float vignette=smoothstep(.15,.92,length(uv0*2.0-1.0)*.75);
-      c*=mix(vec3(1.),tint*(1.-.085*vignette),wetLook);
+      // Opus Nordic restrained color grading: outdoor overcast cool 6700K & -22% saturation on non-warm pixels;
+      // warm tones strictly belong to lamps & hearth fire.
+      float warmPix=smoothstep(.025,.20,c.r-c.b);
+      float extCool=(1.0-camIn)*(1.0-warmPix);
+      c=mix(c, vec3(l)*vec3(0.955,0.992,1.045), 0.22*extCool);
+      c*=mix(vec3(1.0), vec3(0.96,0.99,1.035), 0.42*extCool);
+      vec3 tint=mix(vec3(1.0),vec3(1.03,1.,.97),smoothstep(.10,.95,l));
+      float vignette=smoothstep(.22,.96,length(uv0*2.0-1.0)*.72);
+      c*=mix(vec3(1.),tint*(1.-.055*vignette),wetLook);
       float highlight=smoothstep(.06,.85,l);
-      c*=1.+mistGrade*(1.-highlight)*vec3(.015,.009,.055);
-      // Night snow blackout: crush milky violet-gray fog blacks into deep crisp midnight indigo, while preserving warm lantern pop!
-      // Dusk twilight: lift cool icy-blue snow clarity without muddy purple cast.
-      float warmPix=smoothstep(.022,.18,c.r-c.b);
+      c*=1.+mistGrade*(1.-highlight)*vec3(.012,.010,.042);
       float darkBand=1.-smoothstep(.015,.14,l);
-      c=max(vec3(0.),c-vec3(.0055,.0045,.0025)*nightBlackout*darkBand*(1.-warmPix));
-      vec3 coolNight=mix(vec3(-.28,-.06,.34),vec3(.05,.03,-.02),highlight);
-      vec3 warmPop=vec3(.16,.06,-.08)*warmPix;
+      c=max(vec3(0.),c-vec3(.0040,.0032,.0018)*nightBlackout*darkBand*(1.-warmPix));
+      vec3 coolNight=mix(vec3(-.22,-.04,.28),vec3(.04,.02,-.01),highlight);
+      vec3 warmPop=vec3(.14,.05,-.07)*warmPix;
       c*=1.+twilightGrade*(coolNight+warmPop);
+      // Lift shadow black floor subtly to #0B0C0D so rainy-night shadows preserve silhouette texture.
+      c = max(c, vec3(0.0028, 0.0032, 0.0037) * (1.0 - 0.55 * camIn));
       gl_FragColor=vec4(toneMapping(c),1.);
       #include <colorspace_fragment>
       float n=fract(52.9829189*fract(dot(gl_FragCoord.xy+phase,vec2(.06711056,.00583715))))-.5;
-      gl_FragColor.rgb+=n*(1.+.32*wetLook)/255.;
-    }`, { src: source, bloom: { value: null }, strength: { value: 0 }, mistGrade: { value: 0 }, twilightGrade: { value: 0 }, nightBlackout: { value: 0 }, wetLook: { value: 0 }, phase: { value: 0 } }, true);
+      gl_FragColor.rgb+=n*(1.+.28*wetLook)/255.;
+    }`, { src: source, bloom: { value: null }, tDepth: { value: sceneTarget.depthTexture }, px: pixel, uClip: { value: new THREE.Vector2(0.05, 800) }, strength: { value: 0 }, mistGrade: { value: 0 }, twilightGrade: { value: 0 }, nightBlackout: { value: 0 }, wetLook: { value: 0 }, phase: { value: 0 }, camIn: { value: 0 }, aoAmt: { value: 1 } }, true);
   function blit(mat, from, to) {
     source.value = from.texture;
     pixel.value.set(1/from.width, 1/from.height);
@@ -424,6 +466,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     air.uniforms.count.value=lit;
     if(lit){
       air.uniforms.weight.value=camIn;
+      air.uniforms.uTime.value=now*0.001;
       const rt=input===fogged?scattered:fogged;
       rt.setSize(size.x,size.y);
       blit(air,input,rt);
@@ -454,6 +497,9 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     output.uniforms.twilightGrade.value = exterior * (porch.uTwilight?.value ?? 0);
     output.uniforms.nightBlackout.value = exterior * smooth(skyU.uNight.value, 0.35, 0.85) * smooth(cover.uSnow.value, 0.15, 0.65);
     output.uniforms.phase.value = Math.floor(now * 0.024) % 128;
+    output.uniforms.camIn.value = camIn;
+    output.uniforms.aoAmt.value = tier < 2 ? 1.0 : 0.0;
+    output.uniforms.uClip.value.set(camera.near, camera.far);
     blit(output,input,null);
     return local;
   }
@@ -539,10 +585,10 @@ async function createHQ(options) {
           float mCloud = smoothstep(0.24, 0.78, m1 * 0.64 + m2 * 0.36);
           float softBreak = (1.0 - mCloud) * smoothstep(0.06, 0.58, d.y);
           float zenithCool = smoothstep(0.08, 0.68, d.y);
-          vec3 coolTint = mix(vec3(0.96, 1.02, 1.10), vec3(0.86, 0.94, 1.06), zenithCool);
-          vec3 cloudTone = mix(vec3(0.88, 0.92, 0.98), vec3(1.12, 1.16, 1.22), softBreak);
-          cc = mix(cc, cc * coolTint * cloudTone + vec3(0.12, 0.14, 0.18) * softBreak, 0.85 * dayMist * horFade);
-          col = mix(col, col * coolTint * mix(vec3(0.96, 0.98, 1.02), vec3(1.10, 1.14, 1.20), softBreak), 0.82 * dayMist * horFade);
+          vec3 coolTint = mix(vec3(0.84, 0.88, 0.94), vec3(0.76, 0.82, 0.90), zenithCool);
+          vec3 cloudTone = mix(vec3(0.78, 0.82, 0.87), vec3(1.04, 1.07, 1.11), softBreak);
+          cc = mix(cc, cc * coolTint * cloudTone + vec3(0.05, 0.06, 0.08) * softBreak, 0.88 * dayMist * horFade);
+          col = mix(col, col * coolTint * mix(vec3(0.82, 0.85, 0.89), vec3(1.00, 1.03, 1.07), softBreak), 0.85 * dayMist * horFade);
         }
         float twDusk = uTwilight * (1.0 - 0.65 * uNight);
         if (twDusk > 0.01) {
@@ -662,6 +708,7 @@ async function createHQ(options) {
     worldAssets.update(now, outdoors, capture, warm);
     Object.assign(stats, worldAssets.stats);
     if (trees && (outdoors || warm)) {
+      if (trees.fadeUniforms?.uWindTime) trees.fadeUniforms.uWindTime.value = now * 0.001;
       trees.update(camera.position, camera, capture || warm);
       stats.spruceCount = trees.count;
       stats.spruceVisibleOverflow = trees.visibleOverflow;

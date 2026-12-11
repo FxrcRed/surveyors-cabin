@@ -210,7 +210,7 @@ function makeHQBushGeometry(seed = 17) {
 
 // Craggy weathered Scandinavian granite boulder with crisp cleavage ledges & flat-grounded base.
 function makeHQRockGeometry(seed = 11) {
-  const g = new THREE.SphereGeometry(1, 36, 26);
+  const g = new THREE.SphereGeometry(1, 14, 10);
   const p = g.attributes.position;
   const v = new THREE.Vector3();
   const R = makeRng(seed * 97 + 13);
@@ -412,7 +412,7 @@ vec2 rkHalfGrad(vec2 g) {
 // Sculpted with 3-5 overlapping eccentric pillow lobes & micro-tuft relief so it NEVER reads as a smooth dome!
 function makeMossHummockGeometry(seed = 101) {
   const R = makeRng(seed);
-  const g = new THREE.SphereGeometry(1, 24, 13, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  const g = new THREE.SphereGeometry(1, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.58);
   const p = g.attributes.position;
   const cols = new Float32Array(p.count * 3);
   const lobes = [];
@@ -1907,9 +1907,12 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
     return k.startsWith('snow-pit') || !!o.material.userData?.hqPrintUpgraded;
   }
 
+  let lastSceneCount = -1, cachedBlk = null, cachedSnowRings = null, roofEnvSynced = false;
   function scan(now, force = false) {
-    if (!force && now - lastScan < 450) return;
+    const childCount = scene.children.length;
+    if (!force && childCount === lastSceneCount && now - lastScan < 2500) return;
     lastScan = now;
+    lastSceneCount = childCount;
     scene.traverse(o => {
       if (!o.isMesh || upgraded.has(o)) return;
       if (isBushMesh(o)) {
@@ -1927,7 +1930,7 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
         o.geometry = rockGeo;
         enhanceRockMaterial(o.material, cover, textures, envMap);
         if (exterior && o.material.isMeshStandardMaterial) exterior.add(o.material);
-        o.castShadow = true;
+        o.castShadow = !(o.isInstancedMesh && (o.count || 0) > 40);
         o.receiveShadow = true;
         rockCount += o.isInstancedMesh ? (o.count || 1) : 1;
         return;
@@ -1985,12 +1988,21 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
       if (micro.twigMesh) micro.twigMesh.visible = cover.uSnow.value < 0.38;
       const blk = layers?.get?.('d2_block');
       if (blk) {
+        if (blk !== cachedBlk) {
+          cachedBlk = blk;
+          cachedSnowRings = [];
+          blk.traverse(o => { if (o.userData?.hqSnowRing) cachedSnowRings.push(o); });
+        }
         const showSnowRing = cover.uSnow.value > 0.06;
-        blk.traverse(o => { if (o.userData?.hqSnowRing && o.visible !== showSnowRing) o.visible = showSnowRing; });
+        for (let i = 0; i < cachedSnowRings.length; i++) {
+          if (cachedSnowRings[i].visible !== showSnowRing) cachedSnowRings[i].visible = showSnowRing;
+        }
       }
-      if (roofWx?.sides && envMap) {
-        const snowTargets = [...roofWx.sides.map(s => s.pile), roofWx.door?.mound, roofWx.door?.mound2].filter(Boolean);
-        for (const mesh of snowTargets) {
+      if (!roofEnvSynced && roofWx?.sides && envMap) {
+        let allBound = true;
+        for (const s of roofWx.sides) {
+          const mesh = s.pile;
+          if (!mesh) { allBound = false; continue; }
           if (mesh.material && mesh.material.envMap !== envMap) {
             mesh.material.envMap = envMap;
             mesh.material.envMapIntensity = scene.environmentIntensity;
@@ -1998,6 +2010,16 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
             if (exterior) exterior.add(mesh.material);
           }
         }
+        for (const mesh of [roofWx.door?.mound, roofWx.door?.mound2]) {
+          if (!mesh) continue;
+          if (mesh.material && mesh.material.envMap !== envMap) {
+            mesh.material.envMap = envMap;
+            mesh.material.envMapIntensity = scene.environmentIntensity;
+            mesh.material.needsUpdate = true;
+            if (exterior) exterior.add(mesh.material);
+          }
+        }
+        if (allBound && roofWx.sides.length > 0) roofEnvSynced = true;
       }
     },
     get stats() {

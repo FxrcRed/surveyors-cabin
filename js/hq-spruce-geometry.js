@@ -66,7 +66,8 @@ export function makeDefaultFadeUniforms(THREE) {
     uHqEye: { value: new THREE.Vector2(0, 0) },
     uHqShift: { value: new THREE.Vector2(0, 0) },
     // x = R_INNER, y = R_OUTER, z = globalBlend (0..1), w = jitter (m)
-    uHqBand: { value: new THREE.Vector4(92, 132, 1, 18) },
+    uHqBand: { value: new THREE.Vector4(250, 300, 1, 18) },
+    uWindTime: { value: 0 },
   };
 }
 
@@ -619,12 +620,20 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
     });
     attachSpruceFade(mat, fadeUniforms, fadeOn, fadeOn ? 'hq-spruce-crown-v4' : 'hq-spruce-landmark-crown-v4', (sh, rootExpr) => {
       sh.uniforms.uSpruceSnow = snow;
-      sh.vertexShader = 'uniform float uSpruceSnow; attribute float spruceExposure; varying float vSpruceExposure; varying float vSpruceSnowVar; varying float vSpruceH; varying vec3 vSpruceW; varying vec3 vSpruceN; varying vec4 vSpruceBio;\n' + sh.vertexShader
+      sh.uniforms.uWindTime = fadeUniforms.uWindTime || { value: 0 };
+      sh.vertexShader = 'uniform float uSpruceSnow, uWindTime; attribute float spruceExposure; varying float vSpruceExposure; varying float vSpruceSnowVar; varying float vSpruceH; varying vec3 vSpruceW; varying vec3 vSpruceN; varying vec4 vSpruceBio;\n' + sh.vertexShader
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vSpruceH = clamp(transformed.y, 0.0, 1.0);
           // Plump heavy winter snow volume puffing upward-facing outer bough clusters gently without extra geometry.
           float puff = smoothstep(0.25, 0.95, uSpruceSnow) * smoothstep(0.35, 0.92, spruceExposure);
           transformed.y += 0.011 * puff;
+          // Restrained Nordic wind sway (<=2 deg at spire, 4-7s slow period, roots strictly locked).
+          vec2 windRoot = (${rootExpr});
+          float windPh = dot(windRoot, vec2(0.17, 0.23));
+          float sway = (sin(uWindTime * 1.15 + windPh) * 0.65 + sin(uWindTime * 0.72 + windPh * 1.7 + 1.3) * 0.35);
+          float bend = pow(vSpruceH, 1.85) * 0.022;
+          transformed.x += sway * bend;
+          transformed.z += cos(uWindTime * 0.92 + windPh * 1.3) * bend * 0.55;
           vec4 spW = vec4(transformed, 1.0);
           mat3 spNm = mat3(modelMatrix);
           #ifdef USE_INSTANCING
@@ -675,29 +684,24 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
             float tipReach = vSpruceBio.y;
             float treeWarm = vSpruceBio.z;
 
-            // 5-stop intra-tree botanical palette (calibrated for neutral needle atlas reflectance,
-            // with clear separation between interior shadow, olive body, pale sage tips, and warm dry boughs).
-            vec3 coreUmber = vec3(0.115, 0.122, 0.072);  // deep muted pine-umber interior
-            vec3 midOlive  = vec3(0.245, 0.278, 0.142);  // earthy boreal olive-spruce body
-            vec3 tipSage   = vec3(0.395, 0.435, 0.252);  // crisp misty sage-olive outer tips & upper shoots
-            vec3 dryOchre  = vec3(0.575, 0.435, 0.172);  // weathered golden-ochre dry boughs
-            vec3 dryRusset = vec3(0.510, 0.300, 0.132);  // warm autumn russet-brown needle clusters
+            // Opus Nordic spruce palette: cold damp boreal blue-green (#2C3A31), restrained dark pine core,
+            // zero autumnal orange/yellow wash; only subtle dark weathered inner twigs.
+            vec3 coreUmber = vec3(0.055, 0.082, 0.072);  // deep damp boreal pine interior (#141D1A)
+            vec3 midOlive  = vec3(0.115, 0.175, 0.148);  // cold Nordic spruce body (#23332C)
+            vec3 tipSage   = vec3(0.185, 0.258, 0.222);  // cool misty spruce needle tips (#2F4138)
+            vec3 dryOchre  = vec3(0.225, 0.215, 0.145);  // muted damp olive-brown inner boughs
+            vec3 dryRusset = vec3(0.195, 0.155, 0.105);  // subtle dark weathered spruce shadow
 
-            // Radial + vertical growth gradient within each tree:
-            // dark inner umber core -> earthy olive-spruce mid-boughs -> brighter misty sage outer tips.
             float outerK = clamp(tipReach * 0.68 + vSpruceExposure * 0.22 + vSpruceH * 0.24 - 0.16, 0.0, 1.0);
             vec3 liveNeedle = mix(coreUmber, midOlive, smoothstep(0.08, 0.54, outerK));
             liveNeedle = mix(liveNeedle, tipSage, smoothstep(0.50, 0.94, outerK) * (0.58 + 0.42 * wN2));
 
-            // Keep per-bough warmth crisp (sharp smoothstep avoids averaging into one flat olive-brown!).
-            // Tree-level bias shifts the *ratio* of weathered-ochre to sage-olive boughs on each tree.
-            float warmDrive = boughWarm * 0.72 + wN1 * 0.28 + (treeWarm - 0.5) * 0.36;
-            float ochreAmt = smoothstep(0.46, 0.70, warmDrive);
-            float russetAmt = smoothstep(0.74, 0.96, warmDrive + (1.0 - vSpruceH) * 0.12);
-            vec3 weatheredCol = mix(dryOchre, dryRusset, russetAmt * 0.78);
-            // Inner/base half of weathered boughs leans slightly deeper russet while tips stay golden-ochre.
-            weatheredCol *= mix(0.80, 1.08, smoothstep(0.12, 0.88, tipReach));
-            vec3 needlePalette = mix(liveNeedle, weatheredCol, ochreAmt * 0.92);
+            float warmDrive = boughWarm * 0.72 + wN1 * 0.28 + (treeWarm - 0.5) * 0.28;
+            float ochreAmt = smoothstep(0.56, 0.84, warmDrive);
+            float russetAmt = smoothstep(0.78, 0.98, warmDrive + (1.0 - vSpruceH) * 0.12);
+            vec3 weatheredCol = mix(dryOchre, dryRusset, russetAmt * 0.75);
+            weatheredCol *= mix(0.82, 1.04, smoothstep(0.12, 0.88, tipReach));
+            vec3 needlePalette = mix(liveNeedle, weatheredCol, ochreAmt * 0.26);
 
             // Let upper spire & outer sky-facing shoots retain subtle fresh sage highlights even on warm trees.
             float crownFresh = smoothstep(0.62, 0.96, vSpruceH * 0.52 + tipReach * 0.48) * (1.0 - ochreAmt * 0.55);
@@ -725,9 +729,15 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
             diffuseColor.rgb = mix(diffuseColor.rgb, snowTint, snowCover * 0.92);
           }`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          // Balanced diffuse sky bounce so both 16:23 rainy aerials and shaded forest undersides stay crisp and true to CROWNS.
+          // Balanced sky bounce + restrained backlit needle translucency (strictly when backlit).
           float boughSnowLift = smoothstep(0.30, 0.92, uSpruceSnow) * smoothstep(0.52, 0.95, vSpruceExposure);
-          reflectedLight.indirectDiffuse *= 1.30 + 0.20 * vSpruceExposure + 0.22 * boughSnowLift;`)
+          reflectedLight.indirectDiffuse *= 1.18 + 0.18 * vSpruceExposure + 0.22 * boughSnowLift;
+          #if NUM_DIR_LIGHTS > 0
+            vec3 spView = normalize(vViewPosition);
+            float backLit = pow(clamp(dot(spView, -directionalLights[0].direction), 0.0, 1.0), 3.4);
+            reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(0.45, 0.72, 0.52)
+              * backLit * (0.16 + 0.22 * vSpruceExposure) * (1.0 - 0.85 * boughSnowLift);
+          #endif`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor *= mix(1.0, 0.90, sampledDiffuseColor.g);`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>

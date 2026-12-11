@@ -387,11 +387,161 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
     #skyL { left: 8px; bottom: 10px; }
     #topBar { top: 8px; right: 8px; gap: 4px; }
   }
+  /* —— Opus 19 世纪北欧测绘手记视觉令牌（全局零圆角、双细线、黄铜角标、故事零常驻 HUD） —— */
+  :root {
+    --ink-0: #0E0C0A;
+    --scrim: rgba(14,12,10,.72);
+    --paper: #E9E1CF;
+    --paper-dim: rgba(233,225,207,.62);
+    --rule: rgba(233,225,207,.28);
+    --rule-strong: rgba(233,225,207,.55);
+    --brass: #B8925A;
+    --oxide: #8E3B2E;
+    --sheet: #E6DCC6;
+    --sheet-ink: #2A241D;
+    --sheet-ink-2: #6B4A2B;
+    --ease-ui: cubic-bezier(.2,.7,.2,1);
+  }
+  /* 统一双细线测绘框 + 四角 8px 黄铜 L 形角标 */
+  #card:not(.side), #dlg .box, #envPanel, #mapModal .mapFrame, #mmapWrap {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background-color: rgba(14,12,10,.92);
+    border: 1px solid var(--rule);
+    outline: 1px solid rgba(233,225,207,.12);
+    outline-offset: -4px;
+    background-image:
+      linear-gradient(var(--brass), var(--brass)), linear-gradient(var(--brass), var(--brass)),
+      linear-gradient(var(--brass), var(--brass)), linear-gradient(var(--brass), var(--brass)),
+      linear-gradient(var(--brass), var(--brass)), linear-gradient(var(--brass), var(--brass)),
+      linear-gradient(var(--brass), var(--brass)), linear-gradient(var(--brass), var(--brass));
+    background-repeat: no-repeat;
+    background-size: 8px 1px, 1px 8px, 8px 1px, 1px 8px, 8px 1px, 1px 8px, 8px 1px, 1px 8px;
+    background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  }
+  button, select, input { border-radius: 0 !important; }
+  /* 严格 Z-Index 体系：HUD 10 < 摇杆 13 < 卡片 20–22 < 暂停/地图/文书 30–36 < 开场/弹窗 42–45 < 加载页 60 < 竖屏遮罩 70 < 光标 1000 */
+  #loader { z-index: 60 !important; background: var(--ink-0); color: var(--paper); }
+  #loaderLang { position: fixed; bottom: 26px; display: flex; gap: 14px; font-size: 13px; letter-spacing: .16em; opacity: .72; }
+  #loaderLang button { background: none; border: 0; border-bottom: 1px solid transparent; box-shadow: none; color: var(--paper-dim); padding: 2px 4px; cursor: pointer; transition: color .18s var(--ease-ui), border-color .18s; }
+  #loaderLang button:hover, #loaderLang button.on { color: var(--paper); border-bottom-color: var(--brass); background: none; }
+  #topBar { z-index: 12 !important; }
+  #topBar button { border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14,12,10,.76); border: 1px solid var(--rule); color: var(--paper); text-shadow: none; min-height: 34px; padding: 0 11px; transition: border-color .18s var(--ease-ui), color .18s; }
+  #topBar button:hover { background: rgba(14,12,10,.92); border-color: var(--brass); color: var(--paper); }
+  #topBar #menuBtn .kbd, .kbd { border-radius: 0; font-size: 11px; letter-spacing: .06em; padding: 1px 5px; border: 1px solid var(--rule-strong); color: var(--paper-dim); opacity: 1; line-height: 1.15; }
+  /* 故事第一人称零常驻 HUD：加载页/开场/弹窗/账簿打开时彻底隐藏 #topBar；故事 FP 桌面端零常驻工具条，仅模型室 / ?dev / 触屏保留必要入口 */
+  body:has(#loader:not(.done), #opening:not([hidden]), #menuOverlay:not([hidden]), #journal:not([hidden]), #mapModal:not([hidden]), #dlg:not([hidden])) #topBar { opacity: 0 !important; pointer-events: none !important; }
+  body.story-fp:not(.model):not(.dev-mode) #topBar { opacity: 0; pointer-events: none; }
+  @media (pointer: coarse) {
+    body.story-fp:not(.model):not(.dev-mode) #topBar { opacity: 1; pointer-events: auto; }
+    body.story-fp:not(.model):not(.dev-mode) #topBar #envBtn, body.story-fp:not(.model):not(.dev-mode) #topBar #muteBtn { display: none; }
+  }
+  body:not(.model):not(.dev-mode) #envBtn { display: none; }
+  body:has(#opening:not([hidden])) :is(#fpHud, #fps, #quest, #prog, #skyL, #mmapWrap) { opacity: 0 !important; pointer-events: none !important; }
+  /* 开场文字覆盖层：深色暗角 + 单栏排版 + 双细线直角按钮 */
+  #opening { z-index: 42 !important; background: radial-gradient(ellipse at center, rgba(14,12,10,.52) 0%, rgba(14,12,10,.86) 100%); color: var(--paper); }
+  #opening .box { width: min(42ch, calc(100vw - 48px)); text-align: center; font-size: 19px; line-height: 1.72; letter-spacing: .02em; }
+  html[data-lang="zh"] #opening .box { font-size: 18px; line-height: 1.85; letter-spacing: .06em; }
+  #opening p { margin: 0 0 14px; text-shadow: 0 1px 3px rgba(0,0,0,.85); }
+  #opening button { margin-top: 18px; padding: 8px 26px; background: rgba(14,12,10,.72); color: var(--paper); border: 1px solid var(--rule-strong); outline: 1px solid rgba(233,225,207,.16); outline-offset: -4px; letter-spacing: .12em; display: inline-flex; align-items: center; gap: 10px; transition: border-color .18s var(--ease-ui), background-color .18s; }
+  #opening button:hover { background: rgba(184,146,90,.16); border-color: var(--brass); }
+  /* 底部无框叙事 + 底部渐隐暗幕（仅在文字亮起时淡入），消灭两颗丑陋圆角药丸 */
+  #feedScrim { position: fixed; left: 0; right: 0; bottom: 0; height: 220px; z-index: 9; pointer-events: none; background: linear-gradient(to top, rgba(14,12,10,.58), transparent 220px); opacity: 0; transition: opacity .5s var(--ease-ui); }
+  body:has(#subs.on, #roomNote.on, #note.on) #feedScrim { opacity: 1; }
+  #roomNote, #subs, #note { z-index: 11 !important; bottom: 12vh !important; background: none !important; border-radius: 0 !important; padding: 0 16px !important; max-width: min(46ch, calc(100vw - 48px)) !important; color: var(--paper); text-shadow: 0 0 12px rgba(0,0,0,.68), 0 1px 3px rgba(0,0,0,.9); font-size: 19px; line-height: 1.62; }
+  html[data-lang="zh"] :is(#roomNote, #subs, #note) { font-size: 18px; line-height: 1.8; letter-spacing: .06em; max-width: min(32em, calc(100vw - 48px)) !important; }
+  #note .t { color: var(--brass); font-size: 13px !important; letter-spacing: .18em !important; margin-bottom: 4px; text-transform: uppercase; }
+  /* 当前目标：左上角静默一行细线标签（故事 FP 中淡雅留白，不和底部字幕打架） */
+  #quest { z-index: 11 !important; left: 32px !important; top: 32px !important; bottom: auto !important; transform: none !important; text-align: left !important; background: none !important; border: 0 !important; border-left: 1px solid var(--brass); border-radius: 0 !important; padding: 2px 0 2px 12px !important; max-width: min(34ch, calc(100vw - 64px)) !important; font-size: 14px !important; line-height: 1.5 !important; letter-spacing: .1em; color: var(--paper); text-shadow: 0 0 10px rgba(0,0,0,.7), 0 1px 2px rgba(0,0,0,.85); transition: opacity .6s var(--ease-ui) !important; }
+  #quest.quiet { opacity: .0 !important; }
+  #quest.end { left: 50% !important; top: auto !important; bottom: 14vh !important; transform: translateX(-50%) !important; text-align: center !important; border-left: 0; font-size: 22px !important; }
+  #prog { z-index: 11 !important; left: 32px !important; top: 64px !important; bottom: auto !important; transform: none !important; text-align: left !important; padding-left: 13px; color: var(--paper-dim); font-size: 12px; letter-spacing: .12em; }
+  /* 操作说明：开局底部无框细字，不抢镜 */
+  #fpHud { z-index: 10 !important; }
+  #fpHud .help { bottom: 28px !important; background: none !important; border-radius: 0 !important; padding: 0 16px !important; color: var(--paper-dim); font-size: 12px; letter-spacing: .12em; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+  #fpHud .dot { width: 4px; height: 4px; margin: -2px 0 0 -2px; background: rgba(233,225,207,.55); box-shadow: 0 0 0 1px rgba(14,12,10,.65); transition: width .12s var(--ease-ui), height .12s var(--ease-ui), margin .12s var(--ease-ui), background-color .12s var(--ease-ui), box-shadow .12s var(--ease-ui); }
+  #fpHud.aim .dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; background: transparent; box-shadow: inset 0 0 0 1px rgba(233,225,207,.92), 0 0 0 1px rgba(14,12,10,.65); }
+  /* 悬停提示居中位于准星环下方 28px，与 [E / 左键] 合为一体 */
+  body.story-fp #tip { left: 50% !important; top: calc(50% + 26px) !important; transform: translateX(-50%) !important; font-size: 13px; letter-spacing: .14em; color: var(--paper); text-shadow: 0 0 10px rgba(0,0,0,.8), 0 1px 2px rgba(0,0,0,.95); }
+  #fpHud .hint { top: calc(50% + 52px); background: none !important; padding: 0 !important; font-size: 12px; letter-spacing: .12em; color: var(--paper-dim); text-shadow: 0 1px 3px rgba(0,0,0,.95); }
+  #fpHud .hint .key { border-radius: 0; border: 1px solid var(--rule-strong); color: var(--paper); padding: 1px 5px; margin-right: 6px; font-size: 11px; }
+  #fpHud .resume { background: rgba(14,12,10,.78); border: 1px solid var(--rule); border-radius: 0; padding: 8px 18px; color: var(--paper); letter-spacing: .08em; }
+  /* 左侧账簿暂停菜单（Opus：宽 420px，left 8vw，无框文字 + 悬停左侧黄铜破折号） */
+  #menuOverlay { z-index: 30 !important; justify-content: flex-start !important; padding: 0 0 0 min(8vw, 120px) !important; background: rgba(14,12,10,.62) !important; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #menuOverlay .menuBox { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); background: rgba(14,12,10,.88); border: 0; border-left: 1px solid var(--rule); padding: 32px 34px 26px; text-align: left; box-shadow: none; border-radius: 0; }
+  #menuOverlay h2 { font-size: 26px; letter-spacing: .14em; color: var(--paper); }
+  #menuOverlay .menuPhase { margin: 6px 0 22px; font-size: 12px; letter-spacing: .18em; color: var(--brass); opacity: .9; }
+  #menuOverlay .menuBtns { gap: 4px; align-items: flex-start; }
+  #menuOverlay .menuBtns button { width: 100%; display: flex; align-items: center; justify-content: space-between; text-align: left; background: none !important; border: 0 !important; padding: 7px 0 7px 18px; position: relative; font-size: 16px; letter-spacing: .1em; color: var(--paper-dim); transition: color .14s var(--ease-ui), padding-left .14s var(--ease-ui); }
+  #menuOverlay .menuBtns button::before { content: '—'; position: absolute; left: 0; color: var(--brass); opacity: 0; transition: opacity .14s var(--ease-ui); }
+  #menuOverlay .menuBtns button:hover, #menuOverlay .menuBtns button.primary { color: var(--paper); }
+  #menuOverlay .menuBtns button:hover::before, #menuOverlay .menuBtns button.primary::before { opacity: 1; }
+  #menuOverlay .menuBtns button.danger { color: #c76959; }
+  #menuOverlay .menuBtns button.danger:hover { color: #e28373; }
+  #menuOverlay .menuBtns button.danger::before { color: var(--oxide); }
+  #menuOverlay .menuSep { width: 100%; height: 1px; background: var(--rule); margin: 10px 0; }
+  #menuOverlay .menuSub { width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 4px 18px; box-sizing: border-box; }
+  #menuOverlay .menuRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; letter-spacing: .1em; color: var(--paper-dim); }
+  #menuOverlay .menuRow input[type=range] { width: 132px; accent-color: var(--brass); cursor: pointer; }
+  #menuOverlay .menuRow button.miniToggle { width: auto; padding: 2px 8px; font-size: 12px; letter-spacing: .1em; border: 1px solid var(--rule) !important; color: var(--paper); }
+  #menuOverlay .menuRow button.miniToggle::before { display: none; }
+  #menuOverlay .menuRow button.miniToggle.on { border-color: var(--brass) !important; color: var(--brass); }
+  #menuOverlay .menuFoot { margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(233,225,207,.14); display: flex; align-items: center; justify-content: space-between; }
+  #menuOverlay .menuFoot button { width: auto; background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 4px 16px; position: relative; font-size: 12px; letter-spacing: .14em; color: var(--paper-dim); transition: color .14s var(--ease-ui); }
+  #menuOverlay .menuFoot button::before { content: '—'; position: absolute; left: 0; color: var(--brass); opacity: 0; transition: opacity .14s var(--ease-ui); }
+  #menuOverlay .menuFoot button:hover { color: var(--paper); }
+  #menuOverlay .menuFoot button:hover::before { opacity: 1; }
+  #menuOverlay .menuBy { position: fixed; right: 20px; bottom: 14px; margin: 0; font-size: 11px; letter-spacing: .12em; color: var(--paper); opacity: .4; pointer-events: none; }
+  #menuHelp { background: rgba(233,225,207,.04); border: 1px solid var(--rule); border-radius: 0; color: var(--paper-dim); }
+  /* 角落可选「测绘辅助」小地图（136px 方形双细线，嵌套罗盘针）+ Tab 80vh 全屏测绘图 */
+  #mmapWrap { position: fixed; left: 24px; bottom: 24px; z-index: 11; width: 136px; padding: 4px; pointer-events: auto; cursor: pointer; transition: opacity .22s var(--ease-ui); }
+  #mmapWrap[hidden] { display: none !important; }
+  #mmapWrap #mmap { position: static !important; display: block; width: 100% !important; height: auto; border-radius: 0; box-shadow: none; opacity: .94; pointer-events: none; }
+  #mmapWrap #mmNeedle { position: absolute !important; z-index: 2 !important; pointer-events: none; }
+  body:has(#card.side:not([hidden]), #opening:not([hidden]), #menuOverlay:not([hidden]), #journal:not([hidden]), #mapModal:not([hidden])) #mmapWrap, body.signing #mmapWrap, body.endshot #mmapWrap { opacity: 0 !important; pointer-events: none !important; }
+  #mapModal { position: fixed; inset: 0; z-index: 34; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(14,12,10,.78); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+  #mapModal[hidden] { display: none !important; }
+  #mapModal .mapFrame { position: relative; max-width: min(1080px, calc(100vw - 48px)); max-height: calc(100dvh - 48px); padding: 18px 22px 16px; display: flex; flex-direction: column; gap: 12px; color: var(--paper); }
+  #mapModal .mapHead { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--rule); padding-bottom: 10px; }
+  #mapModal .mapTabs { display: flex; gap: 18px; font-size: 13px; letter-spacing: .16em; }
+  #mapModal .mapTabs button { background: none; border: 0; border-bottom: 1px solid transparent; box-shadow: none; color: var(--paper-dim); padding: 2px 0; cursor: pointer; }
+  #mapModal .mapTabs button.on, #mapModal .mapTabs button:hover { color: var(--paper); border-bottom-color: var(--brass); background: none; }
+  #mapModal .mapBody { position: relative; display: flex; align-items: center; justify-content: center; }
+  #mapFull { display: block; max-height: 76vh; max-width: 100%; width: auto; height: auto; border: 1px solid rgba(233,225,207,.18); }
+  #mapFullNeedle { position: absolute; pointer-events: none; z-index: 2; }
+  #mapModal .mapFoot { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: .14em; color: var(--paper-dim); }
+  /* 遗稿文书与新文书 § 边缘提示 */
+  #journal { z-index: 36 !important; background: rgba(14,12,10,.92); color: var(--paper); }
+  #journal .jTabs { position: fixed; top: 16px; left: 28px; z-index: 2; display: flex; gap: 16px; font-size: 13px; letter-spacing: .16em; }
+  #journal .jTabs button { background: none; border: 0; border-bottom: 1px solid transparent; box-shadow: none; color: var(--paper-dim); padding: 2px 0; cursor: pointer; }
+  #journal .jTabs button.on, #journal .jTabs button:hover { color: var(--paper); border-bottom-color: var(--brass); background: none; }
+  body.story-fp:not(.model) #skyL { opacity: 0; pointer-events: none; }
+  #paperEdgeMark { position: fixed; right: 26px; top: 50%; transform: translateY(-50%); z-index: 12; pointer-events: none; color: var(--brass); font: 22px "IM Fell English", Georgia, serif; opacity: 0; transition: opacity .45s var(--ease-ui); }
+  #paperEdgeMark.on { opacity: .95; }
+  /* 卡片与 3D 道具阅读双语支持 */
+  #cardBg { z-index: 20 !important; background: var(--scrim); }
+  #card { z-index: 22 !important; color: var(--paper); }
+  #card.side { bottom: max(18px, 4vh); pointer-events: auto; max-width: min(680px, calc(100vw - 48px)); padding: 10px 18px; background: linear-gradient(to top, rgba(14,12,10,.78), rgba(14,12,10,.45)); border-top: 1px solid rgba(233,225,207,.16); }
+  #card.side p.story, #card.side p.zh { white-space: pre-line; max-height: 28vh; overflow-y: auto; text-align: left; }
+  #card.side.show-trans p.story { display: block !important; font-size: 15px; line-height: 1.65; color: var(--paper); }
+  html[data-lang="zh"] #card.side.show-orig p.story { display: block !important; }
+  html[data-lang="zh"] #card.side.show-orig p.zh { display: none !important; }
+  html[data-lang="en"] #card.side:not(.show-trans) p.story { display: none !important; }
+  #cardSideBar { display: none; margin-top: 8px; align-items: center; justify-content: center; gap: 14px; font-size: 12px; letter-spacing: .12em; color: var(--paper-dim); }
+  #card.side #cardSideBar { display: flex; }
+  #cardSideBar button { background: none; border: 1px solid var(--rule); color: var(--paper); padding: 2px 10px; font-size: 12px; cursor: pointer; }
+  #cardSideBar button:hover { border-color: var(--brass); color: var(--brass); }
+  #envPanel { z-index: 32 !important; color: var(--paper); }
+  #dlg { z-index: 45 !important; }
+  #stick { z-index: 13 !important; }
+  #rot { z-index: 70 !important; }
+  #rot .rotMsg { margin-top: 18px; font-size: 15px; letter-spacing: .14em; color: var(--paper-dim); text-align: center; }
+  #cur { z-index: 1000 !important; }
 </style>
 </head>
 <body>
 <div id="app"></div>
-<dialog id="rot" aria-label="Rotate your phone · 请把手机横过来"><svg role="img" aria-label="Rotate your phone · 请把手机横过来" viewBox="0 0 120 120"><path class="arc" d="M47.1 11.7A50 50 0 0 0 11.7 47.1M8.3 37.7L11.7 47.1L19.4 40.7"/><g class="ph"><rect x="42" y="24" width="36" height="72" rx="7"/><path d="M55 31.5h10"/></g></svg></dialog>
+<dialog id="rot" aria-label="Rotate your phone · 请把手机横过来"><div style="display:flex;flex-direction:column;align-items:center"><svg role="img" aria-label="Rotate your phone · 请把手机横过来" viewBox="0 0 120 120"><path class="arc" d="M47.1 11.7A50 50 0 0 0 11.7 47.1M8.3 37.7L11.7 47.1L19.4 40.7"/><g class="ph"><rect x="42" y="24" width="36" height="72" rx="7"/><path d="M55 31.5h10"/></g></svg><div class="rotMsg"><span class="en">Please rotate to landscape</span><span class="zh">请横屏游玩</span></div></div></dialog>
 <script>(() => {
   const cover = document.getElementById('rot');
   const portrait = matchMedia('(pointer: coarse) and (orientation: portrait)');
@@ -404,7 +554,7 @@ if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) { let el = null
   portrait.addEventListener('change', update);
   update();
 })();</script>
-<div id="loader"><div id="ldLine"></div><div id="ldSub"><span class="en">Three days · about 20 minutes</span><span class="zh">三天 · 约 20 分钟</span></div><div id="bar"><div></div></div><div id="pct">0%</div></div>
+<div id="loader"><div id="ldLine"></div><div id="ldSub"><span class="en">Three days · about 20 minutes</span><span class="zh">三天 · 约 20 分钟</span></div><div id="bar"><div></div></div><div id="pct">0%</div><div id="loaderLang"><button type="button" data-l="zh">中文</button><button type="button" data-l="en">English</button></div></div>
 <script>
 const cabinStart = (() => {
   const params = new URLSearchParams(location.search);
@@ -457,14 +607,24 @@ const cabinStart = (() => {
     <h2 id="menuTitle"><span class="en">The Surveyor's Cabin</span><span class="zh">无名测绘员的遗稿</span></h2>
     <div class="menuPhase" id="menuPhase"></div>
     <div class="menuBtns">
-      <button id="menuResume" class="primary"><span class="en">Resume</span><span class="zh">继续</span></button>
-      <button id="menuModel"></button>
-      <button id="menuEnv"><span class="en">Weather &amp; Time</span><span class="zh">天气与时刻</span></button>
+      <button id="menuResume" class="primary"><span class="en">Resume</span><span class="zh">继续</span><span class="kbd">Esc</span></button>
+      <div class="menuSep"></div>
+      <button id="menuPapers"><span class="en">§ Papers</span><span class="zh">§ 文书与记录</span><span class="kbd">J</span></button>
+      <button id="menuMap"><span class="en">Survey Map</span><span class="zh">测绘图</span><span class="kbd">Tab</span></button>
+      <div class="menuSep"></div>
+      <div class="menuSub">
+        <div class="menuRow"><span class="en">Sound</span><span class="zh">声音</span><button id="menuMute" class="miniToggle" type="button"></button></div>
+        <div class="menuRow"><span class="en">Mouse Sensitivity</span><span class="zh">视角灵敏度</span><input type="range" id="menuSens" min="0.0010" max="0.0036" step="0.0001" value="0.0022"></div>
+        <div class="menuRow"><span class="en">Survey Aid (Corner Map)</span><span class="zh">测绘辅助（角小地图）</span><button id="menuAssist" class="miniToggle" type="button"></button></div>
+      </div>
       <button id="menuLang"></button>
+      <button id="menuEnv" hidden><span class="en">Weather &amp; Time</span><span class="zh">天气与时刻</span></button>
       <button id="menuHelpBtn"><span class="en">Controls</span><span class="zh">操作说明</span></button>
-      <button id="menuRestart"><span class="en">Begin Again</span><span class="zh">重新开始</span></button>
+      <div class="menuSep"></div>
+      <button id="menuRestart" class="danger"><span class="en">Begin Again</span><span class="zh">重新开始</span></button>
     </div>
     <div id="menuHelp" hidden></div>
+    <div class="menuFoot"><button id="menuModel"></button></div>
     <div class="menuBy">Vibe Coding by Fxrc</div>
   </div>
 </div>
@@ -489,7 +649,9 @@ const cabinStart = (() => {
 })();</script>
 <div id="veil"></div>
 <div id="cardBg" hidden></div>
-<div id="card" hidden><button class="x" aria-label="Close">×</button><h2></h2><p class="lead"></p><p class="story en"></p><p class="zh"></p><div class="row"><button id="focus"><span class="en">Look Closer</span><span class="zh">走近看</span></button><button id="playAs" hidden></button></div></div>
+<div id="card" hidden><button class="x" aria-label="Close">×</button><h2></h2><p class="lead"></p><p class="story en"></p><p class="zh"></p><div id="cardSideBar"><button id="cardTransBtn" type="button"></button><span><span class="en">Esc / Click · Put Down</span><span class="zh">Esc / 点击 · 放下</span></span></div><div class="row"><button id="focus"><span class="en">Look Closer</span><span class="zh">走近看</span></button><button id="playAs" hidden></button></div></div>
+<div id="feedScrim" aria-hidden="true"></div>
+<div id="paperEdgeMark" aria-hidden="true">§</div>
 <div id="rooms" hidden></div>
 <div id="sky">
   <button id="backBtn" hidden><span class="en">Step Back</span><span class="zh">返回</span></button>
@@ -501,14 +663,24 @@ const cabinStart = (() => {
 </div>
 <div id="roomNote"></div>
 <div id="quest"></div>
-<canvas id="mmap" hidden></canvas>
+<div id="mmapWrap" hidden title="Survey Map (Tab)"><canvas id="mmap" hidden></canvas></div>
+<div id="mapModal" hidden role="dialog" aria-modal="true" aria-label="Survey Map · 测绘图">
+  <div class="mapFrame">
+    <div class="mapHead">
+      <div class="mapTabs"><button id="mapTabPapers" type="button"><span class="en">§ Papers [J]</span><span class="zh">§ 文书 [J]</span></button><button class="on" type="button"><span class="en">Survey Map [Tab]</span><span class="zh">测绘图 [Tab]</span></button></div>
+      <button id="mapCloseBtn" type="button" style="background:none;border:0;color:var(--paper);font-size:22px;padding:0 6px;box-shadow:none" aria-label="Close">×</button>
+    </div>
+    <div class="mapBody"><canvas id="mapFull"></canvas><div id="mapFullNeedle"></div></div>
+    <div class="mapFoot"><span><span class="en">N ↑ · Northern Forestry Survey</span><span class="zh">北 ↑ · 北方林区测绘图</span></span><span><span class="en">Tab / Esc · Close</span><span class="zh">Tab / Esc · 关闭</span></span></div>
+  </div>
+</div>
 <button id="skipHint" aria-label="Skip" title="Skip"><svg viewBox="0 0 24 24"><path d="M5 5l7 7-7 7M13 5l7 7-7 7"/></svg></button>
 <div id="subs"></div>
 <div id="note"></div>
 <div id="prog"></div><!-- 线索进度：提示区下面一行小字（原来在 #sky 里，位置随按钮多少浮动） -->
 <div id="opening" hidden><div class="box"></div></div>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" hidden><div class="box"></div></div>
-<div id="journal" hidden><button class="x" aria-label="Close">×</button><div class="page">
+<div id="journal" hidden><div class="jTabs"><button class="on" type="button"><span class="en">§ Papers [J]</span><span class="zh">§ 文书 [J]</span></button><button id="jTabMap" type="button"><span class="en">Survey Map [Tab]</span><span class="zh">测绘图 [Tab]</span></button></div><button class="x" aria-label="Close">×</button><div class="page">
   <h2>The Surveyor's Papers</h2>
 
   <h3>The Two Who Came After</h3>
@@ -635,10 +807,11 @@ import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 import { scene, sun, hemi, renderer, camera, controls, $, lang, esc, lbl, PR_MAX, RM, isDesktop } from './js/core.js';
 import { shared, share } from './js/state.js';
 import { terrain, terrainH, terrainSlope, sstep, makeGroundGeometry, applyTerrain, setBrook, brookAt, brookCutD, groundSpan, BROOK_WL, BROOK_BANK } from './js/terrain.js';
-import { paperMesh, agedPaper, handwrite, makeBook, inspectTick, inspecting, inspectBusy, inspectKind, inspectStart, inspectRelease, inspectDuo, sigDraw, inspectWatch, watchModel, refreshBookLanguage, loadPropImg } from './js/props3d.js';
+import { paperMesh, agedPaper, handwrite, makeBook, inspectTick, inspecting, inspectBusy, inspectSkip, inspectKind, inspectStart, inspectRelease, inspectDuo, sigDraw, inspectWatch, watchModel, refreshBookLanguage, loadPropImg } from './js/props3d.js';
 import { WX_ZH, sky, skyEl, skyU, skyDome, cloudLum, indoorU, indoorShade, PANELS, wallU, updateSky, sunPace } from './js/time-of-day.js';
 import { audioTick, audioPreload, fadeMusicForMorning, fadeEndingMusic, carryMusicToMorning, audioStep, audioRung, setIce, sfx, sfxToggle, wheelGroan, isMuted, toggleMute } from './js/audio.js';
 import { updateBirds } from './js/birds.js';
+import { buildDockB3 } from './js/dock.js';
 import { LOG } from './js/playlog.js';
 import { volfog, volDraw, volTick, volShift, FOG_LAYER } from './js/volfog.js';
 import { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather } from './js/weather.js';
@@ -879,38 +1052,147 @@ float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   scene.add(leaves);
 
   // 湖 + 河：平面就够（雾里看个形状）；路的尽头伸进湖边
-  const water = new THREE.MeshStandardMaterial({ color: '#3d4b52', roughness: 0.12, metalness: 0.2, transparent: true /* 近岸半透明露出泥底 */, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+  const water = new THREE.MeshStandardMaterial({ color: '#111917', roughness: 0.08, metalness: 0.12, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
   const [lx, lz, lr] = WATER.lake, sh = new THREE.Shape();
-  // 水面（2026-10-31，用户：做精致、波纹别规律）：不加实时反射（整个场景多画一遍，手机扛不住），只在着色器里扰动法线 + 斜看混雾色当天空反光 + 近岸变浅。
-  // 波纹 = 三层值噪声、各自往不同方向漂，坐标先用低频噪声扭一下（不会排成一排排）；再用一层极慢的大尺度噪声决定哪片起风哪片平静
-  WATER.mat = water; water.userData.u = { uT: { value: 0 }, uLake: { value: new THREE.Vector3(lx, lz, lr) } };
+  // 光学黑静北欧镜湖（对标 B3 实景：清脆多尺度微浪涟漪、深林锯齿剪影倒影、码头与大船水面暗影倒影、近岸暗茶褐透底鹅卵石、孤灯破碎金丝波光）
+  WATER.mat = water; water.userData.u = {
+    uT: { value: 0 },
+    uLake: { value: new THREE.Vector3(lx, lz, lr) },
+    uRain: cover.uRain,
+    uHor: skyU.uHor,
+    uTop: skyU.uTop,
+    uDockLanPos: { value: new THREE.Vector3(1e6, 1e6, 1e6) },
+    uDockLanPow: { value: 0.0 },
+    uDockOrigin: { value: new THREE.Vector2(1e6, 1e6) },
+    uDockDir: { value: new THREE.Vector2(1.0, 0.0) },
+  };
   water.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, water.userData.u);
     s.vertexShader = 'varying vec3 vWP;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s.fragmentShader = `varying vec3 vWP; uniform float uT; uniform vec3 uLake;
+    s.fragmentShader = `varying vec3 vWP; uniform float uT, uRain, uDockLanPow; uniform vec3 uLake, uHor, uTop, uDockLanPos; uniform vec2 uDockOrigin, uDockDir;
 ${SHORE_GLSL}float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y); }
-float wH(vec2 p) { vec2 q = p + 3.0 * vec2(wNoise(p * 0.06 + uT * 0.03), wNoise(p * 0.06 + 7.3 - uT * 0.025));
-  return 0.10 * wNoise(q * 0.35 + uT * vec2(0.21, 0.13)) + 0.05 * wNoise(q * 0.9 - uT * vec2(0.17, 0.29)) + 0.025 * wNoise(q * 2.3 + uT * vec2(-0.4, 0.3)); }
+float wPebble(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  float md = 1.0, cid = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 nb = vec2(float(x), float(y));
+    vec2 rnd = vec2(wHash(i + nb), wHash(i + nb + vec2(37.1, 17.3)));
+    vec2 diff = nb + 0.16 + 0.68 * rnd - f;
+    float d = dot(diff, diff);
+    if (d < md) { md = d; cid = rnd.x; }
+  }
+  return mix(0.35, 1.20, cid) * smoothstep(0.42, 0.04, md);
+}
+// 4-octave crisp Nordic lake ripples (broad wind swells + sharp fine capillary wavelets like B3!)
+float wH(vec2 p) {
+  vec2 q = p + 1.8 * vec2(wNoise(p * 0.08 + uT * 0.025), wNoise(p * 0.08 + 7.3 - uT * 0.02));
+  vec2 r1 = mat2(0.84, -0.54, 0.54, 0.84) * q;
+  vec2 r2 = mat2(0.42, 0.91, -0.91, 0.42) * q;
+  float swell = 0.075 * wNoise(r1 * vec2(0.32, 0.72) + uT * vec2(0.16, 0.10));
+  float mid   = 0.042 * wNoise(r2 * vec2(1.05, 2.15) - uT * vec2(0.22, 0.30));
+  float fine  = 0.022 * wNoise(r1 * vec2(2.8, 5.6) + uT * vec2(-0.45, 0.36));
+  float micro = 0.011 * wNoise(r2 * vec2(6.5, 12.5) + uT * vec2(0.55, -0.48));
+  return swell + mid + fine + micro;
+}
+vec2 rainRipples(vec2 p, float t) {
+  vec2 g = vec2(0.0);
+  for (int layer = 0; layer < 2; layer++) {
+    vec2 sp = p * (layer == 0 ? 0.62 : 1.08) + float(layer) * vec2(13.7, 7.1);
+    vec2 cell = floor(sp), f = fract(sp) - 0.5;
+    float seed = wHash(cell + float(layer) * 31.4);
+    float age = fract(t * (0.78 + 0.35 * seed) + seed);
+    vec2 off = (vec2(wHash(cell + 1.3), wHash(cell + 5.7)) - 0.5) * 0.55;
+    vec2 d = f - off;
+    float r = length(d);
+    float ring = sin((r - age * 0.46) * 48.0) * exp(-abs(r - age * 0.46) * 18.0) * (1.0 - age) * smoothstep(0.02, 0.10, age);
+    g += (d / max(r, 0.01)) * ring * 0.38;
+  }
+  return g;
+}
 ` + s.fragmentShader
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + String.fromCharCode(10) + 'reflectedLight.directSpecular *= 1.0 - smoothstep(0.1, 0.28, dot(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), normalize(vViewPosition))); reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(0.09));') // 环境图是间屋子的亮灯板，水面反出来会成白斑，封顶后只留波纹的明暗，天色反光由下面的菲涅尔混雾色代替。太阳波光只在远处贴水面看时才有；近处往下看时，扰动的法线会把阳光反成大块白斑
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.45; reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(0.06));')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   vec2 wRot1 = mat2(0.80, -0.60, 0.60, 0.80) * vWP.xz;
   vec2 wRot2 = mat2(0.36, 0.93, -0.93, 0.36) * vWP.xz;
-  float wBand = 0.58 * wNoise(wRot1 * 0.0085 + vec2(uT * 0.004, -uT * 0.003)) + 0.42 * wNoise(wRot2 * 0.019 + vec2(-uT * 0.005, uT * 0.003));
-  float wAmp = mix(0.20, 0.92, smoothstep(0.24, 0.78, wBand));
-  float h0 = wH(vWP.xz), hx = wH(vWP.xz + vec2(0.15, 0.0)), hz = wH(vWP.xz + vec2(0.0, 0.15));
-  normal = normalize((viewMatrix * vec4(normalize(vec3(-(hx - h0) / 0.15 * wAmp, 1.0, -(hz - h0) / 0.15 * wAmp)), 0.0)).xyz);`)
-      .replace('#include <fog_fragment>', `{ float k = shoreK(vWP.xz - uLake.xy, uLake), inL = 1.0 - step(1.08, k); // 只对湖：k = 离湖心 / 那个方向的岸
-    gl_FragColor.rgb *= mix(1.0, 0.78, inL * (1.0 - smoothstep(0.25, 0.75, k))); // 湖心深一点
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.045, 0.05, 0.032), inL * smoothstep(0.84, 1.0, k) * 0.6); // 近岸浅水，泛泥绿（线性值；原 0.36/0.40/0.33 显示出来是一圈灰白）
-    gl_FragColor.a = mix(1.0, 0.4, inL * smoothstep(0.93, 0.995, k)); // 最外 ~6m 变透，看得到水下泥底（地面着色器把岸线内外涂成湿泥）
-    gl_FragColor.rgb += 0.035 * inL * smoothstep(0.985, 0.997, k) * (1.0 - smoothstep(0.997, 1.0, k)); // 水线一条细亮边（水膜反光）
-    vec3 wUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), wV = normalize(vViewPosition); float fr = 0.32 + 0.68 * pow(1.0 - clamp(dot(wUp, wV), 0.0, 1.0), 4.0); // 反射强弱按水平面算（用扰动法线会忽明忽暗成白斑），反射到的天色才按波纹的朝向取，波纹靠这个看得见
-#ifdef USE_FOG
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor * mix(1.15, 0.32, smoothstep(0.0, 0.3, dot(reflect(-wV, normal), wUp))), vec3(0.018, 0.022, 0.014), inL * smoothstep(0.82, 0.97, k)), fr * 0.6); // 斜看映出天色；近岸映的是岸上那排深色树林（假倒影，10-31；原来近岸一圈灰白）
-#endif
+  float wBand = 0.58 * wNoise(wRot1 * 0.014 + vec2(uT * 0.004, -uT * 0.003)) + 0.42 * wNoise(wRot2 * 0.032 + vec2(-uT * 0.005, uT * 0.003));
+  float wAmp = mix(0.20, 0.52, smoothstep(0.18, 0.82, wBand));
+  float eps = 0.085;
+  float h0 = wH(vWP.xz), hx = wH(vWP.xz + vec2(eps, 0.0)), hz = wH(vWP.xz + vec2(0.0, eps));
+  vec2 rRip = uRain > 0.04 ? rainRipples(vWP.xz, uT) * clamp(uRain, 0.0, 1.0) * 0.18 : vec2(0.0);
+  vec3 wSurfN = normalize(vec3(-(hx - h0) / eps * wAmp + rRip.x, 1.0, -(hz - h0) / eps * wAmp + rRip.y));
+  normal = normalize((viewMatrix * vec4(wSurfN, 0.0)).xyz);`)
+      .replace('#include <fog_fragment>', `{ float k = shoreK(vWP.xz - uLake.xy, uLake), inL = 1.0 - step(1.08, k);
+    // 1. Deep ink-green lake body & rich dark tea-amber shallow pebbled bed (zero washed-out grey!)
+    float shoreShallow = inL * smoothstep(0.76, 0.992, k);
+    float veryShallow = inL * smoothstep(0.91, 0.998, k);
+    vec3 deepWater = vec3(0.003, 0.007, 0.006);
+    vec3 teaShore = vec3(0.015, 0.011, 0.006);
+    vec2 refrUV = vWP.xz + wSurfN.xz * 0.20;
+    float peb = 0.62 * wPebble(refrUV * 2.4) + 0.38 * wPebble(refrUV * 5.6 + vec2(3.1, 1.7));
+    float silt = wNoise(refrUV * 0.55);
+    vec3 bedCol = mix(vec3(0.007, 0.005, 0.003), vec3(0.032, 0.025, 0.015), clamp(peb * (0.55 + 0.55 * silt), 0.0, 1.0));
+    vec3 waterBody = mix(deepWater, teaShore, shoreShallow);
+    waterBody = mix(waterBody, bedCol, veryShallow * 0.72);
+
+    // 2. Restrained Nordic mirror Fresnel reflection: deep velvet-dark from above, subtle fine wavelets at grazing angles
+    vec3 viewW = normalize(cameraPosition - vWP);
+    vec3 reflW = reflect(-viewW, wSurfN);
+    float reflY = clamp(reflW.y, 0.0, 1.0);
+    float ndotv = clamp(dot(wSurfN, viewW), 0.0, 1.0);
+    float fr = 0.025 + 0.85 * pow(1.0 - ndotv, 4.6);
+    // Gentle directional sky-cloud modulation without noisy speckling
+    vec2 skyProj = reflW.xz / max(reflY + 0.25, 0.25);
+    float cloudVar = 0.55 + 0.45 * wNoise(skyProj * 0.95 + vec2(uT * 0.006, 0.0));
+    float waveMod = 0.72 + 0.42 * smoothstep(0.25, 0.75, cloudVar);
+    vec3 skyRefl = mix(uHor * 0.44, uTop * 0.58, pow(reflY, 0.65)) * waveMod;
+
+    // Reflected dark spruce treeline along shoreline
+    float az = atan(reflW.z, reflW.x);
+    float treeCrown = 0.20 + 0.14 * wNoise(vec2(az * 12.0, 1.3)) + 0.07 * wNoise(vec2(az * 32.0, 4.7));
+    float shoreProx = inL * smoothstep(0.38, 0.95, k);
+    float towardShore = clamp(dot(normalize(vWP.xz - uLake.xy), normalize(reflW.xz + vec2(1e-4))), 0.0, 1.0);
+    float treeReflMask = clamp(shoreProx * (0.52 + 0.58 * towardShore), 0.0, 1.0) * (1.0 - smoothstep(treeCrown * 0.5, treeCrown * 1.15, reflY));
+    vec3 spruceReflCol = vec3(0.005, 0.010, 0.008) * (0.78 + 0.44 * wNoise(vWP.xz * 1.6));
+    vec3 envRefl = mix(skyRefl, spruceReflCol, treeReflMask * 0.92);
+
+    // 3. Analytical dark contact reflections beneath the enlarged B3 pier & 6.8m workboat!
+    vec2 dRel = vWP.xz - uDockOrigin;
+    float dAl = dot(dRel, uDockDir);
+    float dCr = -dRel.x * uDockDir.y + dRel.y * uDockDir.x;
+    vec2 rOff = wSurfN.xz * 0.65;
+    float rAl = dAl + dot(rOff, uDockDir);
+    float rCr = dCr + (-rOff.x * uDockDir.y + rOff.y * uDockDir.x);
+    float inPier1 = smoothstep(-4.8, -3.6, rAl) * (1.0 - smoothstep(5.2, 6.2, rAl)) * smoothstep(-2.4, -1.3, rCr) * (1.0 - smoothstep(1.3, 2.5, rCr));
+    float inPier2 = smoothstep(4.6, 5.6, rAl) * (1.0 - smoothstep(14.8, 16.0, rAl)) * smoothstep(-2.4, -1.3, rCr) * (1.0 - smoothstep(2.2, 3.6, rCr));
+    float inPier3 = smoothstep(13.8, 14.8, rAl) * (1.0 - smoothstep(19.6, 21.0, rAl)) * smoothstep(-5.0, -3.7, rCr) * (1.0 - smoothstep(2.2, 3.6, rCr));
+    vec2 bLocal = vec2((rAl - 10.35) / 4.0, (rCr - 4.42) / 1.65);
+    float inBoat = 1.0 - smoothstep(0.55, 1.25, length(bLocal));
+    float dockShadowRefl = clamp(max(max(inPier1, inPier2), max(inPier3, inBoat)), 0.0, 1.0);
+    envRefl = mix(envRefl, vec3(0.004, 0.005, 0.004), dockShadowRefl * 0.88);
+    waterBody *= mix(1.0, 0.32, dockShadowRefl * 0.88);
+
+    // Pure physical Fresnel blend (zero unphysical speckle from aerial angles!)
+    gl_FragColor.rgb = mix(waterBody + gl_FragColor.rgb * 0.16, envRefl, clamp(fr * 0.86 * (1.0 - veryShallow * 0.36), 0.04, 0.86));
+
+    // 4. Dock 2700K storm lantern shimmering broken golden reflection ribbons on ripples
+    if (uDockLanPow > 0.005) {
+      vec3 toLanW = uDockLanPos - vWP;
+      float ld = length(toLanW);
+      if (ld < 28.0) {
+        vec3 lDirW = toLanW / max(ld, 0.05);
+        vec3 hW = normalize(lDirW + viewW);
+        vec3 ripN = normalize(vec3(wSurfN.x * 1.45, wSurfN.y, wSurfN.z * 1.45));
+        float wSpec = pow(max(0.0, dot(ripN, hW)), 64.0) * 2.1 + pow(max(0.0, dot(ripN, hW)), 18.0) * 0.30;
+        float shimmer = 0.40 + 0.60 * wNoise(vWP.xz * 7.2 + vec2(uT * 0.72, -uT * 0.52));
+        float att = (1.0 / (1.0 + 0.08 * ld * ld)) * (1.0 - smoothstep(14.0, 28.0, ld));
+        gl_FragColor.rgb += vec3(1.0, 0.56, 0.18) * uDockLanPow * att * (wSpec * shimmer * 1.65 + 0.016 * (1.0 - smoothstep(0.0, 4.2, ld)));
+      }
+    }
+    // 5. Crisp dark wet waterline & keep shallow water opaque until the final ~1.2m shore lip
+    gl_FragColor.rgb *= mix(1.0, 0.42, inL * smoothstep(0.965, 1.0, k));
+    gl_FragColor.a = mix(1.0, 0.08, inL * smoothstep(0.986, 1.001, k));
   }
 #include <fog_fragment>`);
   };
@@ -933,63 +1215,23 @@ float wH(vec2 p) { vec2 q = p + 3.0 * vec2(wNoise(p * 0.06 + uT * 0.03), wNoise(
   rp.forEach((c) => WATER.river.push([c.x, c.z]));
   const rv = new THREE.Mesh(ribbon(river, rp, (i) => { const w = 4 + 1.2 * Math.sin(i * 0.21); return [[w, 1], [-w, 1]]; }, () => [0, 0], P.y + 0.008), water);
   rv.name = 'river'; scene.add(rv);
-  // 码头 + 船（2026-10-30，用户：两人坐船来）：路尽头 (124,244) 朝湖心走，找到岸线，码头从岸上 3m 伸进水 11m；船泊在码头末端右侧。全用方块和一个挤出的船壳，不下载模型
+  // 码头 + 6.8m 大木船 + 青苔礁石水岸（2026-12-11 按定稿图 B3 全面重做，独立模块 js/dock.js）
   {
-    const p0 = new THREE.Vector2(x0 + 124, z0 + 244), d = new THREE.Vector2(lx - p0.x, lz - p0.y).normalize(), nrm = new THREE.Vector2(-d.y, d.x);
+    const p0 = new THREE.Vector2(x0 + 124, z0 + 244), d = new THREE.Vector2(lx - p0.x, lz - p0.y).normalize();
     const inLake = (x, z) => { const u = (x - lx) / 1.35, v = -(z - lz) / 0.85, a = Math.atan2(v, u); return Math.hypot(u, v) < lr * shoreR(a); };
-    let ts = 0; while (ts < 80 && !inLake(p0.x + d.x * ts, p0.y + d.y * ts)) ts += 0.25; // 岸线离路尽头的距离
-    const wy = P.y + 0.01, dock = new THREE.Group(); dock.name = 'dock';
-    // 11-09 按参考（湖边手搭的低矮木栈）重做：离水很低，一路略弯、走到头往左拐；木板宽窄长短不一、有的翘有的换过，桩子粗细高低不齐
-    const R = rng(211), DW = woodMats(), deckY = wy + 0.3, W = 1.35, LT = 13.4, DS = 0.05, PT = [[-2.6, 0]], up = new THREE.Vector3(0, 1, 0), ss = THREE.MathUtils.smoothstep;
-    const planks = [], patched = [], logs = [], heading = (s) => 0.03 + 0.05 * Math.sin(s * 0.7) - 1.0 * ss(s, 8.2, 10);
-    for (let s = DS; s <= LT + DS; s += DS) { const q = PT[PT.length - 1], h = heading(s); PT.push([q[0] + Math.cos(h) * DS, q[1] + Math.sin(h) * DS]); }
-    const at = (s) => PT[Math.min(PT.length - 1, Math.round(s / DS))];
-    const side = (s, off) => { const q = at(s), h = heading(s); return [q[0] - Math.sin(h) * off, q[1] + Math.cos(h) * off]; };
-    const log = (a, b, r0, r1 = r0, n = 7) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), v = B.clone().sub(A), g = new THREE.CylinderGeometry(r1, r0, v.length(), n, 1); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v.clone().normalize())); g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2); logs.push(g); };
-    for (let s = 0.08; s < LT;) { const w = 0.17 + R() * 0.09, h = heading(s), q = side(s, (R() - 0.5) * 0.14), len = W + (R() - 0.5) * 0.34;
-      if (s < 6 || R() > 0.05) { const g = new THREE.BoxGeometry(w, 0.05, len), uv = g.attributes.uv, du = Math.floor(R() * 4); for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + du);
-        g.rotateX((R() - 0.5) * 0.04); g.rotateZ((R() - 0.5) * 0.03); g.rotateY(-h + (R() - 0.5) * 0.07); g.translate(q[0], deckY + (R() - 0.5) * 0.022, q[1]); (R() < 0.2 ? patched : planks).push(g); }
-      s += w + 0.012 + R() * 0.03; }
-    const rows = []; for (let s = 0.3; s < LT - 0.1; s += 1.5 + R() * 0.6) rows.push(s); rows.push(LT - 0.08);
-    let prev = null;
-    rows.forEach((s, k) => { const off = W / 2 + 0.05, last = k === rows.length - 1, row = [-1, 1].map((sg) => { const q = side(s, sg * (off + R() * 0.04)), r = 0.07 + R() * 0.035, tall = last || R() < 0.3, top = deckY + (tall ? 0.22 + R() * 0.42 : -0.05 + R() * 0.04), lx1 = (R() - 0.5) * 0.09, lz1 = (R() - 0.5) * 0.09;
-        log([q[0] - lx1, -1.6, q[1] - lz1], [q[0] + lx1 * 0.5, top, q[1] + lz1 * 0.5], r * 1.15, r * 0.9); return q; });
-      log([row[0][0], deckY - 0.1, row[0][1]], [row[1][0], deckY - 0.1 + (R() - 0.5) * 0.03, row[1][1]], 0.05, 0.045);
-      if (prev) [0, 1].forEach((i) => log([prev[i][0], deckY - 0.075, prev[i][1]], [row[i][0], deckY - 0.075, row[i][1]], 0.05, 0.042));
-      prev = row; });
-    // 船靠在木栈右舷（BS = 船中点沿木栈的位置），两根缆绳从船头船尾系到两根高桩上，绳子在桩头绕两圈、中间略垂
-    const BS = 6.6, BOFF = W / 2 + 0.05 + 0.62 + 0.2, BH = heading(BS), BP = side(BS, BOFF), toDock = (x, y, z) => [BP[0] + x * Math.cos(BH) - z * Math.sin(BH), wy - 0.2 + y, BP[1] + x * Math.sin(BH) + z * Math.cos(BH)], ropes = [];
-    for (const [ps, bx] of [[BS + 1.5, 2.2], [BS - 1.5, -2.2]]) { const q = side(ps, W / 2 + 0.1), topY = deckY + 0.5, ty = topY - 0.1, end = toDock(bx, 0.78, 0);
-      log([q[0], -1.6, q[1]], [q[0], topY, q[1]], 0.1, 0.08);
-      for (const y of [ty, ty - 0.03]) ropes.push(new THREE.TorusGeometry(0.09, 0.013, 5, 12).rotateX(Math.PI / 2).translate(q[0], y, q[1]));
-      const a = new THREE.Vector3(q[0], ty, q[1]), b = new THREE.Vector3(...end), mid = a.clone().lerp(b, 0.5); mid.y = Math.min(a.y, b.y) - 0.14;
-      ropes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, a.clone().lerp(mid, 0.5).setY(a.y - 0.09), mid, b.clone().lerp(mid, 0.5).setY(b.y - 0.09), b]), 18, 0.013, 5)); }
-    { const o = new THREE.Mesh(mergeGeometries(ropes), new THREE.MeshStandardMaterial({ color: '#a8926c', roughness: 1 })); o.castShadow = true; dock.add(o); }
-    const patch = propMat(cabinMap('partition_weathered_planks') || new THREE.Texture(), { rep: [0.3, 1], color: 0x9a8a7c });
-    for (const [gs, m] of [[planks, DW.planks], [patched, patch], [logs, DW.bark]]) { const o = new THREE.Mesh(mergeGeometries(gs), m); o.castShadow = o.receiveShadow = true; dock.add(o); }
-    dock.position.set(p0.x + d.x * (ts - 0.0), 0, p0.y + d.y * (ts - 0.0)); dock.rotation.y = -Math.atan2(d.y, d.x); scene.add(dock);
-    // 11-09 按参考（瑞典北部湖区的尖头划艇）重做：两头收尖翘起，木板一层压一层（每列木板下沿比上沿外凸），船身是空的，里面有肋骨、坐板、底板和两支桨。船身坐标：x 沿船长、y 朝上、z 朝船舷，水面在 y 0.2
-    const HL = 2.3, BM = 0.62, HT = 0.54, NST = 6, NU = 44, FLOOR = 0.235, PI2 = Math.PI / 2;
-    const hullAt = (u, v) => { const a = Math.abs(u), keel = 0.14 * a ** 4, sheer = HT + 0.34 * a ** 3; return [u * HL * (1 + 0.06 * v * a ** 4), keel + (sheer - keel) * v, BM * Math.pow(Math.max(0, 1 - a ** 2.3), 0.85) * Math.pow(Math.sin(v * PI2), 0.7)]; };
-    const widthAt = (u, y) => { const a = Math.abs(u), keel = 0.14 * a ** 4, sheer = HT + 0.34 * a ** 3, v = Math.max(0, Math.min(1, (y - keel) / (sheer - keel))); return hullAt(u, v)[2]; };
-    const strakes = [], trim = [], seats = [];
-    for (const sg of [-1, 1]) for (let i = 0; i < NST; i++) { const pos = [], uv = [], idx = [];
-      for (let k = 0; k <= NU; k++) { const u = -0.998 + 1.996 * k / NU; for (let r = 0; r < 2; r++) { const p = hullAt(u, (i + r) / NST); pos.push(p[0], Math.max(p[1], 0.19), sg * (p[2] + (r ? 0 : 0.014 * Math.min(1, p[2] * 8)))); /* 水面以下压平：水是半透明的，透出整个船底看着像浮在水上 */ uv.push(i * 0.37 + r * 0.16, u * 1.4); } }
-      for (let k = 0; k < NU; k++) { const a = k * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, c, b, b, c, d); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); strakes.push(g); }
-    const tube = (pts, r, n = 20, rad = 5) => trim.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), n, r, rad));
-    for (const sg of [-1, 1]) { const rail = []; for (let k = 0; k <= 30; k++) { const p = hullAt(-0.99 + 1.98 * k / 30, 1); rail.push([p[0], p[1] + 0.008, sg * (p[2] + 0.012)]); } tube(rail, 0.026, 44); tube([0.08, 0.14, 0.2].map((_, j) => { const p = hullAt(0.02, 1); return [p[0] + (j - 1) * 0.11, p[1] + 0.05, sg * p[2]]; }), 0.012, 4, 4); }
-    for (const e of [-1, 1]) { const st = []; for (let j = 0; j <= 8; j++) { const p = hullAt(e * 0.998, j / 8); st.push([p[0] + e * 0.012, Math.max(p[1] + j * 0.01, 0.19), 0]); } tube(st, 0.03, 12); }
-    for (let j = 0; j < 9; j++) { const u = -0.78 + 1.56 * j / 8, pts = []; for (let i = 0; i <= 8; i++) { const p = hullAt(u, 1 - i / 8); pts.push([p[0], p[1] + 0.012, 0.975 * p[2]]); } for (let i = 1; i <= 8; i++) { const p = hullAt(u, i / 8); pts.push([p[0], p[1] + 0.012, -0.975 * p[2]]); } tube(pts, 0.014, 18, 4); }
-    for (const u of [-0.42, 0.02, 0.46]) { const w = widthAt(u, 0.5) * 2 * 0.97, g = new THREE.BoxGeometry(0.22, 0.035, w); g.translate(u * HL, 0.5, 0); seats.push(g); }
-    { const pos = [], uv = [], idx = []; for (let k = 0; k <= 24; k++) { const u = -0.93 + 1.86 * k / 24, w = widthAt(u, FLOOR) * 0.99; for (const s of [-1, 1]) { pos.push(u * HL, FLOOR, s * w); uv.push(s * 0.5, u * 1.5); } } for (let k = 0; k < 24; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); seats.push(g); } // 底板盖住船里的水面（湖面是一整张平面，不盖会从船底透上来）
-    logs.length = 0; const blades = [];
-    for (const [hx, hz, ex, ez] of [[1.2, 0.26, -1.45, -0.1], [1.05, -0.3, -1.5, 0.14]]) { const y0 = 0.56, y1 = 0.6, a = new THREE.Vector3(hx, y0, hz), b = new THREE.Vector3(ex, y1, ez), v = b.clone().sub(a).normalize(); log([hx, y0, hz], [ex, y1, ez], 0.022, 0.018, 6); const g = new THREE.BoxGeometry(0.13, 0.46, 0.012); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v)); g.translate(b.x + v.x * 0.2, b.y + v.y * 0.2, b.z + v.z * 0.2); blades.push(g); }
-    const pm = cabinMap('partition_weathered_planks') || new THREE.Texture(), hullM = propMat(pm, { rep: [0.3, 1], color: 0xd8c1a3 }), trimM = propMat(pm, { rep: [0.3, 1], color: 0x9f8468 }); hullM.side = THREE.DoubleSide;
-    const boat = new THREE.Group(); boat.name = 'boat';
-    for (const [gs, m] of [[strakes, hullM], [trim, trimM], [seats, DW.planks], [[...logs, ...blades], DW.pale]]) { const o = new THREE.Mesh(mergeGeometries(gs), m); o.castShadow = true; o.receiveShadow = true; boat.add(o); }
-    dock.updateMatrixWorld(true); boat.position.set(BP[0], wy - 0.2, BP[1]).applyMatrix4(dock.matrixWorld); boat.position.y = wy - 0.2; boat.rotation.y = dock.rotation.y - BH; scene.add(boat);
-    WATER.dock = [dock.position.x, dock.position.z]; WATER.dockDir = [d.x, d.y]; OUTDOOR.push(dock, boat);
+    let ts = 0; while (ts < 80 && !inLake(p0.x + d.x * ts, p0.y + d.y * ts)) ts += 0.25;
+    const wy = P.y + 0.01;
+    WATER.dockSys = buildDockB3({ scene, renderer, p0, d, ts, wy, DW: woodMats(), cover, shoreR, lakeInfo: [lx, lz, lr], OUTDOOR, WATER });
+    // Share live lantern & dock footprint uniforms with lake water shader for crisp contact reflections
+    WATER.mat.userData.u.uDockLanPos = WATER.dockSys.sharedU.uDockLanPos;
+    WATER.mat.userData.u.uDockLanPow = WATER.dockSys.sharedU.uDockLanPow;
+    WATER.mat.userData.u.uDockOrigin = WATER.dockSys.sharedU.uDockOrigin;
+    WATER.mat.userData.u.uDockDir = WATER.dockSys.sharedU.uDockDir;
+    if (WATER.dockView && SCENES?.[0]) {
+      SCENES[0].pos = WATER.dockView.pos;
+      SCENES[0].tgt = WATER.dockView.tgt;
+      SCENES[0].fov = 48;
+    }
   }
   OUTDOOR.push(path, leaves, lake, rv);
   // ✕ 那间屋周边（只在 ✕ 状态出现，不随世界平移：屋子就在原点）：① 院子地坪的材质往外铺一圈圆，顶点透明度 1→0，落地处不是生硬的边；
@@ -2226,10 +2468,10 @@ function brookWire() {
   pts.push(B);
   for (const p of pts.slice(1)) ins.push(new THREE.CylinderGeometry(0.03, 0.04, 0.09, 8).translate(p.x, p.y - 0.06, p.z)); // 白瓷绝缘子（电线搭在顶上）
   const wire = [];
-  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], sag = 0.08 + 0.015 * a.distanceTo(b), cp = [];
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], sag = 0.16 + 0.025 * a.distanceTo(b), cp = [];
     for (let j = 0; j <= 10; j++) { const u = j / 10; cp.push(a.clone().lerp(b, u).setY(a.y + (b.y - a.y) * u - sag * 4 * u * (1 - u))); }
-    wire.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cp), 12, 0.01, 4)); }
-  const dark = new THREE.MeshStandardMaterial({ color: '#1b1815', roughness: 0.7 }), add = (gs, mat) => { if (!gs.length) return; const o = new THREE.Mesh(mergeGeometries(gs), mat); o.layers.set(OUT_LAYER); o.name = 'brook_wire'; G.add(o); return o; };
+    wire.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cp), 14, 0.0042, 4)); }
+  const dark = new THREE.MeshStandardMaterial({ color: '#2b2826', roughness: 0.78 }), add = (gs, mat) => { if (!gs.length) return; const o = new THREE.Mesh(mergeGeometries(gs), mat); o.layers.set(OUT_LAYER); o.name = 'brook_wire'; G.add(o); return o; };
   add([...wire, ...br], dark); add(ins, new THREE.MeshStandardMaterial({ color: '#e9e3d6', roughness: 0.3 }));
   const pl = add(poles, woodMats().pale); if (pl) pl.castShadow = true;
   BROOK.wirePts = pts.map((p) => [p.x, p.z]); // 家的坐标：第 2 天夜里提着灯能顺着走的走廊（nightDev）
@@ -2342,7 +2584,9 @@ async function plantEdgeShrubs() {
 // 只种开场看得到的一段岸（introSees），离卵石路/码头 3m 外。s = 沿那个方向「离湖心 / 岸线」的倍数：<1 在水里
 async function plantShore(rand, f, b1, b3, grass, taken, gtaken) { // 2026-10-31 用户：岸边太稀 → 芦苇 ×1.5、石头 ×3（加小卵石）、灌木 ×1.7、草 ×3
   const [lx, lz, lr] = WATER.lake, gy = ground.position.y;
-  const pos = (a, s) => { const r = lr * shoreR(a) * s; return [lx + Math.cos(a) * r * 1.35, lz - Math.sin(a) * r * 0.85]; }, okP = (p) => introSees(p[0], p[1]) && !nearAny(pathClear, p[0], p[1], 3);
+  const [dkx, dkz] = WATER.dock || [1e6, 1e6], [ddx, ddz] = WATER.dockDir || [1, 0];
+  const nearDockZone = (x, z) => { const rx = x - dkx, rz = z - dkz, al = rx * ddx + rz * ddz, cr = -rx * ddz + rz * ddx; return al > -6.5 && al < 22.5 && cr > -10.5 && cr < 11.5; };
+  const pos = (a, s) => { const r = lr * shoreR(a) * s; return [lx + Math.cos(a) * r * 1.35, lz - Math.sin(a) * r * 0.85]; }, okP = (p) => introSees(p[0], p[1]) && !nearAny(pathClear, p[0], p[1], 3) && !nearDockZone(p[0], p[1]);
   const at = (s) => { for (let t = 0; t < 30; t++) { const p = pos(rand() * Math.PI * 2, s()); if (okP(p)) return p; } return null; };
   // 成片（10-31，查资料：挺水植物按水深成片长，不是均匀一圈）：n 段岸，每段 [中心角, 半宽角]，半宽 m0–m1 米
   const patches = (n, m0, m1) => { const out = []; for (let t = 0; t < n * 20 && out.length < n; t++) { const a = rand() * Math.PI * 2; if (okP(pos(a, 1))) out.push([a, (m0 + rand() * (m1 - m0)) / (lr * 1.1)]); } return out; };
@@ -2556,7 +2800,6 @@ let lastYield = performance.now();
 const maybeYield = async () => { if (performance.now() - lastYield > 40) { await yieldFrame(); lastYield = performance.now(); } };
 let lastTick = performance.now();
 function progTick() {
-  requestAnimationFrame(progTick);
   const now = performance.now(), dt = Math.min(now - lastTick, 500); lastTick = now;
   let tgt = PROG.floor;
   if (PROG.stage) {
@@ -2568,6 +2811,7 @@ function progTick() {
   const p = PROG.floor >= 100 ? 100 : Math.min(99, Math.floor(PROG.shown));
   if (!PROG.fail) { bar.style.width = p + '%'; pct.textContent = p + '%'; } // 出错了别把「没能加载」盖回百分比
   (window.__P ||= []).push([Math.round(now), p]); // 调试：进度曲线
+  if (p < 100 && !PROG.fail) requestAnimationFrame(progTick);
 }
 progTick();
 loader.load('cabin.glb', async (gltf) => {
@@ -2647,7 +2891,7 @@ loader.load('cabin.glb', async (gltf) => {
   indoorShade(model); softenCandles(model);
   setupWaterFx();
   sun.target.position.copy(center);
-  const s = sun.shadow.camera, sr = Math.max(r, 9.5); s.left = s.bottom = -sr; s.right = s.top = sr; s.near = 0.1; s.far = r * 5; // sr：罩到门前开场站位（z 8.4），两人的影子才画得出来
+  const s = sun.shadow.camera, sr = Math.max(r, 24); s.left = s.bottom = -sr; s.right = s.top = sr; s.near = 0.1; s.far = Math.max(r * 5, 85); // 扩至 ±24m 承接院周云杉林荫软影
   s.updateProjectionMatrix();
   window.cabin = { infoOf, nameOf, isClue, scene, camera, controls, model, box, renderer, layers, toggles, cover, wx, sky, roofWx, closeView, select, meshes, people, THREE, get intro() { return intro; }, get fly() { return fly; }, get held() { return held; }, get hand() { return hand; }, get HAND() { return HAND; }, wake: (id, a) => wakePerson(id, a), get drops() { return drops; }, hov: () => [hovered, hoverDirty, !!fly, !!(intro || morn), pointer.lastEvent && pointer.lastEvent.clientX] }; // 调试用
   window.cabin.game = game;
@@ -3580,6 +3824,9 @@ function showQuest() {
   }
   if (game.day===2 && d2.logBlocked && !game.found.has('log2')) el.innerHTML=lbl('Step aside to let the clerk reach the bookcase.','请让开过道，让书记员走到书架前。');
   el.classList.toggle('end', k === 'end'); el.classList.toggle('on', !opening && !!el.innerHTML);
+  el.classList.remove('quiet');
+  clearTimeout(showQuest.qt);
+  if (fp && k !== 'end' && el.innerHTML) showQuest.qt = setTimeout(() => el.classList.add('quiet'), 6500);
   $('jBtn').hidden = !game.found.has('journal'); // 遗稿：开局不出现，集齐第 1 天线索、弹过「解锁遗稿」才有
 }
 // —— 居中小弹窗（解锁遗稿、继续 / 重来）：样式同线索卡片；btns = [[英, 中, 点了做什么], …]，点哪个都先关窗 ——
@@ -6047,13 +6294,33 @@ function deskCheck() { // 第 1 天：人在屋里、书桌那页纸进了画面
 // 小地图罗盘的指针（动机评审 #4，11-10）：第 1、2 天稳稳指北；第 3 天离 ✕ 越近越转不住、越转越快，到了 ✕ 那间乱指不停。不写字，画面先发生（日志里「罗盘越转越快，最后不再指任何方向」）。
 // 单独一个 DOM 元素压在底图那朵罗盘上（底图只在 mmDirty 时重画），每帧只改 transform；位置 0.3 秒对一次小地图的框（宽度随鸟瞰 / 第一人称 / 手机变）
 const MMN = { cx: 940 / 1024, cy: 86 / 1024, r: 46 / 1024, a: 0, v: 0, w: 0, d: 0, tgt: 0, jt: 0, rt: 0, el: null }; // cx、cy、r：罗盘在底图上的位置和外圈半径（占宽的比例，同 mapPaint 里 W - 84, 86, 46）
+let mmAssist = false;
+try { mmAssist = localStorage.getItem('cabin.mmAssist') === '1'; } catch (e) {}
+if (/[?&](dev|debug)\b/.test(location.search)) document.body.classList.add('dev-mode');
 function mmNeedle(c, dt) {
   let e = MMN.el;
-  if (!e) { e = MMN.el = document.createElement('div'); e.id = 'mmNeedle'; e.style.cssText = 'position:fixed;z-index:7;pointer-events:none;opacity:.9;left:0;top:0';
-    e.innerHTML = '<svg viewBox="-10 -10 20 20" width="100%" height="100%"><path d="M0 -9.5 L1.6 0 L-1.6 0Z" fill="#9b2d1c"/><path d="M0 9.5 L1.6 0 L-1.6 0Z" fill="rgba(58,38,18,.85)"/><circle r="1.4" fill="#d8c69c" stroke="rgba(58,38,18,.85)" stroke-width=".6"/></svg>'; document.body.append(e); }
-  if ((MMN.rt -= dt) <= 0) { MMN.rt = 0.3; const b = c.hidden || document.body.classList.contains('endshot') ? null : c.getBoundingClientRect(); // 手机鸟瞰时小地图 display:none，框是 0
-    e.hidden = !b || !b.width; if (b && b.width) { const s = b.width * MMN.r * 2.3; Object.assign(e.style, { width: s + 'px', height: s + 'px', left: b.left + b.width * MMN.cx - s / 2 + 'px', top: b.top + b.width * MMN.cy - s / 2 + 'px' }); } }
-  if (e.hidden || !dt) return;
+  const wrap = $('mmapWrap');
+  if (!e) { e = MMN.el = document.createElement('div'); e.id = 'mmNeedle'; e.style.cssText = 'position:absolute;z-index:2;pointer-events:none;opacity:.92;left:0;top:0';
+    e.innerHTML = '<svg viewBox="-10 -10 20 20" width="100%" height="100%"><path d="M0 -9.5 L1.6 0 L-1.6 0Z" fill="#9b2d1c"/><path d="M0 9.5 L1.6 0 L-1.6 0Z" fill="rgba(58,38,18,.85)"/><circle r="1.4" fill="#d8c69c" stroke="rgba(58,38,18,.85)" stroke-width=".6"/></svg>'; (wrap || document.body).appendChild(e); }
+  const modalOpen = !$('mapModal').hidden;
+  if ((MMN.rt -= dt) <= 0) { MMN.rt = 0.3;
+    const hideCorner = !wrap || wrap.hidden || c.hidden || document.body.classList.contains('endshot');
+    e.hidden = hideCorner;
+    if (!hideCorner && c.offsetWidth) {
+      const s = c.offsetWidth * MMN.r * 2.3;
+      Object.assign(e.style, { width: s + 'px', height: s + 'px', left: (c.offsetLeft + c.offsetWidth * MMN.cx - s / 2) + 'px', top: (c.offsetTop + c.offsetHeight * MMN.cy - s / 2) + 'px' });
+    }
+    const fn = $('mapFullNeedle'), fc = $('mapFull');
+    if (fn && fc) {
+      fn.hidden = !modalOpen || !fc.offsetWidth;
+      if (!fn.hidden) {
+        if (!fn.firstChild) fn.innerHTML = e.innerHTML;
+        const s = fc.offsetWidth * MMN.r * 2.3;
+        Object.assign(fn.style, { width: s + 'px', height: s + 'px', left: (fc.offsetLeft + fc.offsetWidth * MMN.cx - s / 2) + 'px', top: (fc.offsetTop + fc.offsetHeight * MMN.cy - s / 2) + 'px' });
+      }
+    }
+  }
+  if ((e.hidden && !modalOpen) || !dt) return;
   const f = game.found, a0 = MMN.a, r = fp ? fp.p.root.position : camera.position;
   if (game.day < 3 || f.has('ended')) { MMN.a = 0; MMN.v = 0; MMN.d = 0; } // 稳稳指北
   else if (x3.on) { // ✕ 那间：乱指不停，每隔一会儿换一个方向猛甩过去、晃一晃
@@ -6067,20 +6334,25 @@ function mmNeedle(c, dt) {
   }
   MMN.a = Math.atan2(Math.sin(MMN.a), Math.cos(MMN.a)); // 留在 ±π，免得数越滚越大
   MMN.w += ((Math.atan2(Math.sin(MMN.a - a0), Math.cos(MMN.a - a0)) / dt) - MMN.w) * Math.min(1, dt * 2);
-  e.style.transform = `rotate(${MMN.a}rad)`;
+  const rot = `rotate(${MMN.a}rad)`;
+  if (!e.hidden) e.style.transform = rot;
+  const fn = $('mapFullNeedle'); if (fn && !fn.hidden) fn.style.transform = rot;
 }
 function mmTick(dt) {
   deskCheck(); // 很便宜：找到后第一行就返回
   if (!mmOut && game.day >= 2) mmOut = fp ? outdoors(fp.p.root.position) : document.body.classList.contains('model');
-  const c = $('mmap'); c.hidden = !!opening || !game.found.has('page') || !mmOut; // 第 2 天出门才出（11-11 Fable A7：第 1 天只在屋里，原来是一块空灰片）；拿到书桌那页纸（接到调查）才出现
+  const c = $('mmap'), wrap = $('mmapWrap');
+  const mapUnlocked = !opening && game.found.has('page') && mmOut;
+  c.hidden = !mapUnlocked;
+  if (wrap) wrap.hidden = !(mapUnlocked && (mmAssist || document.body.classList.contains('model')));
   mmNeedle(c, dt);
-  if (c.hidden || !trailCurve || (mmT += dt) < 0.3) return; mmT = 0; // trailCurve：存档里已拿到那页纸时，加载中小地图就显示了，要等路画好
-  if (fp && !x3.on) { // 第一人称走到哪：屋里按位置认房间，屋外记沿路走过的最远处
+  if ((!mapUnlocked && $('mapModal').hidden) || !trailCurve || (mmT += dt) < 0.3) return; mmT = 0;
+  if (fp && !x3.on) {
     const r = fp.p.root.position;
     if (!outdoors(r)) mmReveal(r.y > home.floorY + 1.6 ? 'Loft' : r.x < 0 ? (r.z > 0.6 ? 'Water Closet' : 'Parlour') : (r.z > 0.6 ? 'Entry' : 'Kitchen'));
     else {
       if (d2.samples) { const q = pathNear(r.x, r.z); if (q.d < D2.width && q.s > mmFar) { mmFar = q.s; mmDirty = true; } }
-      for (let i = Math.floor(mmPath / 0.933); i < pathClear.length; i += 3) if (Math.hypot(pathClear[i][0] - r.x, pathClear[i][1] - r.z) < 6) { mmPath = i * 0.933; mmDirty = true; } // pathClear 约 0.93m 一个点
+      for (let i = Math.floor(mmPath / 0.933); i < pathClear.length; i += 3) if (Math.hypot(pathClear[i][0] - r.x, pathClear[i][1] - r.z) < 6) { mmPath = i * 0.933; mmDirty = true; }
     }
   }
   mmDraw();
@@ -6423,9 +6695,33 @@ function mmDraw() {
   }
   x.clearRect(0, 0, W, H); x.drawImage(mmDraw.base, 0, 0);
   const pr = fp ? fp.p.root.position : people.get('person_man')?.root.position; // 老稽查在哪（在 ✕ 那间就画在 ✕）
-  if (pr) {
-    const [a, d] = x3.on && x3.home ? P(...x3.home) : outdoors(pr) ? Pm(pr.x, pr.z) : P(0, 0);
-    x.fillStyle = '#b8401f'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(a, d, 4.5, 0, 7); x.fill(); x.stroke();
+  const drawMarker = (ctx, sc) => {
+    if (!pr) return;
+    const [a0, d0] = x3.on && x3.home ? P(...x3.home) : outdoors(pr) ? Pm(pr.x, pr.z) : P(0, 0);
+    const a = a0 * sc, d = d0 * sc;
+    // 玩家朝向扇形（Opus 测绘图规范）：让浓雾中辨向一目了然
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const ang = Math.atan2(dir.z, dir.x);
+    const coneR = 20 * sc;
+    const gr = ctx.createRadialGradient(a, d, 2 * sc, a, d, coneR);
+    gr.addColorStop(0, 'rgba(184,146,90,0.58)');
+    gr.addColorStop(1, 'rgba(184,146,90,0)');
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.moveTo(a, d); ctx.arc(a, d, coneR, ang - 0.48, ang + 0.48); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#8E3B2E'; ctx.strokeStyle = '#E9E1CF'; ctx.lineWidth = 1.5 * sc;
+    ctx.beginPath(); ctx.arc(a, d, 4.2 * sc, 0, 7); ctx.fill(); ctx.stroke();
+  };
+  drawMarker(x, 1);
+  // 若全屏测绘图打开，同步绘制高清大版
+  const fc = $('mapFull');
+  if (fc && !$('mapModal').hidden) {
+    const FW = 960, fk = FW / MAP.w, FH = Math.round(MAP.h * fk);
+    if (fc.width !== FW) { fc.width = FW; fc.height = FH; }
+    const fx = fc.getContext('2d');
+    fx.clearRect(0, 0, FW, FH);
+    fx.imageSmoothingQuality = 'high';
+    fx.drawImage(mmDraw.base, 0, 0, FW, FH);
+    drawMarker(fx, FW / W);
   }
 }
 // （人物：两人的模型和动画、座位、女调查员的日常、爬梯子、东看西看、书记员伏案的另一段也在 js/characters.js）
@@ -6490,6 +6786,7 @@ function pick(e) {
 const HL_LAYER = 2;
 const hl = {
   rt: new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true }),
+  depth: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide, toneMapped: false, fog: false }),
   sel: new THREE.MeshBasicMaterial({ color: 0xff0000, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, toneMapped: false, fog: false }),
   hov: new THREE.MeshBasicMaterial({ color: 0x00ff00, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, toneMapped: false, fog: false }),
   quad: new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), new THREE.ShaderMaterial({
@@ -6545,8 +6842,8 @@ function drawHighlight() {
     camera.far = Math.min(far, HOV.clue + 3);
     camera.updateProjectionMatrix();
   }
+  scene.overrideMaterial = hl.depth;
   renderer.render(scene, camera);
-  renderer.clear(true, false, false);
   camera.layers.set(HL_LAYER);
   // Paint each target separately. Hidden hints must never enter another target's mask.
   for (const name of [selected, hovered, hintGlow]) if (name) setHL(name, false);
@@ -6648,11 +6945,18 @@ function setHovered(name) {
   tipDup();
 }
 function tipDup() { const t = $('note').querySelector('.t'); tip.classList.toggle('dup', !tip.hidden && !!t && t.textContent === tip.textContent); } // 说明开着、标题和准星旁的名字是同一件：藏名字（手机横屏两行说明顶到名字，「木板大门」叠两遍，r4 #3）
-function clueFly() { // 新线索卡关上：§ 从标题飞进遗稿按钮（遗稿还没出来就飞到任务行）
-  const to = [$('jBtn'), $('prog'), $('quest')].find((e) => e && !e.hidden && !e.classList.contains('wait') && e.textContent.trim() && e.getBoundingClientRect().width), h = (card.classList.contains('side') ? card : card.querySelector('h2')).getBoundingClientRect(); // 字幕模式没有标题：§ 从字幕飞出
+function clueFly() { // 新线索卡关上：屏幕右侧静默亮起黄铜 § 记号 4 秒（模型模式照旧飞动）
+  const edge = $('paperEdgeMark');
+  if (edge && fp) {
+    edge.classList.add('on');
+    clearTimeout(clueFly.et);
+    clueFly.et = setTimeout(() => edge.classList.remove('on'), 4000);
+    return;
+  }
+  const to = [$('jBtn'), $('prog'), $('quest')].find((e) => e && !e.hidden && !e.classList.contains('wait') && e.textContent.trim() && e.getBoundingClientRect().width), h = (card.classList.contains('side') ? card : card.querySelector('h2')).getBoundingClientRect();
   if (!to) return;
   const r = to.getBoundingClientRect(), s = document.createElement('span');
-  s.className = 'clueFly'; s.textContent = lang() === 'zh' ? '归档' : 'Filed'; s.style.left = h.left + 'px'; s.style.top = h.top + 'px'; document.body.append(s);
+  s.className = 'clueFly'; s.textContent = '§'; s.style.left = h.left + 'px'; s.style.top = h.top + 'px'; document.body.append(s);
   s.animate(RM.matches ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: 'none', opacity: 1 }, { transform: `translate(${r.left + r.width / 2 - h.left}px, ${r.top + r.height / 2 - h.top}px) scale(.7)`, opacity: .2 }], { duration: RM.matches ? 400 : 650, easing: 'cubic-bezier(.5,0,.3,1)' }).onfinish = () => s.remove();
 }
 function cardMore() { card.classList.toggle('more', card.scrollTop + card.clientHeight < card.scrollHeight - 4); } // 卡片没滚到底：底部渐隐
@@ -6687,8 +6991,8 @@ function select(name, direct) {
   if (name === 'bedside_watch') name = 'bedside_drawer';
   if (name && !direct && gearCan(name) && new THREE.Box3().setFromObject(layers.get(gearOf(name) === 'coat' ? 'entry_coat' : name)).distanceToPoint(camera.position) < 2 && gearTake(name)) return; // 第 2、3 天门口点大衣 / 提灯 = 拿（同 E；触屏是走过去再点）
   if (name && game.day === 1 && !game.night && !game.found.has('page') && !name.startsWith('desk_drawer') && infoOf(name)?.[0] === 'Writing Desk, Chair & Wall Lamp' && layers.get('desk_page')?.visible) name = 'desk_page'; // 白天还没看那页纸：点书桌本身也是看纸（评审④ v2 #3：手机上纸只有 42×11px）
-  if (!direct && inspectOn()) { // 书架上的日志、桌上和炉里的纸：先飞到眼前（书还会翻开几页），飞完再出卡片；卡片关了飞回去（js/props3d.js）
-    if (inspectBusy()) { if (name) return; inspectRelease(); } // 飞的途中点别处不理；按 Esc / × 直接收尾
+  if (!direct && inspectOn()) { // 书架上的日志、桌上和炉里的纸：先飞到眼前，飞完再出卡片；飞的途中点击直接跳过动画（inspectSkip）
+    if (inspectBusy()) { if (name) { inspectSkip(); return; } inspectRelease(); }
     else if (inspecting()) inspectRelease(() => { if (!letterHome()) { const l = layers.get('stove_letter'); if (l) l.visible = false; } });
     if (name && (game.day === 1 || x3.on) && infoOf(name)?.[0] === 'Night Table' && watch.w) { // 床头柜：怀表飞到眼前（第 1 天停着、✕ 那间在走），抽屉同时拉开；字变成下面一行字幕
       const t = toggles.get('bedside_drawer'); if (t && !t.on) { t.on = true; sfxToggle('bedside_drawer', true); }
@@ -6699,7 +7003,7 @@ function select(name, direct) {
   }
   const prev = selected; selected = name; paint(prev); paint(name);
   if (!card.hidden && card.classList.contains('clue')) clueFly();
-  const was = !card.hidden; card.classList.remove('clue', 'side', 'duo', 'book', 'watch'); card.hidden = cardBg.hidden = true;
+  const was = !card.hidden; card.classList.remove('clue', 'side', 'duo', 'book', 'watch', 'show-trans', 'show-orig'); card.hidden = cardBg.hidden = true;
   if (!name) { showNote(null); if (was && fp && !touchFP && !document.pointerLockElement) canvas.requestPointerLock?.()?.catch?.(() => {}); return; } // 第一人称关卡片（点 × 是用户手势）：接着锁回鼠标
   if (people.has(name)) wakePerson(name); // 点人物：起来活动一圈
   const pa = card.querySelector('#playAs'); pa.hidden = !people.has(name) || name === 'person_woman' || lite || !!fp; // 游戏里玩家只当老稽查，书记员是同伴 // 触屏还没做摇杆，先不给
@@ -6744,9 +7048,23 @@ function drawCard() { // 英文版：英文标题 + 区域 + 说明 + 故事；�
   lead.classList.toggle('cn', zh); lead.textContent = zh ? LEAD_ZH[d.lead] || '' : d.lead || '';
   const shut = d.paper && !d.open; card.classList.toggle('paper', !!d.open);
   card.querySelector('p.story').textContent = shut ? '' : d.story || '';
-  card.querySelector('p.zh').textContent = shut ? '' : card.classList.contains('side') ? (d.zs || '').replace(/\s*\n+\s*/g, '') : d.zs || ''; // 纸下面的字幕：译文连成一段
+  card.querySelector('p.zh').textContent = shut ? '' : d.zs || ''; // 保留自然分段，不再挤成一堵无换行长墙
+  const tb = $('cardTransBtn');
+  if (tb) {
+    const hasStory = !!(d.story || d.zs);
+    tb.hidden = !hasStory;
+    tb.textContent = zh
+      ? (card.classList.contains('show-orig') ? '[T] 显示译文' : '[T] 查看英文原稿')
+      : (card.classList.contains('show-trans') ? '[T] Hide Transcript' : '[T] Read Transcript');
+  }
   card.scrollTop = 0; cardMore();
 }
+$('cardTransBtn').onclick = (e) => {
+  e.stopPropagation();
+  if (lang() === 'zh') card.classList.toggle('show-orig');
+  else card.classList.toggle('show-trans');
+  drawCard();
+};
 function focusSelected() {
   const g = selected && layers.get(selected);
   if (!g) return;
@@ -6853,7 +7171,7 @@ canvas.addEventListener('pointerleave', () => setHovered(null));
 // 电脑：点画面锁定鼠标 → 鼠标转头，WASD/方向键走，Shift 小跑，左键点准星对着的东西（门、灯照常开关），Esc 只松开鼠标（准星处提示点画面继续），退出走右上「看模型」。
 // 头（glb 里单独的 HeadSkin）、头发胡子眉毛眼睛藏起来，相机在眼高、往前 12cm，低头看得到身子和靴子；阁楼里头顶矮就自动弯腰；梯子见 LADDER。
 // 碰撞：膝、胸两个高度各 8 条短射线，碰到东西就往回推（每帧步长远小于身体半径，薄门也穿不过去）；脚下往下打射线贴地，台阶 ≤ 0.22m 能上。
-const FP = { R: 0.17, STEP: 0.22, RUN: 2.6, SENS: 0.0022, HIDE: /^(HeadSkin|Eyebrows|Eyes|Hair_)/ }; // 头和头发眉毛眼睛（three 去掉了名字里的点：她的是 HeadSkin001、Eyes001）
+const FP = { R: 0.17, STEP: 0.22, RUN: 2.6, SENS: (() => { try { const v = parseFloat(localStorage.getItem('cabin.sens')); return Number.isFinite(v) ? Math.min(0.004, Math.max(0.0008, v)) : 0.0022; } catch (e) { return 0.0022; } })(), HIDE: /^(HeadSkin|Eyebrows|Eyes|Hair_)/ }; // 头和头发眉毛眼睛（three 去掉了名字里的点：她的是 HeadSkin001、Eyes001）
 let fp = null; // { p, yaw, pitch, keys, solid, floors, solidT, eye, paused, climb, crouch, bob, inspect }
 const fpRay = new THREE.Raycaster(); fpRay.firstHitOnly = true;
 const _lnO = new THREE.Vector3(), _lnD = new THREE.Vector3();
@@ -7064,14 +7382,15 @@ function seatAim() { // 准星对着空座位、够得着
   const n = aim, g = n && SEATS[n] && layers.get(n);
   return g && !held && !seatTaken(n, fp.p) && new THREE.Box3().setFromObject(g).distanceToPoint(camera.position) < SIT_REACH ? n : null;
 }
-function fpUse() { // E：坐着 → 起身；对着座位 → 坐下；否则拿取 / 放下
+function fpUse() { // E 与左键统一：优先起身/坐下/爬梯/拿取放回；其余门灯与线索直接走 fpClick 交互
   const p = fp.p; userPickAt = performance.now(); if (p.tasks.length || fp.cut) return;
   if (p.mode === 'sit') { p.tasks = fpRise(p); return; }
   aim = withinAimReach(pick(fpCenter()), pick.dist);
   const n = seatAim(); if (n) { p.tasks = sitTasks(p, n); fp.satT = 0; return; }
-  if (!held && !reachable(aim) && ladderFoot(p.root)) { fpGo(...LAD_TOP, null, true); return; } // 楼下梯子跟前按 E：推梯子、抬拦杆、爬上去、走上阁楼一气做完（触屏「房间 → 阁楼」同一套，11-05 评审 #3）
-  if (!held && !reachable(aim) && ladderTop(p.root)) { fpGo(...LAD_FOOT, null, false); return; } // 阁楼梯子口按 E：下去（和提示同一顺序：先拿取）
-  fpTake();
+  if (!held && !reachable(aim) && ladderFoot(p.root)) { fpGo(...LAD_TOP, null, true); return; }
+  if (!held && !reachable(aim) && ladderTop(p.root)) { fpGo(...LAD_FOOT, null, false); return; }
+  if (canReturnLantern(aim) || held || (!held && reachable(aim))) { fpTake(); return; }
+  if (aim) fpClick();
 }
 function fpTake() {
   if (canReturnLantern(aim)) { returnLantern(); return; }
@@ -7399,6 +7718,7 @@ function startFP(id, requestLock = true) {
   const p = people.get(id);
   if (!p || fly || intro) return;
   document.body.classList.remove('model');
+  document.body.classList.add('story-fp');
   select(null); spin = false; clearTimeout(idleTimer); endClose();
   inside = ROOMS.find((r) => r.name === roomAt(p.root.position)) || null;
   if (!inside && !outdoors(p.root.position)) inside = ROOMS.find((r) => r.name === 'Parlour'); // 屋里那套（近裁面、雾、UI）照用
@@ -7427,6 +7747,7 @@ function stopFP() {
   gearFinish(); if (hand) hand.visible = false; // 握提灯的手只在第一人称画（原来退出后它留在 HELD_LAYER 上，鸟瞰里飘在半空）
   if (fp.cut) { fp.cut.dest = null; ladCutSkip(); } // 正在上下梯子：别把人留在半空
   const p = fp.p; fp = null; window.cabin.fp = null;
+  document.body.classList.remove('story-fp');
   if(p.eyeClip) p.eyeClip.value=0;
   p.player = false; p.hit.visible = true; p.next = 6; p.roam = 8; // 过一会儿走回自己的座位
   p.root.traverse((o) => { if (FP.HIDE.test(o.name)) o.visible = true; });
@@ -7485,10 +7806,11 @@ addEventListener('keydown', (e) => {
   if (!fp.paused && keyFree()) fp.keys.add(e.code);
 });
 addEventListener('keyup', (e) => { if (fp) fp.keys.delete(e.code); });
-function fpCardKey(e) { // 第一人称卡片开着：E、空格、Esc 关（E 只关不拿）；开满 0.5 秒（剧情自动弹出的 2 秒）后新按下的方向键关卡片并直接走（按住不放的不算）
+function fpCardKey(e) { // 第一人称卡片开着：T 切原文/译文；E、空格、Esc 关
   if (e.repeat) return;
+  if (e.code === 'KeyT' && card.classList.contains('side')) { e.preventDefault(); $('cardTransBtn')?.click(); return; }
   if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); e.cabinClosed=true; select(null); return; }
-  if (/^(Key[WASD]|Arrow)/.test(e.code) && !fp.keys.has(e.code) && performance.now() - cardAt > (cardAuto ? 2000 : 500)) { select(null); fp.keys.add(e.code); } // 开卡片时还按着、没松开过的键不算；自动弹出的开满 2 秒
+  if (/^(Key[WASD]|Arrow)/.test(e.code) && !fp.keys.has(e.code) && performance.now() - cardAt > (cardAuto ? 2000 : 500)) { select(null); fp.keys.add(e.code); }
 }
 addEventListener('wheel', (e) => { if (fp && !touchFP && !card.hidden && !card.contains(e.target)) card.scrollTop += e.deltaY; }, { passive: true }); // 鼠标锁着时滚轮落在画布上：转给卡片
 function fpCenter() {
@@ -7782,16 +8104,18 @@ function updateFP(dt) {
   _fpD.set(Math.sin(fp.yaw) * Math.cos(fp.pitch), Math.sin(fp.pitch), Math.cos(fp.yaw) * Math.cos(fp.pitch));
   controls.target.copy(camera.position).addScaledVector(_fpD, LOOK_R); // 雾、环顾都按 target 算
   camera.lookAt(controls.target);
-  const c = pointer.lastEvent = fpCenter(); hoverDirty = true; // 悬停按准星算，名字提示贴在准星右下
-  tip.style.left = c.clientX + 'px'; tip.style.top = c.clientY + 'px';
+  const c = pointer.lastEvent = fpCenter(); hoverDirty = true;
+  if (!document.body.classList.contains('story-fp')) { tip.style.left = c.clientX + 'px'; tip.style.top = c.clientY + 'px'; }
   updateHeld(dt); updateGear(dt);
   const key = (k, zh, en) => `<b class="key">${k}</b> ${lbl(en, zh)}`;
   const hint = touchFP || fp.cut ? ''
-    : held ? (held.mode === 'hold' && aimingAtHome(held) ? key('E', '放回', 'Put back') : '') // 拿着时只在对准原位时提示；放下、翻看写在操作说明里
+    : held ? (held.mode === 'hold' && aimingAtHome(held) ? key('E', '放回', 'Put back') : key('E / RMB', '放下 · 翻看', 'Drop · Inspect'))
     : p.mode === 'sit' ? (!p.tasks.length && fp.satT < 4 ? key('E', '起身', 'Stand') : '')
-    : seatAim() ? (aim === hovered ? key('E', '坐下', 'Sit') : '') // E 提示跟着名字一起出（悬停降噪）
+    : canReturnLantern(aim) ? key('E / 左键', '挂回提灯', 'Hang Lantern')
+    : seatAim() ? (aim === hovered ? key('E', '坐下', 'Sit') : '')
     : reachable(aim) ? (aim === hovered ? key('E', '拿取', 'Take') : '')
-    : ladderFoot(r) ? key('E', '上梯子', 'Climb up') : ladderTop(r) ? key('E', '下梯子', 'Climb down') : ''; // 梯子提示让着拿取提示（梯子边上也挂着东西）
+    : ladderFoot(r) ? key('E', '上梯子', 'Climb up') : ladderTop(r) ? key('E', '下梯子', 'Climb down')
+    : (aim && aim === hovered ? key('E / 左键', toggleOf(aim) ? '操作' : '查看', toggleOf(aim) ? 'Use' : 'Inspect') : '');
   if (hint !== fpHint.dataset.h) { fpHint.dataset.h = hint; fpHint.innerHTML = hint; } // 变了才改 DOM
   roomNavSync();
 }
@@ -7945,6 +8269,7 @@ function exitModelView() {
   if (!canToggleModel() || fp) return;
   closeMenu(false);
   document.body.classList.remove('model');
+  document.body.classList.add('story-fp');
   fly = null; endClose(); placeRooms(null);
   startFP('person_man');
   SL.room = undefined;
@@ -7986,18 +8311,92 @@ $('envBtn').addEventListener('click', () => {
 $('muteBtn').onclick = () => toggleMute();
 onMuteChange(isMuted());
 
-const menuOverlay = $('menuOverlay'), menuHelp = $('menuHelp');
+const menuOverlay = $('menuOverlay'), menuHelp = $('menuHelp'), mapModal = $('mapModal');
+function openMapModal() {
+  if (!mapModal.hidden || !trailCurve || !$('dlg').hidden || !$('opening').hidden || document.body.classList.contains('signing') || document.body.classList.contains('endshot')) return;
+  closeMenu(false);
+  if (!journal.hidden) closeJournal();
+  for (const [q, b] of PANELS) { q.hidden = true; b?.setAttribute('aria-expanded', 'false'); }
+  holdNote();
+  mapModal.hidden = false;
+  if (document.pointerLockElement) { if (fp) fp.menuSkip = true; document.exitPointerLock(); if (fp) setTimeout(() => { if (fp) fp.menuSkip = false; }, 0); }
+  mmDirty = true; mmDraw(); MMN.rt = 0; mmNeedle($('mmap'), 0);
+}
+function closeMapModal(relock = true) {
+  if (mapModal.hidden) return;
+  mapModal.hidden = true;
+  pumpNote();
+  if (relock && fp && !touchFP && card.hidden && $('dlg').hidden && journal.hidden && menuOverlay.hidden && !document.pointerLockElement) {
+    canvas.requestPointerLock?.()?.catch?.(() => {});
+  }
+}
+function openPapersModal() {
+  if (!$('dlg').hidden || !$('opening').hidden || document.body.classList.contains('signing') || document.body.classList.contains('endshot')) return;
+  if (!mapModal.hidden) closeMapModal(false);
+  if (!menuOverlay.hidden) closeMenu(false);
+  if (document.pointerLockElement) { if (fp) fp.menuSkip = true; document.exitPointerLock(); if (fp) setTimeout(() => { if (fp) fp.menuSkip = false; }, 0); }
+  $('jBtn').click();
+  $('quest')?.classList.remove('quiet');
+}
 function syncMenuUI() {
   const inModel = !fp && document.body.classList.contains('model');
+  const devMode = document.body.classList.contains('dev-mode');
   const dayZh = ['第一天', '第二天', '第三天'][Math.min(2, Math.max(0, (game.day || 1) - 1))];
   const dayEn = ['Day 1', 'Day 2', 'Day 3'][Math.min(2, Math.max(0, (game.day || 1) - 1))];
-  $('menuPhase').innerHTML = inModel ? lbl(`${dayEn} · Model View`, `${dayZh} · 自由看模型`) : lbl(`${dayEn} · Investigation`, `${dayZh} · 调查`);
+  $('menuPhase').innerHTML = inModel ? lbl(`${dayEn} · Model Room`, `${dayZh} · 模型室`) : lbl(`${dayEn} · Investigation`, `${dayZh} · 调查`);
   const mb = $('menuModel');
   mb.hidden = !canToggleModel();
-  mb.innerHTML = inModel ? lbl('Back to Inspector', '回到调查') : lbl('View the Model', '自由看模型');
-  $('menuLang').innerHTML = lang() === 'zh' ? 'Language · Switch to English' : '语言 · 切换为中文';
-  menuHelp.innerHTML = touchFP ? FP_HELP_TOUCH : `${FP_HELP}<br><span class="en"><b>M</b> Mute · <b>Esc</b> Menu</span><span class="zh">M 静音 · Esc 菜单</span>`;
+  mb.innerHTML = inModel ? lbl('Back to Inspector', '回到调查') : lbl('Appendix · Model Room', '附录 · 模型室');
+  $('menuEnv').hidden = !(inModel || devMode);
+  $('menuLang').innerHTML = lang() === 'zh' ? 'Language · English' : '语言 · 中文';
+  const mm = $('menuMute');
+  if (mm) { mm.innerHTML = isMuted() ? lbl('Off', '关') : lbl('On', '开'); mm.classList.toggle('on', !isMuted()); }
+  const ma = $('menuAssist');
+  if (ma) { ma.innerHTML = mmAssist ? lbl('On', '开') : lbl('Off', '关'); ma.classList.toggle('on', mmAssist); }
+  const ms = $('menuSens');
+  if (ms) ms.value = FP.SENS.toFixed(4);
+  menuHelp.innerHTML = touchFP ? FP_HELP_TOUCH : `${FP_HELP}<br><span class="en"><b>J</b> Papers · <b>Tab</b> Survey Map · <b>M</b> Mute · <b>Esc</b> Menu</span><span class="zh">J 文书 · Tab 测绘图 · M 静音 · Esc 菜单</span>`;
+  document.querySelectorAll('#loaderLang button').forEach(b => b.classList.toggle('on', b.dataset.l === lang()));
 }
+document.querySelectorAll('#loaderLang button').forEach(b => {
+  b.onclick = () => { setLang(b.dataset.l); syncMenuUI(); };
+});
+$('menuPapers').onclick = openPapersModal;
+$('menuMap').onclick = openMapModal;
+$('jTabMap').onclick = openMapModal;
+$('mapTabPapers').onclick = openPapersModal;
+$('mapCloseBtn').onclick = () => closeMapModal(true);
+mapModal.addEventListener('click', (e) => { if (e.target === mapModal) closeMapModal(true); });
+$('mmapWrap').onclick = openMapModal;
+$('menuMute').onclick = () => { toggleMute(); syncMenuUI(); };
+$('menuSens').oninput = (e) => {
+  FP.SENS = parseFloat(e.target.value) || 0.0022;
+  try { localStorage.setItem('cabin.sens', String(FP.SENS)); } catch (err) {}
+};
+$('menuAssist').onclick = () => {
+  mmAssist = !mmAssist;
+  try { localStorage.setItem('cabin.mmAssist', mmAssist ? '1' : '0'); } catch (err) {}
+  syncMenuUI();
+  mmTick(0);
+};
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyJ' && !intro && $('opening').hidden && $('dlg').hidden && card.hidden) {
+    e.preventDefault();
+    if (!journal.hidden) { closeJournal(); if (fp && !touchFP && !document.pointerLockElement) canvas.requestPointerLock?.()?.catch?.(() => {}); }
+    else openPapersModal();
+    return;
+  }
+  if (e.code === 'Tab' && !intro && $('opening').hidden && $('dlg').hidden && card.hidden) {
+    e.preventDefault();
+    if (!mapModal.hidden) closeMapModal(true);
+    else openMapModal();
+    return;
+  }
+  if (e.key === 'Escape' && !mapModal.hidden) {
+    e.preventDefault(); e.cabinClosed = true; closeMapModal(true);
+  }
+});
 function openMenu() {
   if (!menuOverlay.hidden || !$('dlg').hidden || !journal.hidden || $('opening').classList.contains('on') || document.body.classList.contains('signing') || document.body.classList.contains('endshot')) return;
   for (const [q, b] of PANELS) { q.hidden = true; b?.setAttribute('aria-expanded', 'false'); }
@@ -8356,7 +8755,7 @@ function fpAimPick() { // 准星每帧都要结果（fpHover 的计时靠它）�
 // hovered 只管显示（名字、描边、E 提示），E 拿取 / 坐下按准星实际对着的 aim 算，不用等名字出来
 // 11-04 复测：距离按水平量、屋外记号（d2_）放宽到 3m（UX3）；环也要同一件稳住 0.1 秒才出、离开多留 0.25 秒（UX5，原来一帧一闪；r3 #6：0.15 秒时慢转偶尔灭一下又亮）；准星换到别的东西上旧名字立刻收（UX6，原来多挂 0.3 秒，点到的和名字不是一件）
 const FAR_LOOK = new Set(['d2_lamp', 'x_light']); // 只能远看的线索（两柱烟）：悬停不限距离，触屏点了直接出卡片、不走过去
-const HOV = { near: 2, clue: 3, wait: 450, turn: Math.PI / 2, ring: 100, ringKeep: 250, ringGap: 300 }, hv = { cand: null, since: 0, yaw: 0, pitch: 0, t: 0, ring: -1e9, on: false, off: -1e9 };
+const HOV = { near: 2, clue: 3, wait: 60, turn: Math.PI * 1.2, ring: 20, ringKeep: 220, ringGap: 80 }, hv = { cand: null, since: 0, yaw: 0, pitch: 0, t: 0, ring: -1e9, on: false, off: -1e9 };
 let aim = null;
 function withinAimReach(name, distance) {
   if (!name || FAR_LOOK.has(name)) return name;
@@ -8671,17 +9070,26 @@ function bgLum(nx, ny) { // 屏幕上 (nx, ny) 那条视线身后的估计亮度
   const f = smoothstep(scene.fog.near, scene.fog.far, t * d.dot(_tCol2));
   return THREE.MathUtils.lerp(disp(obj * exp + flash), disp(lumOf(scene.fog.color)), f);
 }
+let _titleRect = null, _lastTitleT = -1;
+addEventListener('resize', () => { _titleRect = null; }, { passive: true });
 function updateTitleColor() {
   if (++frameNo % 8) return;
   let lum = 0;
-  if (!inside) { // 标题身后常常一半天、一半树冠：沿标题宽度打 5 条视线取平均
-    const r = titleEl.querySelector('h1').getBoundingClientRect(), ny = 1 - 2 * (r.top + r.height * 0.5) / innerHeight;
+  const darkModal = !card.hidden || !$('dlg').hidden || !journal.hidden || !$('menuOverlay').hidden || !$('envPanel').hidden || !$('opening').hidden;
+  if (darkModal) {
+    lum = 0; // 暗色弹窗打开时自定义光标与标题强制浅色，绝不在暗底上变黑隐身
+  } else if (!inside) { // 标题身后常常一半天、一半树冠：沿标题宽度打 5 条视线取平均
+    const r = (_titleRect ||= titleEl.querySelector('h1').getBoundingClientRect()), ny = 1 - 2 * (r.top + r.height * 0.5) / innerHeight;
     for (let k = 0; k < 5; k++) lum += bgLum(2 * (r.left + r.width * (0.1 + 0.2 * k)) / innerWidth - 1, ny) / 5;
   }
-  const goal = 1 - smoothstep(0.4, 0.6, lum); // 背景暗 → 1（白字）
-  if (!Number.isFinite(goal)) return; // 加载中相机还没就位（视线方向为 0 → NaN）：跳过，否则 titleT 一旦变 NaN 就再也不变色
-  titleT += (goal - titleT) * 0.35;
-  titleEl.style.setProperty('--t', titleT.toFixed(3)); curEl.style.setProperty('--t', titleT.toFixed(3)); // 鼠标同标题颜色
+  const goal = darkModal ? 1 : (1 - smoothstep(0.4, 0.6, lum)); // 背景暗 → 1（白字）
+  if (!Number.isFinite(goal)) return;
+  titleT += (goal - titleT) * (darkModal ? 1 : 0.35);
+  if (Math.abs(titleT - _lastTitleT) > 0.004) {
+    _lastTitleT = titleT;
+    const tv = titleT.toFixed(3);
+    titleEl.style.setProperty('--t', tv); curEl.style.setProperty('--t', tv);
+  }
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -8765,6 +9173,7 @@ renderer.setAnimationLoop(() => {
   const actorMoving = updatePeople(dt, fullQualityShadows);
   tickDeskPaper(dt); gearOrbit(dt); lampSnow(); updateBreath(dt);
   if (WATER.mat) WATER.mat.userData.u.uT.value = now / 1000;
+  if (WATER.dockSys) WATER.dockSys.update(now / 1000, skyU.uNight.value);
   if (BROOK.wheel) { updateWheel(dt); BROOK.snow.value = sstep(0.3, 0.85, cover.uSnow.value); } // 水轮慢转（约 7 秒一圈），底下的叶片顺流走；土岸积雪跟地面差不多同时出现
   if (WOOD?.snow) WOOD.snow.visible = !sceneReady || cover.uSnow.value > 0.06;
   if (d3Melt) {
@@ -8850,8 +9259,12 @@ renderer.setAnimationLoop(() => {
   const porchAction = SL.w === 'in' && fp && SL.liveT < 22 && Math.abs(camera.position.z-2)<9;
   const casterMotion = shadowDirty;
   const porchMoving = porchAction && (fullQualityShadows ? actorMoving || (!fp.paused && fp.mv) : now-shadowAt>90);
-  if (porchMoving || shadowDirty || sunD.dot(shadowSun) < (fullQualityShadows ? 0.9999998 : 0.99999) || (Math.abs(roofSig - shadowRoof) > 0.002 && now - shadowAt > 500)) {
+  const sunActive = sun.intensity > 0.02 && camera.layers.isEnabled(OUT_LAYER);
+  const sunMoved = sunD.dot(shadowSun) < (fullQualityShadows ? 0.99998 : 0.99995);
+  if (sunActive && (porchMoving || shadowDirty || sunMoved || (Math.abs(roofSig - shadowRoof) > 0.002 && now - shadowAt > 500))) {
     renderer.shadowMap.needsUpdate = true; shadowSun.copy(sunD); shadowRoof = roofSig; shadowDirty = false; shadowAt = now; volfog.sunDirty = true;
+  } else if (sunMoved) {
+    shadowSun.copy(sunD); volfog.sunDirty = true;
   }
   if (sceneReady) { innerCull(now); updateHalos(INNER.GONE); } // 灯的光晕要用 innerCull 这一帧藏了哪些（js/interact.js）
   renderFrame(now, sunD, false, false, casterMotion);
