@@ -94,10 +94,14 @@ uniform sampler2D uRoomAtlas;
 uniform vec3 uRoomLayout;
 float hqRoomMix;
 vec4 textureCubeUV(sampler2D atlasMap, vec3 dir, float rough) {
-  if (hqRoomMix >= 0.999) return textureCubeUV(uRoomAtlas, dir, rough, uRoomLayout);
-  vec4 skyLight = textureCubeUV(atlasMap, dir, rough, vec3(CUBEUV_MAX_MIP, CUBEUV_TEXEL_WIDTH, CUBEUV_TEXEL_HEIGHT));
-  if (hqRoomMix <= 0.001) return skyLight;
-  return mix(skyLight, textureCubeUV(uRoomAtlas, dir, rough, uRoomLayout), hqRoomMix);
+  vec4 envCol;
+  if (hqRoomMix >= 0.999) {
+    envCol = textureCubeUV(uRoomAtlas, dir, rough, uRoomLayout);
+  } else {
+    vec4 skyLight = textureCubeUV(atlasMap, dir, rough, vec3(CUBEUV_MAX_MIP, CUBEUV_TEXEL_WIDTH, CUBEUV_TEXEL_HEIGHT));
+    envCol = hqRoomMix <= 0.001 ? skyLight : mix(skyLight, textureCubeUV(uRoomAtlas, dir, rough, uRoomLayout), hqRoomMix);
+  }
+  return envCol;
 }
 #endif`);
 }
@@ -157,8 +161,12 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         vec3 broadN = grainNormal(-vViewPosition, normal, macroUV, broadDetail, ${roof ? '1.15' : end ? '0.52' : '0.90'});
         vec3 fineN = grainNormal(-vViewPosition, normal, grainUV, detail, ${roof ? '1.55' : end ? '0.72' : '1.45'});
         vec3 weatheredN = normalize(fineN + broadN - normal * min(dot(broadN, normal), dot(fineN, normal)));
+        ${roof ? `// Every shingle has a different UV origin. Use it to vary the wet sheen within each course.
+        float shake = .5+.31*sin(9.7*vMapUv.y+3.1*vMapUv.x)+.19*cos(13.2*vMapUv.x-4.6*vMapUv.y);
+        vec3 tilt = mat3(viewMatrix)*vec3(shake-.5,0.,grainR-.95+.27*sin(8.3*vMapUv.y));
+        weatheredN = normalize(weatheredN + .15*film*tilt);` : ''}
         normal = normalize(mix(normal, weatheredN, exterior * mix(0.60, 1.0, weathering)));
-        ${role === 'log' || end ? 'normal = normalize(mix(normal, fineN, 0.87 * inK)); roughnessFactor = mix(roughnessFactor, 0.30 + 0.24 * groove, inK); diffuseColor.rgb *= 1.0 + inK * clamp((grain - broadGrain) * 0.32, -0.09, 0.09);' : ''}
+        ${role === 'log' || end ? 'normal = normalize(mix(normal, fineN, 0.97 * inK)); roughnessFactor = mix(roughnessFactor, 0.405 + 0.28 * groove, inK); diffuseColor.rgb *= 1.0 + inK * clamp((grain - broadGrain) * 0.60 - crevice * .085, -.19, .13);' : ''}
         float timberTone = clamp(0.98 + 2.0 * (grain - 0.13) + 1.7 * (broadGrain - 0.13), 0.66, 1.52);
         // On dry wood keep the source albedo in the scan's deepest grooves.
         timberTone = mix(max(1.0, timberTone), timberTone, weathering);
@@ -181,16 +189,17 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
         float endRime = smoothstep(0.38, 0.88, inNy) * smoothstep(0.35, 0.88, uLogSnow) * exterior * (1.0 - 0.55 * groove);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.78, 0.86), endRime * 0.24);` : ''}
         roughnessFactor = mix(roughnessFactor, ${roof ? '0.56 + 0.34 * groove' : '0.36 + 0.48 * groove'}, exterior * 0.68);
-        roughnessFactor = mix(roughnessFactor, mix(${roof ? '0.28, 0.58' : end ? '0.16, 0.56' : '0.085, 0.49'}, groove), film);
+        roughnessFactor = mix(roughnessFactor, mix(${roof ? '0.12, 0.42' : end ? '0.16, 0.56' : '0.10, 0.39'}, groove), film);
+        ${roof ? 'roughnessFactor += film*(.035+.16*shake);' : ''}
         #include <lights_physical_fragment>
         // The source GLB has IOR 1 on these woods. Water has F0 about 0.0204.
-        ${role === 'log' || end ? 'material.specularColor = mix(material.specularColor, max(vec3(0.032), material.specularColor), inK);' : ''}
+        ${role === 'log' || end ? 'material.specularColor = mix(material.specularColor, vec3(0.021), inK);' : ''}
         material.specularColor = mix(material.specularColor, vec3(0.0204), film);
         material.specularF90 = mix(material.specularF90, 1.0, film);`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         radiance *= 1.0 + ${roof ? '1.6' : end ? '0.35' : '2.6 * smoothstep(-0.15, 0.55, inNy)'} * uRainNight * film;`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        ${role === 'log' ? `reflectedLight.indirectDiffuse += material.diffuseColor * envMapIntensity * uRainNight * (1.0 - inK) * (0.65 + 0.40 * smoothstep(-0.7, 0.6, inNy));
+        ${role === 'log' ? `reflectedLight.indirectDiffuse += material.diffuseColor * envMapIntensity * uRainNight * (1.0 - inK) * (0.28 + 0.29 * smoothstep(-0.7, 0.6, inNy));
         float frostEdge = smoothstep(0.18, 0.82, inNy) * (1.0 - inK) * uTwilight;
         reflectedLight.indirectDiffuse += (material.diffuseColor * vec3(0.45, 0.52, 0.65) + vec3(0.014, 0.018, 0.026)) * frostEdge * (1.0 - 0.55 * groove);` : ''}
         ${roof ? `// At a grazing view the ridge reflects a broad patch of cloud.
@@ -205,10 +214,19 @@ vec3 grainNormal(vec3 eye, vec3 n, vec2 uv, vec3 detail, float strength) {
           * mistRoof * skyUp * (1.0 - 0.56 * groove);
         reflectedLight.indirectSpecular += vec3(0.028, 0.030, 0.034)
           * mistRoof * (0.30 * skyUp + 0.62 * grazing) * (1.0 - 0.72 * groove);
-        float skyFilm = uRainNight * film * cloudFace;
+        float skyFilm = uRainNight * film * cloudFace * (1.05-.45*shake);
+        reflectedLight.indirectSpecular *= 1.-film*uRainNight*(.06+.60*shake);
+        // Cloud bounce softens the exposed cut ends between the dark courses.
+        reflectedLight.indirectDiffuse += vec3(.004,.006,.009) * uRainNight * uShellWet
+          * exterior * (1.-skyUp) * smoothstep(-.65,-.10,inNy) * (.65+.55*shake);
         reflectedLight.indirectDiffuse += skyFilm * material.diffuseColor * vec3(0.19, 0.22, 0.25);
         reflectedLight.indirectSpecular += skyFilm * cloudLobe * (1.0 - groove) * vec3(0.018, 0.023, 0.030);` : ''}
         reflectedLight.indirectDiffuse *= 1.0 - exterior * weathering * crevice * (0.24 + 0.20 * coarsePore);
+        // Wet, upward-facing facets reflect the open sky. Preserve the dark gaps below each course.
+        float skyFacet = smoothstep(.02,.63,inNy) * (1.-.78*groove) * film * uRainNight;
+        ${roof ? 'skyFacet *= 1.04-.60*shake;' : ''}
+        float filmF = pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),4.);
+        reflectedLight.indirectSpecular += vec3(.065,.104,.167)*skyFacet*(.035+.74*filmF);
         float seam = ${role === 'log' ? 'smoothstep(0.42, 0.90, abs(inNy))' : '0.0'};
         float contact = (1.0 - smoothstep(0.0, 0.42, soilH)) * (1.0 - inK);
         reflectedLight.indirectDiffuse *= 1.0 - max(weathering, 0.65) * (0.28 * seam * exterior + 0.36 * contact);`);
@@ -274,12 +292,13 @@ vec2 mudHalfGrad(vec2 g) {
         vec2 mudUV = vCovP / 1.55;
         vec2 mudDx = dFdx(mudUV), mudDy = dFdy(mudUV);
         vec2 mudGx = mudHalfGrad(mudDx), mudGy = mudHalfGrad(mudDy);
-        float basin = 1.0 - smoothstep(0.45, 2.15, length(runoff) + 0.5 * (macro - 0.5));
-        float waterLevel = -0.22 + uWet * (0.20 + 0.44 * cLow + 0.24 * basin)
-          + 0.05 * (macro - 0.5) + 0.040 * (loam.x - 0.5) + 0.014 * (sand.x - 0.5) - ${cobbles ? '0.16' : '0.0'};
+        float basin = 1.0 - smoothstep(0.18, 2.65, length(runoff) + 1.35 * (macro2 - 0.5));
+        float waterLevel = -0.22 + uWet * (0.258 + 0.55 * cLow + 0.166 * basin)
+          + 0.105 * (macro - 0.5) + 0.15 * (macro2 - 0.5)
+          + 0.19 * (loam.x - 0.5) + 0.085 * (sand.x - 0.5) - ${cobbles ? '0.16' : '0.0'};
         // Trace exposed needle/soil relief toward the water plane for crisp puddle shorelines.
         vec3 toEye = cameraPosition - vYardWorld;
-        float relief = 0.042 * flatYard * uWet * ${cobbles ? '0.2' : '1.0'};
+        float relief = 0.027 * flatYard * uWet * ${cobbles ? '0.2' : '1.0'};
         vec2 rayUV = toEye.xz / max(0.02, max(toEye.y, 0.12 * length(toEye))) * (relief / 2.4);
         if (relief > 0.001 && toEye.y > 0.02) {
           float top = max(0.78, waterLevel), prevGap = 1.0, prevZ = top;
@@ -328,9 +347,13 @@ vec2 mudHalfGrad(vec2 g) {
         float mossBias = clamp((mossNoise - mix(0.46, 0.36, forestDepth)) * 2.05, 0.0, 1.0)
           * (1.0 - yardApron * 0.90);
         float h = mix(hNeed, hMoss, mossBias * 0.35);
-        float shore = h - waterLevel;
-        float aa = 0.045 + 0.022 * loam.x + min(fwidth(shore) * 0.65, 0.035);
+        // Break up saturated runoff with exposed soil and small, disconnected pools.
+        float reliefMask = .36*loam.x + .31*sand.x + .33*cn(turn*vCovP*3.9+2.5);
+        float shore = max(mix(.45,h,.48) - waterLevel, .58*(.455-reliefMask)+.16*(h-.5));
+        float aa = 0.040 + 0.028 * loam.x + min(fwidth(shore) * 0.65, 0.035);
         pud = mix(pud, (1.0 - smoothstep(-aa, aa, shore)) * smoothstep(0.03, 0.14, uWet), flatYard);
+        float pools = smoothstep(.59,.77,reliefMask+.16*(.5-h));
+        pud = max(pud, .96 * pools * flatYard * smoothstep(.64,.98,uWet) * (1.-mossBias));
         mossBias *= 1.0 - pud * 0.85;
         // True height-blend: raised moss cushions emerge organically out of lower needle crevices.
         float hbA = hNeed + (1.0 - mossBias);
@@ -396,13 +419,20 @@ vec2 mudHalfGrad(vec2 g) {
         float cobGx = dFdx(cobLuma) * 9.0, cobGy = dFdy(cobLuma) * 9.0;
         vec3 rockN = normalize(normal + vec3(-cobGx, -cobGy, 0.0) * (1.0 - sn) * 0.50 + mat3(viewMatrix) * vec3(0.10 * slope.x, 0.0, 0.10 * slope.y));
         normal = normalize(mix(normal, rockN, (0.70 + 0.22 * mistSoil) * (1.0 - sn) * (1.0 - pud)));`
-          : `float reliefGain = mix(0.36, 0.50, max(uWet, 0.72 * mistSoil)) * mix(1.0, 0.85, mossW);
+          : `float reliefGain = mix(0.36, 0.74, max(uWet, 0.72 * mistSoil)) * mix(1.0, 0.85, mossW);
         vec3 rockN = normalize(mat3(viewMatrix) * vec3(reliefGain * slope.x, 1.0, reliefGain * slope.y));
         normal = normalize(mix(normal, rockN, mudMix * (1.0 - sn) * (1.0 - pud)));`}
         vec2 wave = cnd(turn * vCovP * 1.85 + vec2(0.15, -0.09) * uCovT).yz * turn;
         vec3 waterN = normalize(mat3(viewMatrix) * vec3(0.018 * wave.x * uRain, 1.0, 0.018 * wave.y * uRain));
         normal = normalize(mix(normal, waterN, pud * apron));
-        float glints = uWet * apron * (1.0 - pud) * (1.0 - grit);
+        // Override the shared groundCover finish *after* its rain-ring roughening.
+        float soilWet = uWet * apron;
+        float damp = 1. - smoothstep(.012,.205,shore+.052*(grit-.5));
+        float soilRough = mix(mix(.55,.22,damp),.79,mossW);
+        roughnessFactor = mix(roughnessFactor,soilRough,soilWet);
+        roughnessFactor = mix(roughnessFactor,.038+.038*rip,pud*apron);
+        diffuseColor.rgb *= 1. - soilWet * (.26 + .62*pud);
+        float glints = soilWet * (1.-pud) * (1.-grit) * (1.-mossW) * (.4+1.6*damp);
         float snowCrest = 0.5, snowGrain = 0.5;
         if (sn > 0.005) {
           vec3 driftL = cnd(turn * vCovP * vec2(0.16, 0.42) + vec2(3.1, 1.7));
@@ -457,6 +487,8 @@ vec2 mudHalfGrad(vec2 g) {
           roughnessFactor = mix(roughnessFactor, 0.80 + 0.15 * (1.0 - smoothstep(0.18, 0.82, snowGrain)), sn);
         }
         #include <lights_physical_fragment>
+        // Bound the extra geometry roughness on resolved rain rings, leaving snow and dry ground alone.
+        material.roughness = mix(material.roughness, min(.08,material.roughness), smoothstep(.90,1.,pud*apron));
         float waterFilm = uWet * apron * mix(0.18, 1.0, pud) * (1.0 - mossW * 0.85);
         material.specularColor = mix(material.specularColor, vec3(0.0204), waterFilm);
         material.specularColor = mix(material.specularColor, vec3(0.024), sn);
@@ -471,7 +503,7 @@ vec2 mudHalfGrad(vec2 g) {
         reflectedLight.indirectSpecular += vec3(0.012, 0.013, 0.015) * mistGround * mistFresnel * (1.0 - 0.55 * grit);`
           : `// Soft damp-needle overcast sky sheen (moss stays velvety matte, wet twigs/needles catch soft sky glint).
         float dampNeedleSheen = (1.0 - sn) * (1.0 - pud) * (1.0 - mossW * 0.85) * max(uWet, 0.35 * mistSoil);
-        reflectedLight.indirectSpecular += vec3(0.012, 0.014, 0.016) * dampNeedleSheen * mistFresnel * (1.0 - 0.62 * rNeed) * envMapIntensity;
+        reflectedLight.indirectSpecular += vec3(0.006, 0.009, 0.013) * dampNeedleSheen * mistFresnel * (1.0 - 0.62 * rNeed) * envMapIntensity;
         vec3 mossLift = mix(vec3(0.17, 0.17, 0.14), vec3(0.23, 0.22, 0.17), mossW);
         reflectedLight.indirectDiffuse += (material.diffuseColor * mossLift + vec3(0.002, 0.002, 0.0015) * mossW) * mistGround * cavity;`}
         if (sn > 0.01) {
@@ -501,24 +533,34 @@ vec2 mudHalfGrad(vec2 g) {
         }
         vec3 moon = mat3(viewMatrix) * normalize(vec3(-0.78, 0.53, -0.36));
         float gleam = pow(max(0.0, dot(normal, normalize(moon + geometryViewDir))), 48.0);
-        reflectedLight.directSpecular += vec3(0.018, 0.020, 0.023) * gleam * glints * uRainNight;`)
+        reflectedLight.directSpecular += vec3(0.022, 0.026, 0.032) * gleam * glints * uRainNight;
+        reflectedLight.indirectSpecular += vec3(0.014, 0.019, 0.026) * mistFresnel * uRainNight * uWet * apron * (1.0 - sn) * (.09 + .11 * pud);
+        // Broad reflected cloud light on the textured litter between the specular pools.
+        float soilSky = uRainNight * soilWet * (1.-pud) * cavity;
+        float fleck = smoothstep(.41,.88,h+.18*slope.y+.09*loam.x);
+        reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.16,.21,.30)*soilSky;
+        reflectedLight.indirectSpecular += vec3(.007,.011,.017)*soilSky*mistFresnel*(.22+.58*fleck+1.6*glints*damp);
+        reflectedLight.indirectSpecular += vec3(.021,.032,.047)*soilSky*mistFresnel*pools*(1.-mossW);`)
       .replace('radiance = mix(radiance, iblIrradiance * RECIPROCAL_PI * (1.0 + 1.5 * rip), pud * (1.0 - sn));', `
-        radiance *= 1.0 + 1.5 * uRainNight * uWet * apron;
+        radiance *= mix(1.,mix(.34,1.12,pud),uRainNight*soilWet);
         vec4 mp = uMirrorProjection * vec4(vYardWorld, 1.0);
         float mirrorW = 0.0;
         if (uMirrorReady * apron * pud > 0.001 && mp.w > 0.001) {
           vec2 uv = mp.xy / mp.w * 0.5 + 0.5;
           float nearWater = min(1.0, 3.0 / mp.w);
-          uv += rip3.yz * 0.009 * nearWater;
+          uv += rip3.yz * 0.016 * nearWater;
           float rain = clamp(uRain, 0.0, 1.0);
           vec2 chop = cnd((turn * vCovP) * 6.2 + vec2(-0.22, 0.13) * uCovT).yz * turn;
-          uv += (0.72 * wave + 0.28 * chop) * vec2(0.0068, 0.0025) * rain * nearWater;
+          uv += (0.52 * wave + 0.48 * chop) * vec2(0.014, 0.010) * rain * nearWater;
+          // Ripple slopes split the reflection of the compact lantern across adjacent facets.
+          vec2 filmSlope = cnd(fineTurn*vCovP*20. + vec2(.72,-.58)*uCovT).yz * fineTurn;
+          uv += (filmSlope+.42*sand.yz*turn) * vec2(.009,.031) * rain * nearWater;
           vec2 edge = min(uv, 1.0 - uv);
           float valid = smoothstep(0.002, 0.017, min(edge.x, edge.y));
           // RE_IndirectSpecular applies the dielectric Fresnel to incoming radiance once.
           // Wet facets spread a bright source across the streak. Keep a central
           // sample so individual ripples and dark gaps between the logs still read.
-          vec2 spread = vec2(0.009, 0.0025) * rain * nearWater;
+          vec2 spread = vec2(0.005, 0.0018) * rain * nearWater;
           vec3 reflection = 0.40 * texture2D(uMirror, uv).rgb
                           + 0.15 * texture2D(uMirror, uv - spread).rgb
                           + 0.15 * texture2D(uMirror, uv + spread).rgb;
@@ -527,7 +569,7 @@ vec2 mudHalfGrad(vec2 g) {
                       + 0.15 * texture2D(uMirror, uv + spread).rgb;
           // Lift the actual warm facade and lamp returns. Dark silhouettes retain their contrast.
           float amber = smoothstep(0.015, 0.26, reflection.r - reflection.b);
-          reflection *= 1.0 + 0.78 * uRainNight * amber;
+          reflection *= 1.0 + .94 * uRainNight * amber;
           mirrorW = pud * apron * valid;
           radiance = mix(radiance, reflection, pud * apron * valid);
         }
@@ -551,7 +593,11 @@ function porchReceiver(material, uniforms) {
         float porchVis = uPorchPower > 0.001 ? porchVisibilitySoft(porchDelta, porchWN, 0.020) : 1.0;
         float rOut =`)
       .replace('rL = lightW( pointLight.position );', `rL = lightW( pointLight.position );
-        if (isEntryPorch) directLight.color *= porchVis;`)
+        if (isEntryPorch) {
+          float pool = 1. - smoothstep(.7,3.7,length(porchDelta));
+          directLight.color *= porchVis;
+          directLight.color *= mix(vec3(.65,.57,.50),vec3(1.38,1.21,.98),pool);
+        }`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         // Bounce from the lit opening onto the actual sill and soil. The sill also draws in the mirror.
         vec2 sill = rP.xz - vec2(0.0, 2.02);
@@ -784,6 +830,7 @@ function installMaterials({ model, outdoor, receivers, cover, fit, groundY, atla
     const remap = (m) => {
       if (!m?.isMeshStandardMaterial) return m;
       if (layer === 'loft_ladder' && /^roof_(shingle_|ridge_)/.test(m.name)) return decoupleMat(m, 'loft_ladder_wood');
+      if (layer === 'wall_lamp' && m.name === 'mat_doghouse_dark') return decoupleMat(m, 'wall_lamp_brass');
       if (/^entry_washstand/.test(layer) && m.name.startsWith('rusty_metal_sheet')) return decoupleMat(m, 'washstand_painted_metal');
       if (layer && !/^(doghouse_|roof|door_|entry_porch|base_floor|log_)/.test(layer) && m.name === 'mat_doghouse_dark') return decoupleMat(m, 'interior_dark_trim');
       if (layer && !/^(take_skillet|take_pot|wall_pot_rail|stove_kettle)/.test(layer) && m.name === 'wall_cast_iron') return decoupleMat(m, 'hardware_cast_iron');
@@ -858,17 +905,26 @@ function installInteriorMaterials(model, uniforms, wood, people = null) {
       const kitchenTowel = /^(kitchen_towel_faded_red|loft_towel_stripe)$/.test(n);
       const cloth = /^(loft_bedding_|loft_mattress_|bed_quilt)/.test(n) || kitchenTowel;
       // Keep seasoned dark cast iron & galvanized metal authentic (use sRGB hex, NEVER raw linear 0.36!).
-      if (n === 'wall_cast_iron') {
+      if (n === 'wall_lamp_brass') {
+        m.color.setHex(0x946333);
+        m.metalness = .68;
+        m.roughness = .34;
+      } else if (n === 'wall_cast_iron') {
         m.metalness = 0.52;
         m.roughness = 0.34;
-        m.color.setHex(0x403e3c);
-      } else if (n === 'kitchen_galvanized') {
-        m.metalness = 0.45;
-        m.roughness = 0.44;
-      } else if (kitchenTowel) {
-        // Tone down flat garish red towel block into rich weathered woven linen cloth
-        m.color.multiplyScalar(0.44);
-        m.roughness = 0.92;
+        m.color.setHex(0x3a3938);
+      } else if (n === 'kitchen_galvanized' || n === 'dry_sink_zinc' || n === 'boot_tray_galv_dark' || n === 'stove_shield_galv') {
+        m.metalness = 0.56;
+        m.roughness = 0.36;
+      } else if (n === 'kitchen_enamel_white') {
+        m.color.setHex(0xebeae4);
+        m.roughness = 0.20;
+      } else if (n === 'kitchen_towel_faded_red') {
+        // Rich weathered Nordic crimson-linen cloth (distinct from dark timber)
+        m.color.multiplyScalar(0.58);
+        m.roughness = 0.90;
+      } else if (n === 'loft_towel_stripe') {
+        m.roughness = 0.88;
       } else if (n === 'wall_lamp_candle_wax') {
         // Warm translucent honey beeswax so the candle inside the wall lamp glows richly instead of clipping into a solid white cylinder!
         m.color.setHex(0xc89a56);
@@ -880,9 +936,12 @@ function installInteriorMaterials(model, uniforms, wood, people = null) {
         m.sheenColor.setRGB(.63, .54, .43);
         m.sheenRoughness = .76;
       }
-      const boards = /^platform_wood_planks/.test(n);
-      const furnitureWood = /^(dining_stool_|loft_desk_oak|interior_cabinet_wood|living_cabinet_)/.test(n);
+      const boards = /^(platform_wood_planks|roof_deck_)/.test(n);
+      const furnitureWood = /^(dining_stool_|loft_desk_oak|interior_cabinet_wood|living_cabinet_|bed_headboard_planks|partition_weathered_planks)/.test(n);
       const matteWood = n.startsWith('dining_stool_');
+      const caseWood = /^(living_cabinet_|interior_cabinet_wood|partition_weathered_planks)/.test(n);
+      const cabinetDoor = n.startsWith('living_cabinet_oak_partitiontone_');
+      const bookCover = n.startsWith('living_book_m_');
       const stumpEnd = n.startsWith('log_slab_end_');
       const stone = n === 'floor_interior_grey_stone_warm';
       const flame = /^stove_fire_(core|mid|outer)$/.test(n);
@@ -894,20 +953,21 @@ function installInteriorMaterials(model, uniforms, wood, people = null) {
       const splitWood = /^firewood_(side|end)_/.test(n);
       const wallLog = n.startsWith('log_wall_');
       const firewood = n.startsWith('firewood_side_');
-      const rough = n.startsWith('kitchen_galvanized') ? .40 : n.startsWith('pendant_charcoal') ? .65
-        : n === 'hardware_cast_iron' ? .54 : n === 'washstand_painted_metal' ? .58 : n.startsWith('rusty_metal_sheet') ? .72
-        : shade ? .18 : enamel ? .26 : .34;
+      const rough = n.startsWith('kitchen_galvanized') || n === 'dry_sink_zinc' ? .36 : n.startsWith('pendant_charcoal') ? .62
+        : n === 'hardware_cast_iron' ? .50 : n === 'washstand_painted_metal' ? .52 : n.startsWith('rusty_metal_sheet') ? .64
+        : shade ? .16 : enamel ? .20 : .34;
       const role = iron || hardware || enamel ? 'finish'+rough : boards?'board':furnitureWood?(matteWood?'wood-matte':'wood-satin'):stumpEnd?'stump-end':mergedCloth?'merged-linen':cloth?'linen':stone?'stone':flame?n:'receiver';
       const glowEmitter = m.userData.glow && !m.userData.lampGlass;
-      const warmGlass = !!m.userData.lampGlass || n === 'wall_lamp_glass' || (layer === 'wall_lamp' && (m.transparent || /glass|pane/i.test(n)));
+      const warmGlass = !!m.userData.lampGlass || n === 'wall_lamp_glass';
       if (warmGlass) {
         m.transparent = true;
-        m.opacity = n === 'wall_lamp_glass' ? 0.16 : Math.min(m.opacity ?? 1, 0.24);
+        m.opacity = n === 'wall_lamp_glass' ? 0.22 : Math.min(m.opacity ?? 1, 0.24);
+        m.depthWrite = false;
         m.roughness = 0.10;
       }
       const isWallLampPart = layer === 'wall_lamp';
       const emitter = flame || glowEmitter || /^stove_embers/.test(n);
-      const emitterGain = n === 'ceiling_light_bulb' ? 0.85 : isWallLampPart ? 1.15 : 3.5;
+      const emitterGain = n === 'ceiling_light_bulb' ? 1.58 : isWallLampPart ? 2.4 : 3.5;
       const progKey = boards ? 'interior-board'
         : mergedCloth ? 'interior-cloth-merged'
         : cloth ? 'interior-cloth'
@@ -917,23 +977,23 @@ function installInteriorMaterials(model, uniforms, wood, people = null) {
       const uIntB = new THREE.Vector4(iron ? 1 : 0, brass ? 1 : 0, enamel ? 1 : 0, shade ? 1 : 0);
       const keepStockSpec = warmGlass || m.metalness >= 0.15 || /^(kitchen_water_deep|toilet_mirror|toilet_seat_plastic_offwhite)$/.test(n);
       const leatherSpec = /^(boot_leather_|boot_welt_|wall_shotgun_walnut|toilet_soap)/.test(n);
-      const intSpec = iron ? 0.038
-        : enamel ? 0.042
-        : (furnitureWood && !matteWood) ? 0.022
+      const intSpec = wallLog ? .021 : caseWood ? .014 : iron ? .052
+        : enamel ? 0.056
+        : (furnitureWood && !matteWood) ? 0.034
         : keepStockSpec ? -1
-        : leatherSpec ? 0.015
-        : 0.004;
+        : leatherSpec ? 0.018
+        : 0.008;
       const uIntSurf = new THREE.Vector4(
         (iron || hardware || enamel || stone) ? 1 : 0,
-        stone ? 0.81 : (iron || hardware || enamel ? rough : furnitureWood ? (matteWood ? 0.68 : 0.56) : stumpEnd ? 0.72 : -1),
+        stone ? 0.81 : (iron || hardware || enamel ? rough : furnitureWood ? (matteWood || caseWood ? 0.61 : 0.43) : stumpEnd ? 0.72 : -1),
         intSpec,
         sinkFinish ? 1 : 0
       );
       const uIntEmit = new THREE.Vector4(
         emitter ? emitterGain : 0,
-        isWallLampPart ? 1 : 0,
+        isWallLampPart ? 1 : layer === 'entry_porch_lamp' && warmGlass ? -1 : 0,
         n === 'stove_embers_glow' ? 1 : 0,
-        warmGlass ? 1 : 0
+        warmGlass ? 1 : n === 'wall_lamp_candle_wax' ? -1 : n === 'wall_lamp_brass' ? -2 : 0
       );
       const uIntPeak = (cloth || n.startsWith('kitchen_enamel_')) ? 1.38 : 2.75;
       const uFlameP = new THREE.Vector2(
@@ -947,10 +1007,11 @@ function installInteriorMaterials(model, uniforms, wood, people = null) {
         sh.uniforms.uIntSurf = { value: uIntSurf };
         sh.uniforms.uIntEmit = { value: uIntEmit };
         sh.uniforms.uIntPeak = { value: uIntPeak };
+        sh.uniforms.uCaseBounce = { value: cabinetDoor ? 1.55 : caseWood ? 1 : bookCover ? .85 : 0 };
         sh.uniforms.uFlameP = { value: uFlameP };
         let f = interiorLookup + `
 uniform vec4 uIntA, uIntB, uIntSurf, uIntEmit;
-uniform float uIntPeak;
+uniform float uIntPeak, uWallPower, uCaseBounce;
 uniform vec2 uFlameP;
 float boxMask(vec3 p, vec3 bmin, vec3 bmax, float feather) {
   vec3 lo = smoothstep(bmin - feather, bmin + feather, p);
@@ -997,8 +1058,13 @@ float roomCavityAO(vec3 p, vec3 wN) {
             }
           }
           if(rL.y>1.80 && max(abs(rL.x),abs(rL.z))<1.8)
-            directLight.color*=mix(vec3(1.),vec3(1.16,.83,.55),inK);
-          if(uIntA.z > 0.5 && rL.y>1.8 && max(abs(rL.x),abs(rL.z))<1.8) directLight.color*=1.-.34*inK*uCamIn;`;
+            directLight.color*=mix(vec3(1.),vec3(1.06,.94,.78),inK);
+          if(uIntA.z > 0.5 && rL.y>1.8 && max(abs(rL.x),abs(rL.z))<1.8) directLight.color*=1.-.19*inK*uCamIn;
+          // Pendants throw light down. The clear loft cage spreads it over the bed and rafters.
+          if(abs(rL.x-1.12)<.025 && abs(rL.y-1.95)<.025)
+            directLight.color*=mix(1.,mix(.62,1.18,smoothstep(-.04,.58,normalize(rL-rP).y)),inK);
+          if(distance(rL,vec3(-1.38,1.70,-.60))<.03)
+            directLight.color*=mix(vec3(1.),vec3(1.78,1.65,1.48),inK*smoothstep(.18,.85,length(rL-rP)));`;
         if (f.includes(roomPassLine)) f = f.replace(roomPassLine, shadowHook);
         else f = f.replace('rL = lightW( pointLight.position );', 'rL = lightW( pointLight.position );\n' + shadowHook);
         // Add directional entry light to the room's indirect sky bounce.
@@ -1018,18 +1084,62 @@ float roomCavityAO(vec3 p, vec3 wN) {
             if(inK>0.) directLight.color*=mix(1.,entryTransmission(rP,inverseTransformDirection(directLight.direction,viewMatrix)),inK);`)
           .replace('float inF = mix(1.0, uIndoor, inK);',
             `float rCavAO = inK > 0.001 ? roomCavityAO(rP, inWorldN) : 1.0;
-          float inF = mix(1.0, max(.018, .48*uIndoor) * rCavAO, inK);`)
-          .replace('int fk =', `if(inK>0. && uWallDoor.x>0. && rP.z<1.8){
-            vec3 skyPoint=vec3(0.,1.75,2.65), ray=rP-skyPoint;
-            float entry=entryTransmission(rP,-ray);
-            vec3 toSky=normalize(mat3(viewMatrix)*(-ray));
-            reflectedLight.indirectDiffuse+=uEntrySky*material.diffuseColor*inK*rU*entry
-              *max(0.,dot(normal,toSky))/(1.+.6*dot(ray,ray));
+          float inF = mix(1.0, max(.018, .30*uIndoor) * mix(0.20, 1.0, rCavAO), inK);`)
+          .replace('int fk =', `if(inK>0. && rP.z<1.85){
+            // Direct doorway daylight + cool northern hallway sky bounce, strictly gated by door opening & room transmission.
+            if(uWallDoor.x>0.){
+              vec3 skyPoint=vec3(0.,1.75,2.65), ray=rP-skyPoint;
+              float entry=entryTransmission(rP,-ray);
+              vec3 toSky=normalize(mat3(viewMatrix)*(-ray));
+              reflectedLight.indirectDiffuse+=uEntrySky*material.diffuseColor*inK*rU*entry
+                *max(0.,dot(normal,toSky))/(1.+.55*dot(ray,ray));
+              float hallReach = rP.y < 2.22
+                ? smoothstep(1.35, -1.55, rP.x) * smoothstep(-1.65, 1.45, rP.z) * (0.45 + 0.55 * max(0.0, dot(inWorldN, normalize(vec3(0.55, 0.35, 0.75)))))
+                : smoothstep(-0.35, 1.15, rP.x) * smoothstep(-0.40, 1.55, rP.z) * 0.42;
+              reflectedLight.indirectDiffuse += uEntrySky * vec3(0.72, 0.86, 1.08) * material.diffuseColor
+                * inK * uCamIn * rCavAO * entry * hallReach * 0.16;
+            }
+            // Broad warm hearth-floor & lower-wall bounce driven by stove power.
+            if (uStovePower > 0.02 && rP.y < 2.22) {
+              vec3 hearthC = vec3(1.22, 0.42, -0.92);
+              vec3 hVec = hearthC - rP;
+              float hD2 = dot(hVec, hVec);
+              float hWrap = 0.35 + 0.65 * max(0.0, dot(inWorldN, normalize(hVec + vec3(1e-4))));
+              reflectedLight.indirectDiffuse += material.diffuseColor * vec3(0.19, 0.078, 0.029)
+                * inK * uCamIn * rCavAO * min(2.2, uStovePower) * hWrap / (0.60 + 1.15 * hD2);
+            }
+            // Soft attic loft warm ceiling/rafter bounce driven strictly by active loft light energy (zero phantom glow when unlit).
+            if (rP.y >= 2.15) {
+              float loftLit = clamp(uFillR[1][1] + uFillR[1][2], 0.0, 1.3);
+              vec3 loftCenter = vec3(-0.15, 3.35, -0.55);
+              vec3 lVec = loftCenter - rP;
+              float lWrap = 0.42 + 0.58 * max(0.0, dot(inWorldN, normalize(lVec + vec3(1e-4))));
+              reflectedLight.indirectDiffuse += material.diffuseColor * vec3(0.145, 0.098, 0.063)
+                * inK * uCamIn * mix(0.36, 1.0, rCavAO) * loftLit * lWrap / (0.85 + 0.40 * dot(lVec, lVec));
+            }
+          }
+          int fk =`);
+        // Reflected light from the desk and wall. Limit it to the actual lamp's room and source power.
+        f=f.replace('int fk =', `if(uWallPower>0. && roomId(rP)<.5) {
+            vec3 deskDelta=rP-vec3(-1.32,.90,-1.03);
+            float bounce=inK*rCavAO*rU*uWallPower/(1.+2.6*dot(deskDelta,deskDelta));
+            reflectedLight.indirectDiffuse+=vec3(.35,.206,.102)*bounce*material.diffuseColor;
           }
           int fk =`);
         // Lamp radiosity follows room transmission & physical cavity AO so cabinets and corners hold real depth.
+        f=f.replace('int fk =', `if(uCaseBounce>0. && inK>0.){
+          int room = int(roomId(rP));
+          float lit = uFillR[room/3][room%3];
+          float shadow = 1.-smoothstep(.012,.13,reflectedLight.directDiffuse.r);
+          // Return diffuse light through the grain and baked AO. Keep closed cavities dark.
+          reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.26,.178,.117)
+            * (inK * lit * shadow * rU * rCavAO * uCaseBounce);
+          // Broad, worn timber at grazing incidence, including the wall behind the ladder.
+          if(uCaseBounce>=1.) reflectedLight.directSpecular *= mix(1.,.25/(1.+7.*reflectedLight.directSpecular.r),inK);
+        }
+        int fk =`);
         f=f.replace('uFill * (inK * rU', `mix(uFill,
-          mix(vec3(.052,.034,.020), mix(vec3(.036,.029,.021), vec3(.074,.058,.042), uIntSurf.w), smoothstep(.02,.18,uIndoor)),uCamIn) * (inK * rCavAO * max(.06,rU)`);
+          mix(vec3(.034,.024,.016), mix(vec3(.020,.018,.016), vec3(.044,.036,.026), uIntSurf.w), smoothstep(.02,.18,uIndoor)),uCamIn) * (inK * mix(0.16, 1.0, rCavAO) * rU`);
         f=f.replace('int fk =', `{ float downCam=1.-smoothstep(2.10,2.22,cameraPosition.y);
           float downFace=smoothstep(-0.35,-0.78,inNy);
           float joistSide=(1.-smoothstep(-0.10,0.22,inNy))*(1.-smoothstep(2.20,2.24,rP.y));
@@ -1060,25 +1170,43 @@ float roomCavityAO(vec3 p, vec3 wN) {
           detail=`vec2 uvWood=abs(inNy)>.55?vInP.xz:vec2(vInP.x+vInP.z,vInP.y);
             vec2 pores=texture2D(uIndoorGrain,uvWood*vec2(.8,1.6)).xy-.5;
             vec3 grainN=mat3(viewMatrix)*(abs(inNy)>.55?vec3(pores.x,0.,pores.y):vec3(pores.x,pores.y,pores.x));
-            normal=normalize(normal+inK*1.05*(grainN-normal*dot(normal,grainN)));
-            roughnessFactor=mix(roughnessFactor,.42+.20*pores.y,inK);`;
+            normal=normalize(normal+inK*1.48*(grainN-normal*dot(normal,grainN)));
+            float overhead = smoothstep(2.45,2.75,vInP.y);
+            roughnessFactor=mix(roughnessFactor,clamp(.355+.45*pores.y,.23,.59)+.16*overhead,inK);`;
         } else if(cloth) {
           if (mergedCloth) {
             sh.vertexShader='attribute float clothRole; varying float vClothRole;\n'+sh.vertexShader
               .replace('#include <begin_vertex>', '#include <begin_vertex>\nvClothRole=clothRole;');
             f='varying float vClothRole;\n'+f;
           }
-          detail=`vec2 textile=vec2(vInP.x+.36*vInP.y,vInP.z+.62*vInP.y);
-            vec2 thread=textile*vec2(1500.,1740.);
+          // The simulated bedding has metric UVs. World projection pinches into
+          // broad wavy bands as the cloth turns over a vertical edge.
+          detail=`vec2 textile=${mergedCloth?'vMapUv / 5.72':'vec2(vInP.x+.36*vInP.y,vInP.z+.62*vInP.y)'};
+            vec2 thread=textile*${mergedCloth?'vec2(4380.,4910.)':'vec2(1500.,1740.)'};
             vec2 weave=sin(thread)*(1.-smoothstep(vec2(1.),vec2(3.14),fwidth(thread)));
             vec3 warp=mat3(viewMatrix)*vec3(1.,0.,0.);
             warp-=normal*dot(warp,normal);
             warp*=inversesqrt(max(.001,dot(warp,warp)));
-            normal=normalize(normal+inK*.15*(warp*weave.x+cross(normal,warp)*weave.y));
+            vec3 weft=cross(normal,warp);
+            // Soft linen fold & diamond-quilt stitch micro-relief (0 extra samplers).
+            float drapeWave=sin(vInP.x*22.0+vInP.z*14.0+sin(vInP.y*9.0))*0.55;
+            normal=normalize(normal+inK*(.16*(warp*weave.x+weft*weave.y)+.055*warp*drapeWave));
             float slub=sin(212.*textile.x+sin(38.*textile.y))*sin(173.*textile.y);
-            diffuseColor.rgb*=1.+inK*(.05*(weave.x+weave.y)+.025*slub);
-            diffuseColor.rgb*=mix(vec3(1.),vec3(1.10,.97,.84),inK);
-            roughnessFactor=mix(roughnessFactor,${mergedCloth?'.87-.15*vClothRole':'.85'},inK);`;
+            diffuseColor.rgb*=1.+inK*(.055*(weave.x+weave.y)+.030*slub);
+            ${mergedCloth ? `float isQuilt = 1.0 - smoothstep(0.08, 0.25, abs(vClothRole - 0.5));
+            if (isQuilt > 0.01) {
+              // Follow the simulated panels through the rolled corners and vertical drop.
+              vec2 qUV = vec2(vMapUv.x + vMapUv.y, vMapUv.x - vMapUv.y) * 1.85;
+              vec2 qF = abs(fract(qUV) - 0.5);
+              float distanceToThread = min(qF.x, qF.y);
+              float stitch = 1.0 - smoothstep(0.0, 0.054, distanceToThread);
+              float puff = smoothstep(0.0, 0.40, distanceToThread);
+              float relief = puff - 0.16 * stitch;
+              vec3 grad = vec3(dFdx(relief), dFdy(relief), 0.);
+              normal = normalize(normal - inK * isQuilt * 0.54 * (grad - normal * dot(grad,normal)));
+              diffuseColor.rgb *= mix(1.0, 0.89 + 0.15 * puff - 0.19 * stitch, isQuilt * inK);
+            }` : ''}
+            roughnessFactor=mix(roughnessFactor,${mergedCloth?'.88-.12*vClothRole':'.86'},inK);`;
         } else if(!flame) {
           f=`float patinaHash(vec3 cell) {
             vec3 h=fract(cell*vec3(.1031,.1030,.0973));
@@ -1102,24 +1230,36 @@ float roomCavityAO(vec3 p, vec3 wN) {
               vec3 patinaP=vInP*mix(16.,28.,uIntA.x);
               const mat3 rotatePatina=mat3(.80,.60,0., -.48,.64,.60, .36,-.48,.80);
               mottling=.68*patinaNoise(patinaP)+.32*patinaNoise(rotatePatina*patinaP*2.37+7.1);
-              roughnessFactor=mix(roughnessFactor,uIntSurf.y+mix(.085,.11,uIntA.x)*mottling,inK);
+              roughnessFactor=mix(roughnessFactor,clamp(uIntSurf.y-.09*uIntA.x+mix(.11,.17,uIntA.x)*mottling,.14,.86),inK);
+              if (uIntB.x+uIntB.z > .5) {
+                vec2 relief = vec2(dFdx(mottling),dFdy(mottling));
+                vec3 slope = vec3(relief,0.) * mix(.30,.105,uIntB.z);
+                normal = normalize(normal-inK*(slope-normal*dot(slope,normal)));
+              }
               if (uIntB.x > 0.5) diffuseColor.rgb*=1.+mix(.26,.13,uIntA.x)*inK*mottling;
             } else if (uIntSurf.y >= 0.0) {
               roughnessFactor=mix(roughnessFactor,uIntSurf.y,inK);
             }`;
         }
         const specBump = boards
-          ? '\nmaterial.specularColor=mix(material.specularColor,vec3(.032),inK);'
+          ? '\nmaterial.specularColor=mix(material.specularColor,vec3(mix(.039,.018,overhead)),inK);'
           : cloth
-            ? '\nmaterial.specularColor=mix(material.specularColor,vec3(.004),inK);'
+            ? '\nmaterial.specularColor=mix(material.specularColor,vec3(.011),inK);'
             : (!flame ? `\nif(uIntSurf.z>=0.0){
           vec3 targetSpec=uIntB.x>0.5?max(material.specularColor,vec3(uIntSurf.z)):mix(vec3(uIntSurf.z),material.specularColor,smoothstep(0.05,0.25,metalnessFactor));
           material.specularColor=mix(material.specularColor,targetSpec,inK);
         }` : '');
         f=f.replace('if (metalnessFactor < 0.08 && roughnessFactor > 0.72) material.specularColor *= mix(1.0, 0.12, inK);', '')
           .replace('#include <lights_physical_fragment>',detail+'\n#include <lights_physical_fragment>'+specBump+
-          (!boards && !cloth && !flame ? '\nif(uIntEmit.w>0.5) totalEmissiveRadiance*=mix(vec3(1.),vec3(0.75,.34,.10),inK*uCamIn);' : ''));
+          (!boards && !cloth && !flame ? '\nif(uIntEmit.w>0.5) totalEmissiveRadiance*=mix(vec3(1.),vec3(1.85,1.18,.62),inK);' : ''));
         const fill='reflectedLight.indirectSpecular *= inF;';
+        if(boards) {
+          f=f.replace(fill, fill+`
+            float soffit=inK*overhead*(1.-smoothstep(-.75,-.15,inNy));
+            // Aged overhead boards scatter the close bulb's hotspot.
+            reflectedLight.directDiffuse *= mix(vec3(1.),vec3(.78,.69,.58),soffit);
+            reflectedLight.directSpecular *= 1.-.5*soffit;`);
+        }
         if(cloth) {
           f=f.replace(fill,`float roomLit=uFillR[int(roomId(rP))/3][int(roomId(rP))%3];
           reflectedLight.indirectSpecular *= max(inF, inK*roomLit*.30);
@@ -1188,14 +1328,40 @@ float roomCavityAO(vec3 p, vec3 wN) {
             vec3 emitTint=mix(vec3(1.),vec3(1.0,0.72,0.36),uIntEmit.y);
             outgoingLight+=uIntEmit.x*totalEmissiveRadiance*emitTint*inK;
           } else {
+            // Emission uses the actual switch-driven glass radiance. No ambient glow when power is off.
+            if(uIntEmit.y<-.5){
+              // Scattering on the chimney around the actual wick, powered by the porch switch.
+              float height = (vInP.y-1.84)*29.;
+              float centre = abs(dot(normal,normalize(vViewPosition)));
+              outgoingLight += totalEmissiveRadiance * vec3(16.,13.,8.) * exp(-height*height) * centre;
+            } else if(uIntEmit.w>.5 && uIntEmit.y>.5){
+              // Amber chimney. Grazing rays cross more glass, clear centre reveals the wick.
+              float edge = pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
+              float dy = (vInP.y-1.705)*22.;
+              float lit = clamp(uWallPower,0.,1.);
+              float core = exp(-dy*dy);
+              diffuseColor.a = .14+.32*edge+.075*lit*core;
+              outgoingLight *= vec3(.6,.32,.13);
+              outgoingLight += totalEmissiveRadiance*vec3(13.,6.2,1.85)*(.44+core+.67*edge);
+            } else if(uIntEmit.w < -1.5){
+              float rim = min(abs(vInP.y-1.594),abs(vInP.y-1.579));
+              float lip = 1.-smoothstep(.0006,.0024,rim);
+              float falloff = exp(-12.*abs(vInP.y-1.68));
+              outgoingLight *= .68+.55*lip;
+              outgoingLight += uWallPower*vec3(.59,.255,.057)*falloff*(.18+lip);
+            } else if(uIntEmit.w<-.5){
+              float hotWax=smoothstep(1.61,1.70,vInP.y);
+              outgoingLight=outgoingLight*mix(vec3(1.),vec3(.62,.25,.065),min(1.,uWallPower))
+                +uWallPower*vec3(1.34,.55,.11)*(.38+hotWax*hotWax);
+            }
             float litGrade=inK*uCamIn*clamp(uFillR[fk / 3][fk - fk / 3 * 3],0.,1.);
-            outgoingLight*=mix(vec3(1.),vec3(.83,.76,.54),litGrade);
+            outgoingLight*=mix(vec3(1.),vec3(.96,.94,.90),litGrade);
             float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
             outgoingLight*=mix(1.,min(1.,uIntPeak/max(peak,.001)),inK*uCamIn);
           }
           if(uIntB.w>0.5){
             float enamelPeak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
-            outgoingLight*=mix(vec3(1.),vec3(1.,.84,.61)/(1.+enamelPeak/1.04),inK*uCamIn);
+            outgoingLight*=mix(vec3(1.),vec3(1.,.94,.86)/(1.+enamelPeak/1.35),inK*uCamIn);
           }
           #include <opaque_fragment>`);
         }
@@ -1206,6 +1372,15 @@ float roomCavityAO(vec3 p, vec3 wN) {
   // Also connect character meshes to multi-light interior shadows + HQ wrapped-diffuse skin SSS & anisotropic hair sheen (0 extra samplers).
   if (people) {
     for (const { root } of people.values()) {
+      // The reading book shares this untextured paper. Isolate only the clerk's notebook.
+      const notebook = root?.getObjectByName('Notebook');
+      if (notebook?.material?.name === 'M_BookPages') {
+        const paper = notebook.material;
+        notebook.material = paper.clone();
+        notebook.material.onBeforeCompile = paper.onBeforeCompile;
+        notebook.material.customProgramCacheKey = paper.customProgramCacheKey;
+        notebook.material.color.multiplyScalar(.82);
+      }
       root?.traverse(o => {
         if (!o.isMesh) return;
         for (const m of [].concat(o.material)) {
@@ -1213,48 +1388,89 @@ float roomCavityAO(vec3 p, vec3 wN) {
           done.add(m);
           const isSkin = m.name === 'MI_Superhero_Female' || m.name === 'MI_Regular_Male';
           const isHair = /^MI_Clerk_Hair/.test(m.name);
-          const key = isSkin ? 'interior-actor-skin' : isHair ? 'interior-actor-hair' : 'interior-actor';
+          const tailoring = /^MI_Peasant/.test(m.name) && !!m.roughnessMap;
+          if (tailoring) {
+            m.roughness = .88;
+            if (m.normalMap) m.normalScale.multiplyScalar(1.26);
+          }
+          const key = o === notebook ? 'interior-notebook' : isSkin ? 'interior-actor-skin' : isHair ? 'interior-actor-hair' : 'interior-actor';
           extend(m, key, sh => {
             Object.assign(sh.uniforms, uniforms);
-            let f = interiorLookup + '\n' + sh.fragmentShader;
+            let f = interiorLookup + '\nuniform float uWallPower;\n' + sh.fragmentShader;
+            if (o === notebook) {
+              sh.vertexShader = 'varying vec3 vPage;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\nvPage=position;');
+              f = 'varying vec3 vPage;\n' + f.replace('#include <color_fragment>', `#include <color_fragment>
+                // Local metres, with ruled rows and broken pen strokes filtered at a distance.
+                vec2 page = (vPage.xz-vec2(-.10,.085))/vec2(.30,.21);
+                float row = page.y*16.;
+                float aa = max(.025,.5*fwidth(row));
+                float rule = 1.-smoothstep(.018,.055+aa,abs(fract(row+.5)-.5));
+                float x = page.x*143.+floor(row)*3.7;
+                float line = .32+.10*sin(x)+.046*sin(x*2.4);
+                float pen = 1.-smoothstep(.035,.12+aa,abs(fract(row)-line));
+                float words = smoothstep(-.52,.18,sin(.29*x)+.56*cos(.52*x));
+                float margin = min(min(page.x,1.-page.x),min(page.y,1.-page.y));
+                float sheet = step(.790,vPage.y)*smoothstep(.04,.07,margin)*(1.-smoothstep(.38,.83,aa));
+                diffuseColor.rgb *= 1.-sheet*(.23*rule+.43*pen*words*step(.43,page.y));`);
+            }
             f = f.replace('float rOut =', `vec3 inWorldN = normalize(inverseTransformDirection(normal, viewMatrix));
               float rOut =`);
             f = f.replace('rL = lightW( pointLight.position );', `rL = lightW( pointLight.position );
               if (inK > 0.01) directLight.color *= mix(1.0, interiorShadowForLight(rP, inWorldN, rL), inK);
+              if(distance(rL,vec3(-1.38,1.70,-.60))<.03)
+                directLight.color*=mix(vec3(1.),vec3(1.52,1.35,1.15),inK);
               if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)
-                directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);`);
+                directLight.color *= mix(vec3(1.0), vec3(1.06, 0.94, 0.78), inK);`);
             if (isSkin) {
               // Directional wrapped-diffuse subsurface scattering driven by actual point-light direction (0 extra samplers)
               f = f.replace('float rOut =', `vec3 hqSkinSss = vec3(0.0);
               float rOut =`);
-              f = f.replace('if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)\n                directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);',
+              f = f.replace('if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)\n                directLight.color *= mix(vec3(1.0), vec3(1.06, 0.94, 0.78), inK);',
                 `if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)
-                  directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);
+                  directLight.color *= mix(vec3(1.0), vec3(1.06, 0.94, 0.78), inK);
                 { vec3 sL = normalize(rL - rP); float ndlRaw = dot(inWorldN, sL);
                   float wrapDiff = max(0.0, (ndlRaw + 0.45) / 1.45) - max(0.0, ndlRaw);
                   hqSkinSss += directLight.color * max(0.0, wrapDiff); }`);
               f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-                vec3 sssTint = vec3(0.95, 0.42, 0.28);
-                reflectedLight.directDiffuse += material.diffuseColor * sssTint * min(hqSkinSss, vec3(0.55)) * 0.42;`);
+                vec3 sssTint = vec3(0.95, 0.44, 0.28);
+                reflectedLight.directDiffuse += material.diffuseColor * sssTint * min(hqSkinSss, vec3(0.55)) * 0.40;`);
             } else if (isHair) {
-              // Directional Kajiya-Kay anisotropic silk sheen driven by actual point-light & view half-vector (0 extra samplers)
+              // Deep dark-chestnut hair: strand-aligned narrow Kajiya-Kay silk highlight band + warm golden rim (zero milky wash!)
               f = f.replace('float rOut =', `vec3 hqHairSpec = vec3(0.0);
               vec3 hqHairV = normalize(cameraPosition - rP);
-              vec3 hqHairT = normalize(cross(inWorldN, vec3(1.0, 0.0, 0.0) + vec3(0.0, 0.0, 0.001)));
-              vec3 hqHairB = normalize(cross(inWorldN, hqHairT));
-              vec3 hqHairUp = normalize(hqHairB + inWorldN * 0.16);
+              vec3 hqHairT = normalize(vec3(0.0, 1.0, 0.0) - inWorldN * inWorldN.y + vec3(0.001, 0.0, 0.001));
+              vec3 hqHairUp = normalize(hqHairT + inWorldN * 0.28);
               float rOut =`);
-              f = f.replace('if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)\n                directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);',
+              f = f.replace('if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)\n                directLight.color *= mix(vec3(1.0), vec3(1.06, 0.94, 0.78), inK);',
                 `if (rL.y > 1.80 && max(abs(rL.x), abs(rL.z)) < 1.8)
-                  directLight.color *= mix(vec3(1.0), vec3(1.14, 0.85, 0.58), inK);
+                  directLight.color *= mix(vec3(1.0), vec3(1.06, 0.94, 0.78), inK);
                 { vec3 hL = normalize(rL - rP); vec3 hH = normalize(hL + hqHairV);
                   float tdh = dot(hqHairUp, hH);
                   float sinTH = sqrt(max(0.0, 1.0 - tdh * tdh));
-                  float ndlH = smoothstep(-0.1, 0.4, dot(inWorldN, hL));
-                  hqHairSpec += directLight.color * pow(sinTH, 14.0) * ndlH; }`);
+                  float ndlH = smoothstep(0.0, 0.5, dot(inWorldN, hL));
+                  hqHairSpec += directLight.color * pow(sinTH, 72.0) * ndlH; }`);
+              f = f.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+                material.specularColor = vec3(0.010, 0.006, 0.004);
+                material.specularF90 = 0.16;`);
               f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-                reflectedLight.directSpecular += vec3(0.55, 0.36, 0.24) * min(hqHairSpec, vec3(0.65)) * 0.22;`);
+                float hRim = pow(1.0 - max(0.0, dot(inWorldN, hqHairV)), 3.2);
+                reflectedLight.directSpecular += vec3(0.55, 0.30, 0.14) * min(hqHairSpec, vec3(0.50)) * (0.14 + 0.22 * hRim);`);
             }
+            f = f.replace('float inF = mix(1.0, uIndoor, inK);','float inF = mix(1.,.46*uIndoor,inK);')
+              .replace('uFill * (inK * rU','uFill * .48 * (inK * rU')
+              .replace('int fk =', `if(uWallPower>0. && roomId(rP)<.5){
+                vec3 deskDelta = rP-vec3(-1.32,.90,-1.03);
+                float wrap = .55+.45*max(0.,dot(inWorldN,normalize(-deskDelta+vec3(.0001))));
+                reflectedLight.indirectDiffuse+=inK*rU*uWallPower*vec3(.53,.37,.22)*wrap
+                  *material.diffuseColor/(1.+1.6*dot(deskDelta,deskDelta));
+                // Grazing cloth fibres pick up the lit desk even on the shadow side of the vest.
+                float fibre = smoothstep(.47,.79,roughnessFactor);
+                float grazing = pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),2.);
+                reflectedLight.indirectSpecular += inK*rU*uWallPower*fibre*vec3(.039,.026,.014)
+                  * (.23+.77*grazing)/(1.+dot(deskDelta,deskDelta));
+              }
+              int fk =`);
             sh.fragmentShader = f;
           });
         }

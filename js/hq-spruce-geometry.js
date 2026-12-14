@@ -729,11 +729,14 @@ export function makeSpruceAssets(THREE, snow, fadeUniforms = makeDefaultFadeUnif
             diffuseColor.rgb = mix(diffuseColor.rgb, snowTint, snowCover * 0.92);
           }`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          // Balanced sky bounce + restrained backlit needle translucency (strictly when backlit).
+          // Balanced sky bounce + wet-needle grazing skylight sheen (keeps rainy night spruce needles readable) + restrained backlit translucency.
           float boughSnowLift = smoothstep(0.30, 0.92, uSpruceSnow) * smoothstep(0.52, 0.95, vSpruceExposure);
-          reflectedLight.indirectDiffuse *= 1.18 + 0.18 * vSpruceExposure + 0.22 * boughSnowLift;
+          reflectedLight.indirectDiffuse *= 1.24 + 0.24 * vSpruceExposure + 0.22 * boughSnowLift;
+          vec3 spView = normalize(vViewPosition);
+          float spRim = pow(1.0 - abs(dot(spView, normalize(normal))), 2.2);
+          reflectedLight.indirectSpecular += vec3(0.024, 0.034, 0.042) * spRim * (0.45 + 0.55 * vSpruceExposure) * (1.0 - 0.75 * boughSnowLift);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.045, 0.068, 0.064) * (0.35 + 0.65 * vSpruceExposure) * (1.0 - 0.70 * boughSnowLift);
           #if NUM_DIR_LIGHTS > 0
-            vec3 spView = normalize(vViewPosition);
             float backLit = pow(clamp(dot(spView, -directionalLights[0].direction), 0.0, 1.0), 3.4);
             reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(0.45, 0.72, 0.52)
               * backLit * (0.16 + 0.22 * vSpruceExposure) * (1.0 - 0.85 * boughSnowLift);

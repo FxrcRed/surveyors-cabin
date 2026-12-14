@@ -485,6 +485,7 @@ function makeMossHummockMaterial(cover, textures, envMap) {
   });
   mat.customProgramCacheKey = () => 'hq-nordic-hummock-v1';
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRainNight = cover.uRainNight;
     sh.uniforms.uHmColor = { value: textures.mud.diff };
     sh.uniforms.uHmNor = { value: textures.mud.nor_gl };
     sh.uniforms.uHmRough = { value: textures.mud.rough };
@@ -502,12 +503,13 @@ function makeMossHummockMaterial(cover, textures, envMap) {
         mat3 hmNm = mat3(modelMatrix);
         #ifdef USE_INSTANCING
           hmLp = instanceMatrix * hmLp;
-          hmNm = hmNm * mat3(instanceMatrix);
+          hmNm = hmNm * transpose(inverse(mat3(instanceMatrix)));
         #endif
         vHmLocal = hmLp.xyz;
         vHmW = (modelMatrix * hmLp).xyz;
         vHmN = normalize(hmNm * objectNormal);`);
-    sh.fragmentShader = `uniform sampler2D uHmColor, uHmNor, uHmRough;
+    sh.fragmentShader = `uniform float uRainNight;
+uniform sampler2D uHmColor, uHmNor, uHmRough;
 uniform float uSnow, uWet;
 varying vec3 vHmLocal, vHmW, vHmN, vHmPack;
 vec2 hmHalfUV(vec2 uv, float halfIdx) {
@@ -571,7 +573,13 @@ vec2 hmHalfGrad(vec2 g) {
         roughnessFactor = mix(mix(0.74 + 0.18 * mRough, 0.88 + 0.08 * mRough, skirtMoss), 0.84 + 0.12 * mRough, snMask);
       }
       #include <lights_physical_fragment>
-      material.specularColor = mix(material.specularColor, vec3(0.014), 1.0 - smoothstep(0.15, 0.75, uSnow));`);
+      material.specularColor = mix(material.specularColor, vec3(0.014), 1.0 - smoothstep(0.15, 0.75, uSnow));`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      float hmSky = uRainNight*uWet*(1.-smoothstep(.02,.22,uSnow))
+        * smoothstep(-.24,.83,inverseTransformDirection(normal,viewMatrix).y);
+      float hmRim = pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),2.);
+      reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.066,.092,.128)*hmSky;
+      reflectedLight.indirectSpecular += vec3(.006,.010,.015)*hmSky*hmRim*(.24+.54*vHmPack.g);`);
   };
   return mat;
 }
@@ -710,6 +718,7 @@ function makeMossyWoodMaterial(cover, textures, envMap) {
     sh.uniforms.uWdDiff = { value: textures.wood.diff };
     sh.uniforms.uWdNor = { value: textures.wood.nor_gl };
     sh.uniforms.uMsDiff = { value: textures.mud.diff };
+    sh.uniforms.uRainNight = cover.uRainNight;
     sh.uniforms.uMsNor = { value: textures.mud.nor_gl };
     sh.uniforms.uSnow = cover.uSnow;
     sh.uniforms.uWet = cover.uWet;
@@ -725,11 +734,12 @@ function makeMossyWoodMaterial(cover, textures, envMap) {
         mat3 mwNm = mat3(modelMatrix);
         #ifdef USE_INSTANCING
           mwLp = instanceMatrix * mwLp;
-          mwNm = mwNm * mat3(instanceMatrix);
+          mwNm = mwNm * transpose(inverse(mat3(instanceMatrix)));
         #endif
         vMwLocal = mwLp.xyz;
         vMwN = normalize(mwNm * objectNormal);`);
-    sh.fragmentShader = `uniform sampler2D uWdDiff, uWdNor, uMsDiff, uMsNor;
+    sh.fragmentShader = `uniform float uRainNight;
+uniform sampler2D uWdDiff, uWdNor, uMsDiff, uMsNor;
 uniform float uSnow, uWet;
 varying vec3 vMwLocal, vMwN, vMwPack;
 vec2 mwMossUV(vec2 uv) {
@@ -770,9 +780,17 @@ vec2 mwMossGrad(vec2 g) {
         vec3 useNor = mix(woodNor, mossNor, mossMask);
         vec3 wp = mat3(viewMatrix) * (abs(wn.y) > 0.6 ? vec3(useNor.x * 0.75, 0.0, useNor.y * 0.75) : vec3(useNor.x * 0.75, useNor.y * 0.62, useNor.x * 0.75));
         normal = normalize(normal + mix(0.88, 0.58, snMask) * (wp - normal * dot(normal, wp)));
-        roughnessFactor = mix(mix(mix(0.82, 0.50, uWet), 0.90, mossMask), 0.85, snMask);
+        roughnessFactor = mix(mix(mix(0.82, 0.40, uWet), 0.90, mossMask), 0.85, snMask);
       }
-      #include <lights_physical_fragment>`);
+      #include <lights_physical_fragment>`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      {
+        float skyFacing = smoothstep(-.12,.76,inverseTransformDirection(normal,viewMatrix).y);
+        float damp = uRainNight*uWet*(1.-smoothstep(.02,.22,uSnow))*skyFacing;
+        float rim = pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),3.);
+        reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.095,.125,.19)*damp;
+        reflectedLight.indirectSpecular += vec3(.011,.018,.031)*damp*(.06+.65*rim)*(1.-.7*vMwPack.r);
+      }`);
   };
   return mat;
 }

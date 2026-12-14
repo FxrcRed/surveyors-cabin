@@ -12,7 +12,7 @@ import { shared, share } from './state.js';
 const GLOW = /bulb|lamp_glass|lantern_glass|seeded_glass|flame/;
 const isLamp = (n) => n === 'entry_porch_lamp' || n === 'wall_lamp' || n === 'entry_lantern' || n.startsWith('ceiling_light_') || n.startsWith('hall_pendant_');
 // 软物件在 Blender 里单独做（../blender/scripts/towel_glb.py 等），加载时换掉 Rhino 导出的原物件；挂在原图层下，点选/卡片照旧。材质按名字借 cabin 里的
-const SOFT_PROPS = { loft_hanging_towel: 'props/loft_towel.glb', bed_quilt: 'props/bed_quilt.glb', bed_quilt_fold: 'props/bed_quilt_fold.glb' };
+const SOFT_PROPS = { loft_hanging_towel: 'props/loft_towel.glb', bed_quilt: 'props/bed_quilt.glb', bed_quilt_fold: 'props/bed_quilt_fold.glb', bed_pillow: 'props/bed_pillow.glb' };
 async function swapSoftProps(root) {
   const mats = new Map();
   root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) mats.set(m.name, m); });

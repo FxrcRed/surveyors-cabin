@@ -84,18 +84,30 @@ float interiorVisibility(vec3 p, vec3 wN, vec4 slot) {
   return sum * 0.25;
 }
 float interiorLampVisibility(vec3 p, vec3 wN, vec3 lightPos) {
+  vec4 matched = vec4(0.0, 0.0, 0.0, -1.0);
   for (int s = 1; s < ${ROWS}; s++) {
     if (uInteriorSlots[s].w >= 0.0 && distance(lightPos, uInteriorSlots[s].xyz) < 0.03) {
-      return interiorVisibility(p, wN, uInteriorSlots[s]);
+      matched = uInteriorSlots[s];
+      break;
     }
   }
-  return 1.0;
+  return matched.w >= 0.0 ? interiorVisibility(p, wN, matched) : 1.0;
 }
 float interiorShadowForLight(vec3 p, vec3 wN, vec3 lightPos) {
+  vec4 matched = vec4(0.0, 0.0, 0.0, -1.0);
+  float aperture = 1.0;
   if (distance(lightPos, uInteriorSlots[0].xyz) < 0.03) {
-    return fireboxAperture(p) * interiorVisibility(p, wN, uInteriorSlots[0]);
+    matched = uInteriorSlots[0];
+    aperture = fireboxAperture(p);
+  } else {
+    for (int s = 1; s < ${ROWS}; s++) {
+      if (uInteriorSlots[s].w >= 0.0 && distance(lightPos, uInteriorSlots[s].xyz) < 0.03) {
+        matched = uInteriorSlots[s];
+        break;
+      }
+    }
   }
-  return interiorLampVisibility(p, wN, lightPos);
+  return matched.w >= 0.0 ? aperture * interiorVisibility(p, wN, matched) : aperture;
 }`;
 
 function matMoved(a, b, eps = 0.015) {
@@ -255,6 +267,48 @@ function makeContacts(model, layers, people = null) {
 
 const EXCLUDE_CASTER_LAYER = /^(ceiling_light_|wall_lamp$|entry_lantern$|entry_porch_lamp$|contact_shadow|hq_support_contacts|hq_actor_contacts|stove_fire$|base_box|path_|ground|terrain|water|brook|lake|river|forest|snow|roof_snow|entry_boots|wall_shotgun|wall_utensil_rack|wall_tapestry|wall_antlers|loft_coat_hooks)/;
 
+// Permanently static downstairs/shell architectural layers (never toggled, picked up, sliced, or lifted).
+const STATIC_CASTER_LAYER = /^(interior_partition|interior_platform|doghouse_frame|doghouse_dark|log_|floor_interior$|base_floor_interior$|deck_(raised|lower|toilet)_|stove_iron$|stove_iron_body|stove_wall_thimble|stove_firebox|stove_reservoir$|entry_toilet_room|entry_toilet$|entry_washstand$|entry_tp_holder|entry_towel_rack|entry_boot_tray|entry_doormat|entry_shelf|entry_sawdust_bucket|entry_cleaning_tools|entry_umbrella_stand|dry_sink$|sink_water_bucket$|sink_slop_pail|wall_pot_rail|wall_dish_rack|living_bookcase|living_sofa|living_coffee_table|living_rug|firewood_)/;
+
+// Merge multiple depth-only caster geometries into one position+index BufferGeometry in a target space.
+function mergeDepthGeometries(entries) {
+  let totalVerts = 0, totalIndices = 0;
+  for (const { geo } of entries) {
+    const pos = geo.attributes.position;
+    totalVerts += pos.count;
+    totalIndices += geo.index ? geo.index.count : pos.count;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const indices = totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
+  const v = new THREE.Vector3();
+  let vOff = 0, iOff = 0;
+  for (const { geo, matrix } of entries) {
+    const pos = geo.attributes.position, count = pos.count;
+    for (let i = 0; i < count; i++) {
+      v.fromBufferAttribute(pos, i);
+      if (matrix) v.applyMatrix4(matrix);
+      const dst = (vOff + i) * 3;
+      positions[dst] = v.x;
+      positions[dst + 1] = v.y;
+      positions[dst + 2] = v.z;
+    }
+    if (geo.index) {
+      const idx = geo.index.array;
+      for (let i = 0; i < idx.length; i++) indices[iOff + i] = idx[i] + vOff;
+      iOff += idx.length;
+    } else {
+      for (let i = 0; i < count; i++) indices[iOff + i] = vOff + i;
+      iOff += count;
+    }
+    vOff += count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people = null }) {
   const gl = renderer.getContext();
   const maxTex = typeof gl?.getParameter === 'function' ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 4096;
@@ -336,6 +390,9 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
   const casters = new THREE.Scene(), members = [], bones = [];
   casters.background = new THREE.Color(1, 1, 1);
   model.updateWorldMatrix(true, true);
+  const modelInv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  const staticEntries = [];
+  const parentBuckets = new Map();
   model.traverse(source => {
     if (!source.isMesh || source.isInstancedMesh || source.isSkinnedMesh) return;
     const layerName = source.parent?.name || '';
@@ -344,13 +401,59 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     if (!m?.isMeshStandardMaterial || m.transparent || m.transmission > 0 || m.userData.hqStoveGlass ||
       /glass|bulb|flame|fire_(core|mid|outer)|embers|halo/i.test(m.name || '')) return;
     const cloth = layerName === 'entry_noren';
+    const isStaticShell = !cloth && source.matrixAutoUpdate !== false && STATIC_CASTER_LAYER.test(layerName) &&
+      !toggles?.has(layerName) && shown(source) && m.visible && (source.layers.isEnabled(0) || source.layers.isEnabled(5));
+    if (isStaticShell) {
+      staticEntries.push({
+        geo: source.geometry,
+        matrix: new THREE.Matrix4().multiplyMatrices(modelInv, source.matrixWorld)
+      });
+      return;
+    }
+    if (!cloth && source.matrixAutoUpdate !== false && source.parent) {
+      let bucket = parentBuckets.get(source.parent);
+      if (!bucket) { bucket = []; parentBuckets.set(source.parent, bucket); }
+      bucket.push(source);
+      return;
+    }
     const proxy = new THREE.Mesh(cloth ? source.geometry.clone() : source.geometry, depth);
     if (!source.geometry.boundingSphere) source.geometry.computeBoundingSphere();
     proxy.boundingSphere = source.geometry.boundingSphere.clone();
     proxy.matrixAutoUpdate = proxy.matrixWorldAutoUpdate = false;
     casters.add(proxy);
-    members.push({ source, proxy, cloth, actor: null });
+    members.push({ source, proxy, cloth, actor: null, batched: null });
   });
+  if (staticEntries.length) {
+    const mergedGeo = mergeDepthGeometries(staticEntries);
+    const proxy = new THREE.Mesh(mergedGeo, depth);
+    proxy.boundingSphere = mergedGeo.boundingSphere.clone();
+    proxy.matrixAutoUpdate = proxy.matrixWorldAutoUpdate = false;
+    casters.add(proxy);
+    members.push({ source: model, proxy, cloth: false, actor: null, batched: 'static' });
+  }
+  const parentInv = new THREE.Matrix4();
+  for (const [parent, sources] of parentBuckets) {
+    if (sources.length > 1) {
+      parentInv.copy(parent.matrixWorld).invert();
+      const mergedGeo = mergeDepthGeometries(sources.map(s => ({
+        geo: s.geometry,
+        matrix: new THREE.Matrix4().multiplyMatrices(parentInv, s.matrixWorld)
+      })));
+      const proxy = new THREE.Mesh(mergedGeo, depth);
+      proxy.boundingSphere = mergedGeo.boundingSphere.clone();
+      proxy.matrixAutoUpdate = proxy.matrixWorldAutoUpdate = false;
+      casters.add(proxy);
+      members.push({ source: parent, proxy, cloth: false, actor: null, batched: sources });
+    } else {
+      const source = sources[0];
+      const proxy = new THREE.Mesh(source.geometry, depth);
+      if (!source.geometry.boundingSphere) source.geometry.computeBoundingSphere();
+      proxy.boundingSphere = source.geometry.boundingSphere.clone();
+      proxy.matrixAutoUpdate = proxy.matrixWorldAutoUpdate = false;
+      casters.add(proxy);
+      members.push({ source, proxy, cloth: false, actor: null, batched: null });
+    }
+  }
 
   const actors = people ? Array.from(people.values(), p => ({ root: p?.root, inside: false, posing: false })).filter(a => a.root) : [];
   const boneSet = new Set();
@@ -371,9 +474,10 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
       proxy.frustumCulled = false;
       proxy.visible = false;
       casters.add(proxy);
-      members.push({ source, proxy, cloth: false, actor });
+      members.push({ source, proxy, cloth: false, actor, batched: null });
     });
   }
+  stats.interiorCasterDraws = casters.children.length;
 
   // Single-source-of-truth caster revision: sync meshes & actor skeletons once per check,
   // then every active light slot compares its cached revision in O(1).
@@ -435,12 +539,19 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     let changed = false, geomChanged = false;
     const hidden = cameraHiddenNoren?.();
     for (let i = 0; i < members.length; i++) {
-      const { source, proxy, cloth, actor } = members[i], state = casterChecks[i];
-      const on = actor
-        ? (actor.inside && shown(source) && source.material.visible)
-        : (shown(source, hidden) && source.material.visible && (source.layers.isEnabled(0) || source.layers.isEnabled(5)));
+      const { source, proxy, cloth, actor, batched } = members[i], state = casterChecks[i];
+      let on;
+      if (actor) {
+        on = actor.inside && shown(source) && source.material.visible;
+      } else if (batched === 'static') {
+        on = shown(source, hidden);
+      } else if (batched) {
+        on = shown(source, hidden) && batched.some(s => s.visible && s.material.visible && (s.layers.isEnabled(0) || s.layers.isEnabled(5)));
+      } else {
+        on = shown(source, hidden) && source.material.visible && (source.layers.isEnabled(0) || source.layers.isEnabled(5));
+      }
       if (on) source.updateWorldMatrix(true, false);
-      const version = source.geometry.attributes.position.version;
+      const version = batched ? 0 : source.geometry.attributes.position.version;
       if (state.on !== on || (on && (!state.matrix.equals(source.matrixWorld) || state.version !== version))) {
         changed = true;
         if (!actor) geomChanged = true;
@@ -450,7 +561,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
       if (on) {
         state.matrix.copy(source.matrixWorld);
         proxy.matrixWorld.copy(state.matrix);
-        if (source.isSkinnedMesh) {
+        if (!batched && source.isSkinnedMesh) {
           actor.posing = true;
           proxy.bindMode = source.bindMode;
           proxy.bindMatrix.copy(source.bindMatrix);

@@ -907,7 +907,7 @@ function matchGround(center) {
       // smoothstep 下界 ≥ 上界时 GLSL 未定义，D3D 上远离湖的地方整片 = 1 → 小屋旁满地灰椭圆绿圈（第二轮的 bug）
       float lk = shoreK(vGPos - uLake.xy, uLake), lw = 1.0 - smoothstep(0.995, 1.045 + 0.02 * nz, lk);
       float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); // 按原地面亮度换成褐色再压暗（湖边地面已被上面压到 55%，给绝对色会比草地还亮）
-      diffuseColor.rgb = mix(diffuseColor.rgb, gl * vec3(0.95, 0.75, 0.5) * mix(0.75, 0.45, smoothstep(1.03, 0.99, lk)), lw);`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, gl * vec3(0.95, 0.75, 0.5) * mix(0.45, 0.75, smoothstep(0.99, 1.03, lk)), lw);`);
     sh.uniforms.uLake = { value: new THREE.Vector3(...(WATER.lake || [1e6, 1e6, 1])) };
     sh.fragmentShader = 'uniform sampler2D uGrass;\nuniform sampler2D uNear;\nuniform vec2 uCenter;\nuniform vec2 uHalf;\nuniform vec2 uX;\nuniform vec3 uLake;\n' + SHORE_GLSL + sh.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.45, lw); // 湿泥反一点光');
@@ -1065,11 +1065,17 @@ float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     uDockLanPow: { value: 0.0 },
     uDockOrigin: { value: new THREE.Vector2(1e6, 1e6) },
     uDockDir: { value: new THREE.Vector2(1.0, 0.0) },
+    ...(hqRequested ? {
+      uLakeMirror: { value: null },
+      uLakeMirrorProj: { value: new THREE.Matrix4() },
+      uLakeMirrorReady: { value: 0.0 },
+      uClearAir: { value: 0.0 },
+    } : {}),
   };
   water.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, water.userData.u);
     s.vertexShader = 'varying vec3 vWP;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s.fragmentShader = `varying vec3 vWP; uniform float uT, uRain, uDockLanPow; uniform vec3 uLake, uHor, uTop, uDockLanPos; uniform vec2 uDockOrigin, uDockDir;
+    s.fragmentShader = `varying vec3 vWP; uniform float uT, uRain, uDockLanPow; uniform vec3 uLake, uHor, uTop, uDockLanPos; uniform vec2 uDockOrigin, uDockDir;${hqRequested ? ' uniform float uLakeMirrorReady, uClearAir; uniform sampler2D uLakeMirror; uniform mat4 uLakeMirrorProj;' : ''}
 ${SHORE_GLSL}float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y); }
@@ -1094,7 +1100,7 @@ float wH(vec2 p) {
   float mid   = 0.042 * wNoise(r2 * vec2(1.05, 2.15) - uT * vec2(0.22, 0.30));
   float fine  = 0.022 * wNoise(r1 * vec2(2.8, 5.6) + uT * vec2(-0.45, 0.36));
   float micro = 0.011 * wNoise(r2 * vec2(6.5, 12.5) + uT * vec2(0.55, -0.48));
-  return swell + mid + fine + micro;
+  return swell + mid + ${hqRequested ? 'fine * .84 + micro * .43' : 'fine + micro'};
 }
 vec2 rainRipples(vec2 p, float t) {
   vec2 g = vec2(0.0);
@@ -1122,42 +1128,45 @@ vec2 rainRipples(vec2 p, float t) {
   float h0 = wH(vWP.xz), hx = wH(vWP.xz + vec2(eps, 0.0)), hz = wH(vWP.xz + vec2(0.0, eps));
   vec2 rRip = uRain > 0.04 ? rainRipples(vWP.xz, uT) * clamp(uRain, 0.0, 1.0) * 0.18 : vec2(0.0);
   vec3 wSurfN = normalize(vec3(-(hx - h0) / eps * wAmp + rRip.x, 1.0, -(hz - h0) / eps * wAmp + rRip.y));
+  ${hqRequested ? `// Resolved capillary slopes perturb both the mirror lookup and the grazing Fresnel term.
+  float capFade = 1.0 - smoothstep(0.018, 0.095, max(length(dFdx(vWP)),length(dFdy(vWP))));
+  vec2 cap = vec2(wNoise(wRot1*vec2(8.,18.) + uT*vec2(.47,-.82)),
+                  wNoise(wRot2*vec2(13.,7.) - uT*vec2(.56,.13))) - .5;
+  wSurfN = normalize(wSurfN + vec3(cap.x,0.,cap.y)*(.079*capFade));` : ''}
   normal = normalize((viewMatrix * vec4(wSurfN, 0.0)).xyz);`)
-      .replace('#include <fog_fragment>', `{ float k = shoreK(vWP.xz - uLake.xy, uLake), inL = 1.0 - step(1.08, k);
-    // 1. Deep ink-green lake body & rich dark tea-amber shallow pebbled bed (zero washed-out grey!)
-    float shoreShallow = inL * smoothstep(0.76, 0.992, k);
-    float veryShallow = inL * smoothstep(0.91, 0.998, k);
-    vec3 deepWater = vec3(0.003, 0.007, 0.006);
-    vec3 teaShore = vec3(0.015, 0.011, 0.006);
-    vec2 refrUV = vWP.xz + wSurfN.xz * 0.20;
+      .replace('#include <opaque_fragment>', `{ float k = shoreK(vWP.xz - uLake.xy, uLake), inL = 1.0 - step(1.08, k);
+    // 1. Deep peat-teal Nordic lake body & rich translucent shallow pebbled bed (linear radiance stage!)
+    float shoreShallow = inL * smoothstep(0.72, 0.992, k);
+    float veryShallow = inL * smoothstep(0.88, 0.998, k);
+    vec3 deepWater = vec3(0.004, 0.011, 0.011);
+    vec3 teaShore = vec3(0.017, 0.015, 0.009);
+    vec2 refrUV = vWP.xz + wSurfN.xz * 0.22;
     float peb = 0.62 * wPebble(refrUV * 2.4) + 0.38 * wPebble(refrUV * 5.6 + vec2(3.1, 1.7));
     float silt = wNoise(refrUV * 0.55);
-    vec3 bedCol = mix(vec3(0.007, 0.005, 0.003), vec3(0.032, 0.025, 0.015), clamp(peb * (0.55 + 0.55 * silt), 0.0, 1.0));
+    vec3 bedCol = mix(vec3(0.007, 0.006, 0.004), vec3(0.036, 0.030, 0.019), clamp(peb * (0.55 + 0.55 * silt), 0.0, 1.0));
     vec3 waterBody = mix(deepWater, teaShore, shoreShallow);
-    waterBody = mix(waterBody, bedCol, veryShallow * 0.72);
+    waterBody = mix(waterBody, bedCol, veryShallow * 0.78);
 
-    // 2. Restrained Nordic mirror Fresnel reflection: deep velvet-dark from above, subtle fine wavelets at grazing angles
+    // 2. Optical Fresnel reflection: real Desktop HQ planar reflection when active, analytical fallback otherwise
     vec3 viewW = normalize(cameraPosition - vWP);
     vec3 reflW = reflect(-viewW, wSurfN);
     float reflY = clamp(reflW.y, 0.0, 1.0);
     float ndotv = clamp(dot(wSurfN, viewW), 0.0, 1.0);
-    float fr = 0.025 + 0.85 * pow(1.0 - ndotv, 4.6);
-    // Gentle directional sky-cloud modulation without noisy speckling
+    float fr = 0.03 + 0.88 * pow(1.0 - ndotv, 4.2);
     vec2 skyProj = reflW.xz / max(reflY + 0.25, 0.25);
     float cloudVar = 0.55 + 0.45 * wNoise(skyProj * 0.95 + vec2(uT * 0.006, 0.0));
     float waveMod = 0.72 + 0.42 * smoothstep(0.25, 0.75, cloudVar);
-    vec3 skyRefl = mix(uHor * 0.44, uTop * 0.58, pow(reflY, 0.65)) * waveMod;
+    vec3 skyRefl = mix(uHor * 0.46, uTop * 0.60, pow(reflY, 0.65)) * waveMod;
 
-    // Reflected dark spruce treeline along shoreline
     float az = atan(reflW.z, reflW.x);
     float treeCrown = 0.20 + 0.14 * wNoise(vec2(az * 12.0, 1.3)) + 0.07 * wNoise(vec2(az * 32.0, 4.7));
     float shoreProx = inL * smoothstep(0.38, 0.95, k);
     float towardShore = clamp(dot(normalize(vWP.xz - uLake.xy), normalize(reflW.xz + vec2(1e-4))), 0.0, 1.0);
     float treeReflMask = clamp(shoreProx * (0.52 + 0.58 * towardShore), 0.0, 1.0) * (1.0 - smoothstep(treeCrown * 0.5, treeCrown * 1.15, reflY));
-    vec3 spruceReflCol = vec3(0.005, 0.010, 0.008) * (0.78 + 0.44 * wNoise(vWP.xz * 1.6));
+    vec3 spruceReflCol = vec3(0.005, 0.011, 0.009) * (0.78 + 0.44 * wNoise(vWP.xz * 1.6));
     vec3 envRefl = mix(skyRefl, spruceReflCol, treeReflMask * 0.92);
 
-    // 3. Analytical dark contact reflections beneath the enlarged B3 pier & 6.8m workboat!
+    // 3. Analytical contact occlusion beneath pier & boat + real-time HQ planar lake mirror
     vec2 dRel = vWP.xz - uDockOrigin;
     float dAl = dot(dRel, uDockDir);
     float dCr = -dRel.x * uDockDir.y + dRel.y * uDockDir.x;
@@ -1170,11 +1179,34 @@ vec2 rainRipples(vec2 p, float t) {
     vec2 bLocal = vec2((rAl - 10.35) / 4.0, (rCr - 4.42) / 1.65);
     float inBoat = 1.0 - smoothstep(0.55, 1.25, length(bLocal));
     float dockShadowRefl = clamp(max(max(inPier1, inPier2), max(inPier3, inBoat)), 0.0, 1.0);
-    envRefl = mix(envRefl, vec3(0.004, 0.005, 0.004), dockShadowRefl * 0.88);
-    waterBody *= mix(1.0, 0.32, dockShadowRefl * 0.88);
 
-    // Pure physical Fresnel blend (zero unphysical speckle from aerial angles!)
-    gl_FragColor.rgb = mix(waterBody + gl_FragColor.rgb * 0.16, envRefl, clamp(fr * 0.86 * (1.0 - veryShallow * 0.36), 0.04, 0.86));
+    float planarUsed = 0.0;${hqRequested ? `
+    float lakeDist = distance(cameraPosition,vWP);
+    float shallows = smoothstep(.76,.94,k)*inL*(1.-smoothstep(.30,.78,fr));
+    vec3 gravel = mix(vec3(.004,.007,.006),vec3(.098,.09,.061),peb*peb*(.62+.64*silt));
+    waterBody = mix(waterBody,mix(vec3(.002,.014,.018),gravel,shallows),inL);
+    fr *= 1. - .26 * shallows;
+    if (uLakeMirrorReady > 0.5) {
+      vec4 lmp = uLakeMirrorProj * vec4(vWP, 1.0);
+      if (lmp.w > 0.05) {
+        vec2 luv = lmp.xy / lmp.w * 0.5 + 0.5;
+        float distK = clamp(24.0 / max(lmp.w, 6.0), 0.35, 1.35);
+        luv += vec2(wSurfN.x * 0.048, wSurfN.z * 0.062) * distK;
+        vec2 edge = min(luv, 1.0 - luv);
+        float eMask = smoothstep(0.0, 0.045, min(edge.x, edge.y));
+        if (eMask > 0.001) {
+          vec3 planarCol = texture2D(uLakeMirror, clamp(luv, vec2(0.002), vec2(0.998))).rgb;
+          // Ripples reflect the sky sharply at grazing angles, leaving the near bed visible.
+          envRefl = mix(envRefl, planarCol * mix(.48,.94,smoothstep(10.,54.,lakeDist)), eMask * .96);
+          planarUsed = eMask;
+        }
+      }
+    }
+    envRefl *= mix(vec3(1.),vec3(.84,.995,1.06),inL * uClearAir);` : ''}
+    envRefl = mix(envRefl, vec3(0.004, 0.006, 0.005), dockShadowRefl * mix(0.86, 0.28, planarUsed));
+    waterBody *= mix(1.0, 0.34, dockShadowRefl * 0.85);
+
+    outgoingLight = mix(waterBody + outgoingLight * 0.14, envRefl, clamp(fr * mix(0.84, 0.92, planarUsed) * (1.0 - veryShallow * 0.44), 0.05, 0.90));
 
     // 4. Dock 2700K storm lantern shimmering broken golden reflection ribbons on ripples
     if (uDockLanPow > 0.005) {
@@ -1184,21 +1216,29 @@ vec2 rainRipples(vec2 p, float t) {
         vec3 lDirW = toLanW / max(ld, 0.05);
         vec3 hW = normalize(lDirW + viewW);
         vec3 ripN = normalize(vec3(wSurfN.x * 1.45, wSurfN.y, wSurfN.z * 1.45));
-        float wSpec = pow(max(0.0, dot(ripN, hW)), 64.0) * 2.1 + pow(max(0.0, dot(ripN, hW)), 18.0) * 0.30;
-        float shimmer = 0.40 + 0.60 * wNoise(vWP.xz * 7.2 + vec2(uT * 0.72, -uT * 0.52));
+        float wSpec = pow(max(0.0, dot(ripN, hW)), 68.0) * 2.3 + pow(max(0.0, dot(ripN, hW)), 20.0) * 0.32;
+        float shimmer = 0.38 + 0.62 * wNoise(vWP.xz * 7.5 + vec2(uT * 0.72, -uT * 0.52));
         float att = (1.0 / (1.0 + 0.08 * ld * ld)) * (1.0 - smoothstep(14.0, 28.0, ld));
-        gl_FragColor.rgb += vec3(1.0, 0.56, 0.18) * uDockLanPow * att * (wSpec * shimmer * 1.65 + 0.016 * (1.0 - smoothstep(0.0, 4.2, ld)));
+        outgoingLight += vec3(1.0, 0.56, 0.18) * uDockLanPow * att * (wSpec * shimmer * 1.55 + 0.015 * (1.0 - smoothstep(0.0, 4.2, ld)));
       }
     }
-    // 5. Crisp dark wet waterline & keep shallow water opaque until the final ~1.2m shore lip
-    gl_FragColor.rgb *= mix(1.0, 0.42, inL * smoothstep(0.965, 1.0, k));
-    gl_FragColor.a = mix(1.0, 0.08, inL * smoothstep(0.986, 1.001, k));
+    ${hqRequested ? `float glint = smoothstep(.041,.121,viewW.y-ndotv) * capFade;
+    outgoingLight += uHor * glint * (.012+.042*fr) * (1.-dockShadowRefl) * uClearAir;
+    outgoingLight *= 1. - .72*dockShadowRefl;
+    // Resolve the far surface to the same radiance as sky and analytic fog, including corner rays.
+    float horizonFade = uClearAir * inL * smoothstep(38.,105.,lakeDist)
+                      * (1.-smoothstep(.10,.28,viewW.y));
+    outgoingLight = mix(outgoingLight,uHor,horizonFade);` : ''}
+    // 5. Crisp dark wet waterline & keep shallow water translucent along the final shore lip
+    outgoingLight *= mix(1.0, 0.44, inL * smoothstep(0.962, 1.0, k)${hqRequested ? ' * (1.-horizonFade)' : ''});
+    diffuseColor.a = mix(1.0, 0.08, inL * smoothstep(0.986, 1.001, k));
   }
-#include <fog_fragment>`);
+#include <opaque_fragment>`);
   };
   for (let i = 0; i <= 240; i++) { const a = i / 240 * Math.PI * 2, r = lr * shoreR(a); sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r * 1.35, Math.sin(a) * r * 0.85); }
   const lake = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), water);
   lake.position.set(lx, P.y + 0.01, lz); lake.name = 'lake'; scene.add(lake);
+  WATER.lakeMesh = lake;
   // 浮冰（2026-10-31）：只在暴雪天出现；3 种不规则多边形冰片（挤出 0.18m），每块绕自己的起点慢慢漂、慢慢转。挂在湖下面，湖跟着世界平移
   { const rand = rng(91), mat = new THREE.MeshStandardMaterial({ color: '#dfe7ec', roughness: 0.55, flatShading: true, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }) /* 水面自带 -3/-6 的偏移，冰要更靠前才不被水盖住 */, ims = [];
     for (let g = 0; g < 3; g++) { const n = 5 + g * 2, sp = new THREE.Shape();
@@ -1221,7 +1261,7 @@ vec2 rainRipples(vec2 p, float t) {
     const inLake = (x, z) => { const u = (x - lx) / 1.35, v = -(z - lz) / 0.85, a = Math.atan2(v, u); return Math.hypot(u, v) < lr * shoreR(a); };
     let ts = 0; while (ts < 80 && !inLake(p0.x + d.x * ts, p0.y + d.y * ts)) ts += 0.25;
     const wy = P.y + 0.01;
-    WATER.dockSys = buildDockB3({ scene, renderer, p0, d, ts, wy, DW: woodMats(), cover, shoreR, lakeInfo: [lx, lz, lr], OUTDOOR, WATER });
+    WATER.dockSys = buildDockB3({ scene, renderer, hqRequested, p0, d, ts, wy, DW: woodMats(), cover, shoreR, lakeInfo: [lx, lz, lr], OUTDOOR, WATER });
     // Share live lantern & dock footprint uniforms with lake water shader for crisp contact reflections
     WATER.mat.userData.u.uDockLanPos = WATER.dockSys.sharedU.uDockLanPos;
     WATER.mat.userData.u.uDockLanPow = WATER.dockSys.sharedU.uDockLanPow;
@@ -2904,21 +2944,27 @@ loader.load('cabin.glb', async (gltf) => {
   T('setup');
   const bedReady = messyBed().catch(console.error); // 第 2 天起的乱床，也要在预热前到齐
   const peopleReady = loadPeople().catch(console.error); // 和种树一起加载，预热前要到齐（材质一起编译）
+  const hqPreload = (hqRequested && roofWx.fit && yardMaterials) ? (async () => {
+    const [graphics, treesMod] = await Promise.all([
+      import('./js/hq-render.js').catch(error => { console.warn('Desktop HQ modules unavailable', error); return null; }),
+      import('./js/hq-trees.js').catch(error => { console.warn('Desktop spruce unavailable', error); return null; }),
+    ]);
+    const preloaded = graphics?.preloadHQ ? graphics.preloadHQ() : null;
+    return { graphics, treesMod, preloaded };
+  })() : null;
   await yieldFrame();
   // 树种好再揭开加载页、开始开场动画，免得飞行中树一棵棵冒出来
   plantForest(center, ground.position.y).catch(console.error).then(clearOrbitView).then(() => { brookWire(); FLOOR_U.uFloor.value = floorMap(); makeFogWalls(); if (x3.pending) { x3.pending = false; worldSetup(); applyX(); } gearRestore(); }).then(() => Promise.all([peopleReady, bedReady])).finally(async () => { // 地面雪坑图等树都定下来（删掉挡视线的）再画
     T('forest'); audioPreload(); // 模型下完了、网络闲着：趁编译着色器把声音文件先下好
-    if (hqRequested && roofWx.fit && yardMaterials) {
-      const graphics = await import('./js/hq-render.js')
-        .catch(error => { console.warn('Desktop HQ modules unavailable', error); return null; });
+    if (hqPreload) {
+      const { graphics, treesMod, preloaded } = await hqPreload;
       if (graphics) {
         hq = await graphics.createHQ({ model, ground, layers, toggles, people, cameraHiddenNoren: () => norenOff,
-          outdoor: [ground, ...OUTDOOR, ...(x3.ground || [])], shiftOutdoor: OUTDOOR, receivers: yardMaterials });
-        if (hq) {
+          outdoor: [ground, ...OUTDOOR, ...(x3.ground || [])], shiftOutdoor: OUTDOOR, receivers: yardMaterials, water: WATER, preloaded });
+        if (hq && treesMod) {
           try {
-            const { installHQTrees } = await import('./js/hq-trees.js');
             const liveParts = (await Promise.all(TREE_URLS.slice(0, 3).map(loadTree))).flat();
-            const spruce = installHQTrees(scene, liveParts, cover.uSnow, () => {
+            const spruce = treesMod.installHQTrees(scene, liveParts, cover.uSnow, () => {
               NEAR_T.x = Infinity;
               nearTrunks(performance.now());
               volfog.sunDirty = true;
@@ -3003,7 +3049,8 @@ function mergeSubtree(name, roots) {
   for (const r of roots) r.traverse((o) => {
     if (!o.isMesh) return;
     const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    // GLTFLoader separates materials with COLOR_0. Preserve linear Cycles AO through merging.
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     const list = buckets.get(o.material) || [];
@@ -4897,21 +4944,21 @@ function pathAt(s) { // 小路上离院子边 s 米处：[位置, 右手方向]
   return [p.clone(), new THREE.Vector3(-t.z, 0, t.x)];
 }
 function d2Mat(color, map) { return new THREE.MeshStandardMaterial({ color, map: map || null, roughness: 0.95 }); }
-// 第 1 夜书记员睡在阁楼，第 2 天起床是乱的。bed/messy-bed.glb 是 Blender 布料模拟的结果（tools/promo/bed_sim.py、bed_export.py），褶皱暗部烘在顶点色里。
+// 第 2 天起换成布料模拟的乱床。桌面 HQ 用 ../blender/scripts/loft_bed.py 的原密度网格，其余用 bed_export.py 的减面版。
 // 直接换掉原来被褥那一块网格的几何体：高亮、点选、藏图层照旧。颜色乘进顶点色，三块布只用一个材质
 async function messyBed() {
   if (game.day < 2) return;
-  const src = (await loader.loadAsync('bed/messy-bed.glb')).scene; let lin = null;
+  const src = (await loader.loadAsync(hqRequested ? 'props/bed_quilt_used.glb' : 'bed/messy-bed.glb')).scene; let lin = null;
   layers.get('loft_bed').traverse((o) => { if (o.isMesh && o.material.name === 'loft_bedding_linen_natural') lin = o; });
   if (!lin) return;
-  const TINT = { sheet: [1, 0.97, 0.9], quilt: [0.56, 0.4, 0.3], pillow: [1, 0.96, 0.88] }, parts = [];
+  const TINT = { sheet: [0.82, 0.81, 0.78], quilt: [0.20, 0.25, 0.24], lining: [0.71, 0.66, 0.58], pillow: [0.90, 0.89, 0.85] }, parts = [];
   src.updateMatrixWorld(true); lin.updateMatrixWorld(true);
   src.traverse((o) => { if (!o.isMesh) return;
     const a = o.geometry.attributes, t = TINT[o.material.name] || [1, 1, 1], c = new Float32Array(a.position.count * 3), g = new THREE.BufferGeometry();
     for (let i = 0; i < a.position.count; i++) { c[i * 3] = a.color.getX(i) * t[0]; c[i * 3 + 1] = a.color.getY(i) * t[1]; c[i * 3 + 2] = a.color.getZ(i) * t[2]; }
     g.setAttribute('position', a.position); g.setAttribute('normal', a.normal); g.setAttribute('uv', a.uv); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setIndex(o.geometry.index);
     if (hqRequested) {
-      const role = { sheet: 0, quilt: 0.5, pillow: 1 }[o.material.name] ?? 0;
+      const role = { sheet: 0, lining: 0, quilt: 0.5, pillow: 1 }[o.material.name] ?? 0;
       g.setAttribute('clothRole', new THREE.BufferAttribute(new Float32Array(a.position.count).fill(role), 1));
     }
     parts.push(g.applyMatrix4(o.matrixWorld)); });
@@ -6564,14 +6611,14 @@ function upgradeProps2D() { // 升级墙上挂毯（林间小溪手工织锦）�
   swapFabric('living_rug', (n) => n === 'living_rug_lodge_1405x1126', 'textures/props/fabric_living_rug.webp', { planarXZ: true, roughness: 0.94 });
   swapFabric('loft_rug', (n) => n === 'loft_rug_kilim_muted', 'textures/props/fabric_loft_rug.webp', { planarXZ: true, roughness: 0.95 });
   swapFabric('living_sofa', (n) => /^(living_lodge_cushion_soft|living_sofa_linen_red_xstrong_dark)$/.test(n), 'textures/props/fabric_sofa_cushion.webp', { repeat: [3.2, 3.2], roughness: 0.90 });
-  swapFabric('loft_bed', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_loft_quilt.webp', { repeat: [2.2, 2.2], roughness: 0.92 });
+  swapFabric('loft_bed', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [2.6, 2.6], roughness: 0.92 });
   swapFabric('loft_bed', (n) => n === 'loft_mattress_linen_red', 'textures/props/fabric_towel_linen.webp', { repeat: [3.2, 3.2], color: 0xa8645a, roughness: 0.92 });
   swapFabric('loft_rocking_chair', (n) => n === 'loft_mattress_linen_red', 'textures/props/fabric_sofa_cushion.webp', { repeat: [2.4, 2.4], color: 0xc2988c, roughness: 0.90 });
   swapFabric('entry_coat', (n) => n === 'coat_gabardine_khaki', 'textures/props/fabric_greatcoat_wool.webp', { repeat: [1, 1], boxUV: 4.5, color: 0xd0be9e, roughness: 0.90 });
   swapFabric('entry_towel_rack', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [2.5, 2.5], roughness: 0.92 });
   swapFabric('loft_hanging_towel', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [2.5, 2.5], roughness: 0.92 });
-  swapFabric('wall_dish_rack_towels', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [1, 1], boxUV: 3.5, roughness: 0.92 });
-  swapFabric('wall_dish_rack_towels', (n) => n === 'kitchen_towel_faded_red', 'textures/props/fabric_towel_linen.webp', { repeat: [1, 1], boxUV: 3.5, color: 0x9b4d42, roughness: 0.92 });
+  swapFabric('wall_dish_rack_towels', (n) => n === 'loft_bedding_linen_natural', 'textures/props/fabric_towel_linen.webp', { repeat: [1.5, 1.5], roughness: 0.92 });
+  swapFabric('wall_dish_rack_towels', (n) => n === 'kitchen_towel_faded_red', 'textures/props/fabric_towel_linen.webp', { repeat: [1.5, 1.5], color: 0xae5548, roughness: 0.92 });
   for (const bk of ['living_bookcase', 'living_bookcase_books_1', 'living_bookcase_books_2', 'living_bookcase_books_3', 'living_bookcase_books_4']) {
     swapFabric(bk, (n) => /^living_book_m_/.test(n), 'textures/props/bookshelf_spines.webp', { repeat: [1.5, 1.5], tintKeep: true, roughness: 0.72 });
   }

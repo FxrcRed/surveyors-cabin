@@ -92,9 +92,13 @@ function enhanceDockMaterial(mat, key, sharedU, {
   deckGloss = 0.72,
   shelterMask = false,
 } = {}) {
-  mat.customProgramCacheKey = () => 'dock-b3v2-' + key;
+  const dkP1 = new THREE.Vector4(waterline, moss, 1.0 - wetDark, snowAmt);
+  const dkP2 = new THREE.Vector4(wetRough, deckGloss, shelterMask ? 1.0 : 0.0, 0.0);
+  mat.customProgramCacheKey = () => 'dock-b3v2-shared';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, sharedU);
+    sh.uniforms.uDkP1 = { value: dkP1 };
+    sh.uniforms.uDkP2 = { value: dkP2 };
     sh.vertexShader = 'varying vec3 vDkW, vDkN;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -111,6 +115,7 @@ function enhanceDockMaterial(mat, key, sharedU, {
     );
     sh.fragmentShader = `uniform float uWaterY, uSnow, uWet, uDockLanPow;
 uniform vec3 uDockLanPos, uDockShelterMin, uDockShelterMax;
+uniform vec4 uDkP1, uDkP2;
 varying vec3 vDkW, vDkN;
 float dkH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float dkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -122,14 +127,14 @@ float dkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         float hAbove = vDkW.y - uWaterY;
         float wn = dkN(vDkW.xz * 2.2 + vec2(vDkW.y * 3.1, 0.0));
         float wn2 = dkN(vDkW.xz * 0.55 + vec2(1.7, 4.3));
-        float wetBand = ${waterline.toFixed(2)} * (1.0 - smoothstep(-0.08, 0.44 + 0.14 * wn, hAbove));
+        float wetBand = uDkP1.x * (1.0 - smoothstep(-0.08, 0.44 + 0.14 * wn, hAbove));
         float dampPatch = smoothstep(0.35, 0.85, wn2) * mix(0.28, 0.62, uWet) * smoothstep(0.45, 0.9, dwn.y);
-        diffuseColor.rgb *= mix(1.0, ${(1.0 - wetDark).toFixed(2)}, clamp(wetBand + dampPatch * 0.42, 0.0, 0.82));
-        float mossZone = ${moss.toFixed(2)} * (1.0 - smoothstep(0.02, 0.28 + 0.12 * wn, abs(hAbove - 0.09))) * smoothstep(0.30, 0.76, wn) * (1.0 - smoothstep(0.15, 0.55, uSnow));
+        diffuseColor.rgb *= mix(1.0, uDkP1.z, clamp(wetBand + dampPatch * 0.42, 0.0, 0.82));
+        float mossZone = uDkP1.y * (1.0 - smoothstep(0.02, 0.28 + 0.12 * wn, abs(hAbove - 0.09))) * smoothstep(0.30, 0.76, wn) * (1.0 - smoothstep(0.15, 0.55, uSnow));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.068, 0.028), mossZone * 0.75);
-        float underRoof = ${shelterMask ? 'step(uDockShelterMin.x, vDkW.x) * step(vDkW.x, uDockShelterMax.x) * step(uDockShelterMin.z, vDkW.z) * step(vDkW.z, uDockShelterMax.z) * step(vDkW.y, uDockShelterMax.y)' : '0.0'};
+        float underRoof = uDkP2.z * step(uDockShelterMin.x, vDkW.x) * step(vDkW.x, uDockShelterMax.x) * step(uDockShelterMin.z, vDkW.z) * step(vDkW.z, uDockShelterMax.z) * step(vDkW.y, uDockShelterMax.y);
         float snNoise = dkN(vDkW.xz * 5.2 + vDkW.y * 2.5);
-        float snCap = ${snowAmt.toFixed(2)} * (1.0 - underRoof * 0.92) * uSnow * smoothstep(0.46, 0.78, dwn.y + 0.18 * (snNoise - 0.5));
+        float snCap = uDkP1.w * (1.0 - underRoof * 0.92) * uSnow * smoothstep(0.46, 0.78, dwn.y + 0.18 * (snNoise - 0.5));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.80, 0.86), snCap * 0.88);
       }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -137,9 +142,9 @@ float dkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         vec3 dwnR = normalize(vDkN);
         float hAboveR = vDkW.y - uWaterY;
         float wnR = dkN(vDkW.xz * 1.45);
-        float wetBandR = ${waterline.toFixed(2)} * (1.0 - smoothstep(-0.08, 0.42 + 0.12 * wnR, hAboveR));
-        float deckSheen = ${deckGloss.toFixed(2)} * smoothstep(0.55, 0.95, dwnR.y) * mix(0.42, 0.88, uWet) * (0.35 + 0.65 * wnR);
-        roughnessFactor = mix(roughnessFactor, ${wetRough.toFixed(2)}, clamp(max(wetBandR * 0.88, deckSheen), 0.0, 0.90));
+        float wetBandR = uDkP1.x * (1.0 - smoothstep(-0.08, 0.42 + 0.12 * wnR, hAboveR));
+        float deckSheen = uDkP2.y * smoothstep(0.55, 0.95, dwnR.y) * mix(0.42, 0.88, uWet) * (0.35 + 0.65 * wnR);
+        roughnessFactor = mix(roughnessFactor, uDkP2.x, clamp(max(wetBandR * 0.88, deckSheen), 0.0, 0.90));
         roughnessFactor = mix(roughnessFactor, 0.88, uSnow * smoothstep(0.55, 0.85, dwnR.y));
       }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -152,7 +157,7 @@ float dkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
           vec3 lDir = toLan / max(dist, 0.05);
           vec3 wN = normalize(vDkN);
           float ndl = max(0.0, dot(wN, lDir) * 0.78 + 0.22);
-          vec3 warmCol = vec3(1.0, 0.52, 0.16) * (uDockLanPow * atten * fade * 2.35);
+          vec3 warmCol = vec3(1.0, 0.54, 0.17) * (uDockLanPow * atten * fade * 2.85);
           reflectedLight.directDiffuse += material.diffuseColor * warmCol * ndl;
           vec3 vDir = normalize(cameraPosition - vDkW);
           vec3 halfV = normalize(lDir + vDir);
@@ -206,12 +211,12 @@ float bkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         float hAbove = vBkW.y - uWaterY;
         float mn = 0.6 * bkN(vBkW.xz * 1.45 + vBkW.y * 1.1) + 0.4 * bkN(vBkW.xz * 3.8);
         float wetRim = 1.0 - smoothstep(-0.04, 0.30 + 0.10 * mn, hAbove);
-        // Dark slick wet stone near lake water, brighter weathered granite crown above
-        diffuseColor.rgb *= mix(1.08, 0.34, clamp(wetRim + uWet * 0.22, 0.0, 0.76));
-        // Natural boreal olive-moss cap on upper boulder faces (strong readable contrast like B3!)
-        float mossCap = smoothstep(0.38, 0.80, n.y + 0.24 * (mn - 0.5)) * smoothstep(0.24, 0.72, mn) * smoothstep(0.08, 0.26, hAbove) * (1.0 - smoothstep(0.12, 0.55, uSnow));
-        vec3 mossCol = mix(vec3(0.072, 0.098, 0.036), vec3(0.135, 0.165, 0.058), mn);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mossCol, mossCap * 0.78);
+        // Dark slick wet stone near lake water, richly contrasted weathered granite crown above
+        diffuseColor.rgb *= mix(0.92, 0.24, clamp(wetRim + uWet * 0.26, 0.0, 0.82));
+        // Natural boreal olive-moss cap on upper boulder faces (rich velvety dark moss contrast like S4!)
+        float mossCap = smoothstep(0.34, 0.78, n.y + 0.26 * (mn - 0.5)) * smoothstep(0.22, 0.70, mn) * smoothstep(0.06, 0.24, hAbove) * (1.0 - smoothstep(0.12, 0.55, uSnow));
+        vec3 mossCol = mix(vec3(0.048, 0.068, 0.024), vec3(0.105, 0.132, 0.044), mn);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mossCol, mossCap * 0.82);
         // Snow dusting in winter
         float snCap = uSnow * smoothstep(0.48, 0.82, n.y + 0.15 * (mn - 0.5)) * smoothstep(0.04, 0.18, hAbove);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.81, 0.87), snCap * 0.85);
@@ -221,7 +226,7 @@ float bkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         vec3 nR = normalize(vBkN);
         float hAboveR = vBkW.y - uWaterY;
         float wetRimR = 1.0 - smoothstep(-0.04, 0.28, hAboveR);
-        roughnessFactor = mix(roughnessFactor, 0.16, wetRimR * 0.90);
+        roughnessFactor = mix(roughnessFactor, 0.13, wetRimR * 0.92);
         roughnessFactor = mix(roughnessFactor, 0.88, uSnow * smoothstep(0.5, 0.85, nR.y));
       }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -270,6 +275,7 @@ function makeLanternHalo() {
 export function buildDockB3({
   scene,
   renderer,
+  hqRequested,
   p0,
   d,
   ts,
@@ -395,7 +401,7 @@ export function buildDockB3({
     roughnessMap: boatTex.rough,
     roughness: 0.80,
     metalness: 0.02,
-    color: 0xded0bc,
+    color: hqRequested ? 0xf1e8dc : 0xded0bc,
     side: THREE.DoubleSide,
   }), 'boat-hull', sharedU, { waterline: 1.0, moss: 0.55, wetDark: 0.48, snowAmt: 0.55, wetRough: 0.20, deckGloss: 0.45, shelterMask: false });
 
@@ -404,15 +410,19 @@ export function buildDockB3({
     normalMap: boatTex.nor,
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughness: 0.82,
-    color: 0xcab79e,
+    color: hqRequested ? 0xfff6e8 : 0xcab79e,
   }), 'boat-trim', sharedU, { waterline: 0.65, moss: 0.2, wetDark: 0.36, snowAmt: 0.75, wetRough: 0.26, deckGloss: 0.42, shelterMask: false });
 
   const oarMat = enhanceDockMaterial(new THREE.MeshStandardMaterial({
     map: planksTex.diff,
     roughness: 0.80,
-    color: 0xe8d9bc,
+    color: hqRequested ? 0xfff9e9 : 0xe8d9bc,
   }), 'oars', sharedU, { waterline: 0.0, moss: 0.0, wetDark: 0.20, snowAmt: 0.5, wetRough: 0.36, deckGloss: 0.32, shelterMask: false });
 
+  if (hqRequested) {
+    boatTrimMat.color.multiplyScalar(1.64);
+    oarMat.color.multiplyScalar(1.92);
+  }
   const boulderMat = makeBoulderMaterial(boulderTex, sharedU);
 
   const planks = [], logs = [], logCaps = [], roofGeos = [], crateGeos = [], ironGeos = [], ropeGeos = [];
@@ -922,20 +932,39 @@ export function buildDockB3({
   };
 
   const moorings = [
-    { px: 5.25, pz: 2.16, topY: deckY + 0.84, r: 0.15, bPt: boatToDock(-HL * 0.90, HT + 0.14, -0.45) },
-    { px: 14.6, pz: 2.16, topY: deckY + 0.76, r: 0.14, bPt: boatToDock(HL * 0.94, HT + 0.34, 0.0) },
+    { px: 5.25, pz: 2.16, topY: deckY + 0.84, r: 0.15, bLocal: new THREE.Vector3(-HL * 0.90, HT + 0.14, -0.45), sag: 0.26 },
+    { px: 14.6, pz: 2.16, topY: deckY + 0.76, r: 0.14, bLocal: new THREE.Vector3(HL * 0.94, HT + 0.34, 0.0), sag: 0.22 },
   ];
   for (const mr of moorings) {
     addPostCoils(mr.px, mr.pz, mr.topY, mr.r, 4);
-    const a = new THREE.Vector3(mr.px, mr.topY - 0.18, mr.pz);
-    const b = mr.bPt;
-    const mid = a.clone().lerp(b, 0.5);
-    mid.y = Math.min(a.y, b.y) - 0.24;
-    const q1 = a.clone().lerp(mid, 0.5); q1.y -= 0.08;
-    const q2 = b.clone().lerp(mid, 0.5); q2.y -= 0.08;
-    ropeGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, q1, mid, q2, b]), 20, 0.019, 6));
   }
   addPostCoils(10.0, 2.16, deckY + 0.55, 0.14, 3);
+
+  // Live catenary mooring rope builder: updates in-place as the boat gently heaves & rolls (zero per-frame GC).
+  const ROPE_SEGS = 18, ROPE_SIDES = 6, ROPE_RAD = 0.019;
+  function makeLiveRope(mat) {
+    const verts = (ROPE_SEGS + 1) * ROPE_SIDES;
+    const pos = new Float32Array(verts * 3);
+    const nor = new Float32Array(verts * 3);
+    const idx = [];
+    for (let i = 0; i < ROPE_SEGS; i++) {
+      for (let s = 0; s < ROPE_SIDES; s++) {
+        const a = i * ROPE_SIDES + s;
+        const b = i * ROPE_SIDES + ((s + 1) % ROPE_SIDES);
+        const c = (i + 1) * ROPE_SIDES + s;
+        const d = (i + 1) * ROPE_SIDES + ((s + 1) % ROPE_SIDES);
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    return mesh;
+  }
 
   for (const [gs, mat, useCol] of [
     [planks, plankMat, true],
@@ -952,11 +981,24 @@ export function buildDockB3({
     dock.add(mesh);
   }
 
+  const liveRopes = moorings.map(mr => {
+    const mesh = makeLiveRope(ropeMat);
+    dock.add(mesh);
+    return {
+      mesh,
+      aLocal: new THREE.Vector3(mr.px, mr.topY - 0.18, mr.pz),
+      bLocal: mr.bLocal,
+      sag: mr.sag,
+    };
+  });
+
   scene.add(dock);
   dock.updateMatrixWorld(true);
-  boat.position.copy(boatLocalPos).applyMatrix4(dock.matrixWorld);
-  boat.position.y = wy - WATERLINE_LOCAL;
-  boat.rotation.y = dock.rotation.y + boatLocalYaw;
+  const boatBasePos = boatLocalPos.clone().applyMatrix4(dock.matrixWorld);
+  boatBasePos.y = wy - WATERLINE_LOCAL;
+  const boatBaseYaw = dock.rotation.y + boatLocalYaw;
+  boat.position.copy(boatBasePos);
+  boat.rotation.y = boatBaseYaw;
   scene.add(boat);
 
   // =========================================================================
@@ -977,15 +1019,15 @@ export function buildDockB3({
   const dummy = new THREE.Object3D();
   const tmpCol = new THREE.Color();
 
-  const pushBoulder = (wx, wyPos, wz, sx, sy, sz, yaw = R() * 6.28, rx = 0, rz = 0, tintHex = null) => {
-    const idx = Math.floor(R() * 3);
+  const pushBoulder = (wx, wyPos, wz, sx, sy, sz, yaw = R() * 6.28, rx = 0, rz = 0, tintHex = null, rng = R) => {
+    const idx = Math.floor(rng() * 3);
     dummy.position.set(wx, wyPos, wz);
     dummy.rotation.set(rx, yaw, rz);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     bMatrices[idx].push(dummy.matrix.clone());
     if (tintHex != null) tmpCol.setHex(tintHex);
-    else tmpCol.setHSL(0.08 + R() * 0.05, 0.05 + R() * 0.08, 0.80 + R() * 0.20, THREE.SRGBColorSpace);
+    else tmpCol.setHSL(0.08 + rng() * 0.05, 0.05 + rng() * 0.08, 0.80 + rng() * 0.20, THREE.SRGBColorSpace);
     bColors[idx].push(tmpCol.clone());
   };
 
@@ -1055,6 +1097,23 @@ export function buildDockB3({
     pushBoulder(wp.x, yPos, wp.z, sz * (0.85 + R() * 0.5), sy, sz * (0.85 + R() * 0.5), R() * 6.28, (R() - 0.5) * 0.28, (R() - 0.5) * 0.28);
   }
 
+  // Continue the broken granite outcrops inland behind the reeds. Reuse the three
+  // existing instance batches and keep the seeded reed/fern layout unchanged.
+  if (hqRequested) {
+    const bankRng = makeRng(643);
+    for (const [cx, cz] of [[-5, -19], [1, -24], [-6, -28], [5, -33], [-2, -37], [11, -42]]) {
+      for (let j = 0; j < 4; j++) {
+        const wp = dockToWorld(cx + (bankRng() - 0.5) * 3.8, wy, cz + (bankRng() - 0.5) * 2.4);
+        const k = lakeKAt(wp.x, wp.z);
+        if (k < 1.01 || k > 1.3) continue;
+        const size = j === 0 ? 0.85 + 0.5 * bankRng() : 0.25 + 0.46 * bankRng();
+        const height = size * (0.48 + 0.31 * bankRng());
+        pushBoulder(wp.x, wy - 0.18 * height, wp.z, size, height, 0.78 * size,
+          bankRng() * Math.PI, 0.26 * (bankRng() - 0.5), 0.26 * (bankRng() - 0.5), null, bankRng);
+      }
+    }
+  }
+
   for (let idx = 0; idx < 3; idx++) {
     const mats = bMatrices[idx];
     if (!mats.length) continue;
@@ -1070,29 +1129,43 @@ export function buildDockB3({
     shoreGroup.add(im);
   }
 
-  // D. Clustered lakeside reeds + lush shore sedge/fern clumps around boulder coves
+  // D. Organic 3-segment arching northern sedge/rush tufts with real blended normals (no flat triangular cards!)
   const makeBladeTuft = (nb, wBase, leanMin, leanMax, hMin, hMax) => {
     const g = new THREE.BufferGeometry();
     const tp = [], tc = [], tn = [];
     for (let b = 0; b < nb; b++) {
-      const a = (b / nb) * Math.PI * 2 + hash01(b * 3.7) * 0.65;
+      const a = (b / nb) * Math.PI * 2 + hash01(b * 3.7) * 0.72;
       const lean = leanMin + (leanMax - leanMin) * hash01(b * 5.3);
       const h = hMin + (hMax - hMin) * hash01(b * 1.9);
+      const w0 = wBase * (0.72 + 0.52 * hash01(b * 7.1));
+      const offR = 0.02 + 0.09 * hash01(b * 11.3);
       const cx = Math.cos(a), sz = Math.sin(a);
-      const mx = cx * lean * 0.45, my = h * 0.55, mz = sz * lean * 0.45;
-      const tx = cx * lean, ty = h, tz = sz * lean;
+      const sx = -sz, sZ = cx; // blade width axis
+      const bx = cx * offR, bz = sz * offR;
+      // 3-segment arching curve with natural droop near tip
+      const p0x = bx, p0y = 0, p0z = bz;
+      const p1x = bx + cx * lean * 0.22, p1y = h * 0.36, p1z = bz + sz * lean * 0.22;
+      const p2x = bx + cx * lean * 0.58, p2y = h * 0.72, p2z = bz + sz * lean * 0.58;
+      const p3x = bx + cx * lean * 1.05, p3y = h * 0.94, p3z = bz + sz * lean * 1.05;
+      const w1 = w0 * 0.78, w2 = w0 * 0.44;
+      const pushQuad = (ax, ay, az, wa, bx2, by2, bz2, wb, ca, cb, nx, ny, nz) => {
+        tp.push(
+          ax - sx * wa, ay, az - sZ * wa,  ax + sx * wa, ay, az + sZ * wa,  bx2 + sx * wb, by2, bz2 + sZ * wb,
+          ax - sx * wa, ay, az - sZ * wa,  bx2 + sx * wb, by2, bz2 + sZ * wb,  bx2 - sx * wb, by2, bz2 - sZ * wb
+        );
+        tc.push(ca, ca, ca, ca, ca, ca, cb, cb, cb, ca, ca, ca, cb, cb, cb, cb, cb, cb);
+        for (let v = 0; v < 6; v++) tn.push(nx, ny, nz);
+      };
+      // Blended outward+upward normals so light wraps naturally around each tuft
+      const n1l = Math.hypot(cx * 0.65, 0.76, sz * 0.65);
+      const n2l = Math.hypot(cx * 0.48, 0.88, sz * 0.48);
+      pushQuad(p0x, p0y, p0z, w0, p1x, p1y, p1z, w1, 0.16, 0.46, cx * 0.65 / n1l, 0.76 / n1l, sz * 0.65 / n1l);
+      pushQuad(p1x, p1y, p1z, w1, p2x, p2y, p2z, w2, 0.46, 0.80, cx * 0.48 / n2l, 0.88 / n2l, sz * 0.48 / n2l);
       tp.push(
-        -sz * wBase, 0, cx * wBase,   sz * wBase, 0, -cx * wBase,   mx + sz * wBase * 0.6, my, mz - cx * wBase * 0.6,
-        -sz * wBase, 0, cx * wBase,   mx + sz * wBase * 0.6, my, mz - cx * wBase * 0.6,   mx - sz * wBase * 0.6, my, mz + cx * wBase * 0.6,
-        mx - sz * wBase * 0.6, my, mz + cx * wBase * 0.6,   mx + sz * wBase * 0.6, my, mz - cx * wBase * 0.6,   tx, ty, tz
+        p2x - sx * w2, p2y, p2z - sZ * w2,  p2x + sx * w2, p2y, p2z + sZ * w2,  p3x, p3y, p3z
       );
-      const c0 = 0.26, c1 = 0.72, c2 = 1.0;
-      tc.push(
-        c0, c0, c0, c0, c0, c0, c1, c1, c1,
-        c0, c0, c0, c1, c1, c1, c1, c1, c1,
-        c1, c1, c1, c1, c1, c1, c2, c2, c2
-      );
-      for (let v = 0; v < 9; v++) tn.push(0, 1, 0);
+      tc.push(0.80, 0.80, 0.80, 0.80, 0.80, 0.80, 1.0, 1.0, 1.0);
+      for (let v = 0; v < 3; v++) tn.push(cx * 0.25, 0.96, sz * 0.25);
     }
     g.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3));
@@ -1102,7 +1175,7 @@ export function buildDockB3({
 
   const reedMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.90,
+    roughness: 0.86,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
@@ -1143,8 +1216,8 @@ export function buildDockB3({
       dummy.scale.set(r.w, r.h, r.w);
       dummy.updateMatrix();
       reedIm.setMatrixAt(i, dummy.matrix);
-      if (R() < 0.32) tmpCol.setHSL(0.19 + R() * 0.05, 0.28 + R() * 0.10, 0.24 + R() * 0.09, THREE.SRGBColorSpace);
-      else tmpCol.setHSL(0.11 + R() * 0.04, 0.32 + R() * 0.12, 0.32 + R() * 0.11, THREE.SRGBColorSpace);
+      if (R() < 0.42) tmpCol.setHSL(0.21 + R() * 0.06, 0.26 + R() * 0.12, 0.16 + R() * 0.08, THREE.SRGBColorSpace);
+      else tmpCol.setHSL(0.10 + R() * 0.04, 0.34 + R() * 0.12, 0.22 + R() * 0.09, THREE.SRGBColorSpace);
       reedIm.setColorAt(i, tmpCol);
     }
     reedIm.instanceMatrix.needsUpdate = true;
@@ -1202,6 +1275,13 @@ export function buildDockB3({
   };
 
   const wA = new THREE.Vector3(), wB = new THREE.Vector3();
+  const dockInv = new THREE.Matrix4();
+  const rEndW = new THREE.Vector3(), rEndL = new THREE.Vector3();
+  const rPt = new THREE.Vector3(), rNext = new THREE.Vector3(), rTan = new THREE.Vector3();
+  const rSide = new THREE.Vector3(), rUp = new THREE.Vector3(), rWorldUp = new THREE.Vector3(0, 1, 0);
+  const boatCurPos = new THREE.Vector3();
+  let lastRopeT = -999;
+
   function update(nowSec, nightK = 0.3) {
     dock.updateMatrixWorld(false);
     sharedU.uDockOrigin.value.set(dock.position.x, dock.position.z);
@@ -1217,6 +1297,66 @@ export function buildDockB3({
     haloSprite.material.opacity = THREE.MathUtils.clamp(0.45 + 0.42 * nightK, 0.35, 0.90) * flick;
     const hs = (1.1 + 0.45 * nightK) * (0.97 + 0.04 * flick);
     haloSprite.scale.set(hs, hs, 1.0);
+
+    // Constrained Nordic lake micro-buoyancy (cm-scale heave + gentle pitch/roll synced with time)
+    const heave = 0.015 * Math.sin(nowSec * 1.15) + 0.008 * Math.sin(nowSec * 1.92 + 1.3);
+    const pitch = 0.0065 * Math.sin(nowSec * 0.94 + 0.6);
+    const roll = 0.0135 * Math.sin(nowSec * 1.38 + 2.1) + 0.005 * Math.cos(nowSec * 2.15);
+    const yawSway = 0.0035 * Math.sin(nowSec * 0.62);
+    boatCurPos.copy(boatLocalPos).applyMatrix4(dock.matrixWorld);
+    boat.position.set(boatCurPos.x, wy - WATERLINE_LOCAL + heave, boatCurPos.z);
+    boat.rotation.set(pitch, dock.rotation.y + boatLocalYaw + yawSway, roll);
+
+    // Update live catenary mooring ropes between dock bollards and moving boat tie-points
+    if (Math.abs(nowSec - lastRopeT) > 0.025) {
+      lastRopeT = nowSec;
+      boat.updateMatrixWorld(true);
+      dockInv.copy(dock.matrixWorld).invert();
+      for (const lr of liveRopes) {
+        rEndW.copy(lr.bLocal).applyMatrix4(boat.matrixWorld);
+        rEndL.copy(rEndW).applyMatrix4(dockInv);
+        const posArr = lr.mesh.geometry.attributes.position.array;
+        const norArr = lr.mesh.geometry.attributes.normal.array;
+        const slack = Math.max(0.10, lr.sag - heave * 0.8);
+        for (let i = 0; i <= ROPE_SEGS; i++) {
+          const t = i / ROPE_SEGS;
+          const sagY = 4.0 * t * (1.0 - t) * slack;
+          rPt.lerpVectors(lr.aLocal, rEndL, t);
+          rPt.y -= sagY;
+          const t2 = Math.min(1.0, (i + 0.5) / ROPE_SEGS);
+          rNext.lerpVectors(lr.aLocal, rEndL, t2);
+          rNext.y -= 4.0 * t2 * (1.0 - t2) * slack;
+          if (i === ROPE_SEGS) {
+            const t0 = (i - 0.5) / ROPE_SEGS;
+            rNext.lerpVectors(lr.aLocal, rEndL, t0);
+            rNext.y -= 4.0 * t0 * (1.0 - t0) * slack;
+            rTan.subVectors(rPt, rNext).normalize();
+          } else {
+            rTan.subVectors(rNext, rPt).normalize();
+          }
+          rSide.crossVectors(rTan, rWorldUp);
+          if (rSide.lengthSq() < 1e-4) rSide.set(1, 0, 0);
+          else rSide.normalize();
+          rUp.crossVectors(rSide, rTan).normalize();
+          for (let s = 0; s < ROPE_SIDES; s++) {
+            const ang = (s / ROPE_SIDES) * Math.PI * 2;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            const nx = rSide.x * ca + rUp.x * sa;
+            const ny = rSide.y * ca + rUp.y * sa;
+            const nz = rSide.z * ca + rUp.z * sa;
+            const o = (i * ROPE_SIDES + s) * 3;
+            posArr[o] = rPt.x + nx * ROPE_RAD;
+            posArr[o + 1] = rPt.y + ny * ROPE_RAD;
+            posArr[o + 2] = rPt.z + nz * ROPE_RAD;
+            norArr[o] = nx;
+            norArr[o + 1] = ny;
+            norArr[o + 2] = nz;
+          }
+        }
+        lr.mesh.geometry.attributes.position.needsUpdate = true;
+        lr.mesh.geometry.attributes.normal.needsUpdate = true;
+      }
+    }
   }
 
   update(0, 0.3);

@@ -71,11 +71,18 @@ void main(){ float z0 = lin(texture(tDepth, vUv).r); vec4 s = texture(tFog, vUv)
 // 合成：画面已是显示值（sRGB），转回线性 × 透过率 + 色调映射过的散射光，再转回 sRGB；按深度升采样，雾不渗到树干边上
 const compositeFragment = (hdr) => `precision highp float; uniform sampler2D tColor, tFog, tDepth; uniform vec2 uFogSize, uClip; varying vec2 vUv;
 float lin(float z){ return uClip.x * uClip.y / (uClip.y - z * (uClip.y - uClip.x)); }
+${hdr ? 'uniform float uClearAir;' : ''}
 vec3 srgbDec(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 void main(){ vec3 c = ${hdr ? 'texture(tColor, vUv).rgb' : 'srgbDec(texture(tColor, vUv).rgb)'};
   vec2 p = vUv * uFogSize - 0.5, f = fract(p), b = (floor(p) + 0.5) / uFogSize, s = 1.0 / uFogSize; float z0 = lin(texture(tDepth, vUv).r); vec4 F = vec4(0.0); float W = 0.0;
   for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec2 u = b + s * vec2(x, y); float zz = lin(texture(tDepth, u).r), w = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y) / (0.02 + abs(z0 - zz) / (0.1 + z0 * 0.05)); F += texture(tFog, u) * w; W += w; }
-  F /= W; gl_FragColor = vec4(${hdr ? 'c * F.a + F.rgb' : 'min(c * F.a + toneMapping(F.rgb), vec3(1.0))'}, 1.0);
+  F /= W;
+  ${hdr ? `// Fade the integrated optical depth, not the scene. Stop adding scatter once
+  // analytic fog already resolves to the horizon, including sky pixels.
+  float midBand = smoothstep(38.0, 79.0, z0) * (1.0 - smoothstep(79.0, 116.0, z0));
+  float weight = mix(1.0, midBand * 0.65, uClearAir);
+  gl_FragColor = vec4(mix(c, c * F.a + F.rgb, weight), 1.0);` :
+  'gl_FragColor = vec4(min(c * F.a + toneMapping(F.rgb), vec3(1.0)), 1.0);'}
   ${hdr ? '' : `
   #include <colorspace_fragment>
   gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0; // ±0.5/255 抖动，雾的渐变不出色带
@@ -120,7 +127,9 @@ function noise3D(N) { // 可平铺的四层 3D Perlin 梯度噪声：彻底消�
 function build(hdr) {
   const fs = (name, fragmentShader, uniforms, extra = {}) => new THREE.ShaderMaterial({ name, vertexShader: FS_VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...extra });
   march = TIERS.map((t) => fs('volfog-march', FOG_FRAG, U, { defines: { STEPS: t.steps } }));
-  blurM = fs('volfog-blur', BLUR_FRAG, blurU); compM = fs('volfog-comp', compositeFragment(hdr), compU, { toneMapped: !hdr }); // toneMapped：要 toneMapping() 这个函数（散射光自己做色调映射）
+  blurM = fs('volfog-blur', BLUR_FRAG, blurU);
+  compM = fs('volfog-comp', compositeFragment(hdr), compU, { toneMapped: !hdr });
+  if (hdr) compM.uniforms.uClearAir = { value: 0 };
   fsScene = new THREE.Scene(); fsCam = new THREE.Camera(); fsTri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))); fsTri.frustumCulled = false; fsScene.add(fsTri);
   if (!hdr) {
     rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
@@ -171,11 +180,11 @@ export function volDraw(outdoors, groundY, sunD, now, force) {
 }
 
 // HDR owns the main target. When fog is inactive the caller presents its color.
-export function volDrawHDR(target, outdoors, groundY, sunD, now, force, destination, rainNight = 0) {
-  return drawSceneAndFog(outdoors, groundY, sunD, now, force, target, destination, rainNight);
+export function volDrawHDR(target, outdoors, groundY, sunD, now, force, destination, rainNight = 0, clearAir = 0, lakeMist = 0) {
+  return drawSceneAndFog(outdoors, groundY, sunD, now, force, target, destination, rainNight, clearAir, lakeMist);
 }
 
-function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination = null, rainNight = 0) {
+function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination = null, rainNight = 0, clearAir = 0, lakeMist = 0) {
   const far = scene.fog ? scene.fog.far : 1e9;
   let k = 0;
   if (volfog.on && volfog.tier < 2 && (outdoors || force)) {
@@ -197,6 +206,12 @@ function drawSceneAndFog(outdoors, groundY, sunD, now, force, hdr, destination =
   U.uSunDir.value.copy(sunD); U.uBase.value = groundY - 0.3; U.uT.value = now / 1000; U.uD.value = 0.032 * k; U.uW.value = 0.085 * k;
   U.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity * 1.4 * sstep(-0.02, 0.08, sunD.y)); U.uAmb.value.copy(hemi.color).multiplyScalar(hemi.intensity * 0.45);
   if (hdr) {
+    compM.uniforms.uClearAir.value = clearAir;
+    // Open water was accumulating a second opaque veil in front of the analytic treeline.
+    U.uD.value *= 1 - .93 * lakeMist;
+    U.uW.value *= 1 - .97 * lakeMist;
+    U.uAmb.value.lerp(scene.fog.color, 0.92 * clearAir);
+    U.uSunC.value.multiplyScalar(1 - 0.9 * clearAir);
     const denseFog = 1 - sstep(24, 72, far);
     const mist = (1 - sstep(70, 110, far)) * (1 - rainNight);
     U.uMax.value = THREE.MathUtils.lerp(Math.min(100, Math.max(24, far * 1.25)), 100, rainNight);

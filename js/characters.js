@@ -131,6 +131,12 @@ function clerkLook(root) {
       if (o.material.roughnessMap) { o.material.roughness = 1.0; } else { o.material.roughness = 0.58; }
       return;
     }
+    if (m0.userData?.hqCloth || (/^MI_Peasant/.test(m0.name) && m0.roughnessMap)) {
+      o.material = m0.clone();
+      o.material.roughness = 1.0;
+      o.material.metalness = 0.0;
+      return;
+    }
     if (!C || !m0.map) return;
     const k = C.tone.join() + C.all; if (!cloth.has(k)) cloth.set(k, clerkCloth(m0.map.image, C)); // 上衣、手臂同一套参数，共用一张画好的
     const m = o.material = m0.clone(); if (C.name) m.name = C.name;
@@ -778,6 +784,24 @@ function deskFix(p) {
     x.addScaledVector(y, -x.dot(y)).normalize(); if (s === 'r') x.negate();
     _dkm.makeBasis(x, y, _dk[2].crossVectors(x, y));
     const W = _dk[3].fromArray(F.tip || F.wrist);
+    if (s === 'r') {
+      // Subtle organic line-by-line cursive handwriting motion with smooth lifted carriage return
+      const wt = performance.now() * 0.001;
+      const linePhase = (wt * 0.22) % 1.0;
+      const lineIdx = Math.floor(wt * 0.22) % 5;
+      const nextIdx = (lineIdx + 1) % 5;
+      const inRet = linePhase >= 0.84;
+      const retT = inRet ? (linePhase - 0.84) / 0.16 : 0;
+      const retSmooth = retT * retT * (3 - 2 * retT);
+      const writing = inRet ? (1 - retSmooth) : (linePhase / 0.84);
+      const stroke = inRet ? 0 : Math.sin(wt * 14.5) * 0.0045 + Math.sin(wt * 23.0) * 0.0022;
+      const sweep = (writing - 0.5) * 0.068; // left-to-right across notebook page
+      const rowCur = (lineIdx - 2) * 0.016, rowNext = (nextIdx - 2) * 0.016;
+      const rowOff = inRet ? rowCur + (rowNext - rowCur) * retSmooth : rowCur;
+      W.x -= sweep;
+      W.z += rowOff + stroke;
+      W.y += inRet ? 0.008 * Math.sin(retT * Math.PI) : 0;
+    }
     if (s === 'r' && d.penTip) W.sub(_dk[4].fromArray(d.penTip).applyMatrix4(_dkm)); // 笔尖落点 → 手腕位置
     R.localToWorld(W);
     const qh = new THREE.Quaternion().setFromRotationMatrix(_dkm).premultiply(rq);

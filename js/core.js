@@ -42,34 +42,39 @@ scene.background = new THREE.Color(0xcfd8dc);
 export const roomEnvironment = (() => {
   const generator = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0d0a08);
-  // Warm dark-timber Nordic cabin IBL (replaces sterile white photo-studio RoomEnvironment)
+  envScene.background = new THREE.Color(0x141210);
+  // Balanced Nordic timber cabin IBL: warm dark cedar box + 2700K ceiling + hearth glow + cool northern doorway sky.
   const box = new THREE.Mesh(
     new THREE.BoxGeometry(10, 6, 10),
-    new THREE.MeshBasicMaterial({ color: 0x1a130d, side: THREE.BackSide })
+    new THREE.MeshBasicMaterial({ color: 0x261f18, side: THREE.BackSide })
   );
   envScene.add(box);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(10, 10),
-    new THREE.MeshBasicMaterial({ color: 0x110c09 })
+    new THREE.MeshBasicMaterial({ color: 0x17130f })
   );
   floor.rotation.x = -Math.PI / 2; floor.position.y = -2.95; envScene.add(floor);
   const warmLamp1 = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.6, 2.6),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 0.72, 0.36) })
+    new THREE.PlaneGeometry(3.0, 3.0),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.08, 0.88, 0.66) })
   );
-  warmLamp1.position.set(1.5, 2.6, -1.2); warmLamp1.rotation.x = Math.PI / 2; envScene.add(warmLamp1);
+  warmLamp1.position.set(1.4, 2.6, -1.0); warmLamp1.rotation.x = Math.PI / 2; envScene.add(warmLamp1);
   const warmHearth = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.0, 1.8),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.30, 0.62, 0.24) })
+    new THREE.PlaneGeometry(2.2, 2.0),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.38, 0.72, 0.30) })
   );
   warmHearth.position.set(2.8, -0.8, -2.5); warmHearth.lookAt(0, 0, 0); envScene.add(warmHearth);
   const coolDoor = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.4, 2.6),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.26, 0.31, 0.36) })
+    new THREE.PlaneGeometry(2.2, 3.2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.74, 0.86) })
   );
-  coolDoor.position.set(0, -0.2, 4.9); coolDoor.rotation.y = Math.PI; envScene.add(coolDoor);
-  const texture = generator.fromScene(envScene, 0.12).texture;
+  coolDoor.position.set(-1.6, 0.1, 4.9); coolDoor.rotation.y = Math.PI; envScene.add(coolDoor);
+  const coolSide = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.4, 2.8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.50, 0.58) })
+  );
+  coolSide.position.set(-4.9, 0.2, 1.2); coolSide.rotation.y = Math.PI / 2; envScene.add(coolSide);
+  const texture = generator.fromScene(envScene, 0.04).texture;
   envScene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
   generator.dispose();
   return texture;
