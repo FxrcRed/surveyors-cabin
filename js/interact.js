@@ -194,13 +194,13 @@ const toggles = new Map(); // 图层名 → { on, k(动画进度 0→1), apply(k
 const lampLights = [], spareLights = [];
 function trackLight(light) {
   lampLights.push(light);
-  const s = new THREE.PointLight(0, 0, 0.01, 2); s.visible = false; s.position.set(0, -500, 0); scene.add(s); spareLights.push(s);
+  const s = new THREE.PointLight(0, 0, 0.01, 2); s.layers.disableAll(); s.position.set(0, -500, 0); scene.add(s); spareLights.push(s);
 }
 const _lp = new THREE.Vector3();
 scene.onBeforeRender = () => {
   let n = 0;
   for (const l of lampLights) { let o = l.parent; while (o && o.visible) o = o.parent; if (o) n++; } // 一路往上都 visible 才算数
-  for (let i = 0; i < spareLights.length; i++) spareLights[i].visible = i < n;
+  for (let i = 0; i < spareLights.length; i++) spareLights[i].layers.mask = i < n ? 1 : 0;
   roomU.y = lampLights.some((l) => l.intensity > 0) ? 1 : 0;
   const fr = indoorU.uFillR.value; fr.fill(0);
   for (const l of lampLights) {
@@ -751,7 +751,15 @@ function setupRocker() {
 const _rk = { T: new THREE.Matrix4(), R: new THREE.Matrix4(), M: new THREE.Matrix4(), inv: new THREE.Matrix4(), n: new THREE.Vector3(), q: new THREE.Quaternion() };
 function updateRocker(dt) {
   const rider = [...shared.people.values()].find((q) => q.ride && !q.tasks.length);
-  if (!rocker.g || (rocker.t > 12 && !rider)) return;
+  if (!rocker.g) return;
+  if (rocker.back) {
+    const b = rocker.back, target = rider ? 0 : 1;
+    b.k += (target - b.k) * (1 - Math.exp(-dt * 7));
+    if (Math.abs(target - b.k) < .001) b.k = target;
+    b.cushion.scale.z = 1 + .09 * b.k;
+    b.cushion.position.z = -b.z * .09 * b.k;
+  }
+  if (rocker.t > 12 && !rider && !rocker.th) return;
   rocker.t += dt; if (!rider && !shared.x3.on) shared.shadowDirty = true; // 有人坐着的轻摇不重画阴影（否则一直每帧重画阴影图）
   const { at, dir, R, period, decay } = ROCKER, t = rocker.t;
   if (rider) { rocker.rt = (rocker.rt || 0) + dt; rocker.t = 13; } // 有人坐着：慢慢地一直摇（人走了就停，下次点再摇）
@@ -787,22 +795,63 @@ function updateToggles() {
 }
 
 // —— 炉火：火苗一跳一跳（自发光、点光源按噪声闪，火苗网格轻微缩放抖动），点一下熄灭/燃起；燃着时烟囱口冒烟 ——
-// 火苗绕炉膛底部中心 FIRE_BASE 缩放（网格要直接挂在图层下，点选靠 parent.name，不能加中间组）；烟从烟囱帽下沿 SMOKE_AT 出来（从 glb 量的）
-const FIRE_BASE = [1.4, 0.53, -1.39], FIRE_LIGHT = [1.4, 0.62, -1.3], SMOKE_AT = [2.42, 3.42, -1.52];
+const FIRE_LIGHT = [1.4, 0.62, -1.3], SMOKE_AT = [2.42, 3.42, -1.52];
 const fire = { k: 1, smoke: 1, t: 0, light: null, mats: [], meshes: [], door: 1 }; // door = 炉门开度（1 开 0 关）
 // 炉火点光源不投影，炉门关着也从铸铁炉身四面照出去 → 按炉门开度调强度，关着只留熏黑玻璃透出的一点（STOVE_GLASS）
 const STOVE_GLASS = 0.07;
 const SMOKE_N = 180, SMOKE_LIFE = 9.5;
 const smokeU = { uTime: { value: 0 }, uWind: { value: 0 }, uAmt: { value: 1 }, uScale: { value: 1 }, uColor: { value: new THREE.Color() },
   uFogN: { value: 30 }, uFogF: { value: 160 }, uFogC: { value: new THREE.Color() } }; // 自定义着色器不吃 scene.fog，雾自己算
+// Preserve each tongue's own root before material merging. Offset lobes share the root and bend independently.
+export function flameGeometry(g) {
+  g.computeBoundingBox();
+  const b = g.boundingBox, p = g.attributes.position, c = b.getCenter(new THREE.Vector3());
+  const shape = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) shape.set([c.x, b.min.y, c.z, (p.getY(i) - b.min.y) / Math.max(0.001, b.max.y - b.min.y)], i * 4);
+  g.setAttribute('flameRoot', new THREE.BufferAttribute(shape, 4));
+}
+const flameMotion = { value: new THREE.Vector2() };
+export function bindFlames() {
+  for (const mat of fire.mats) {
+    const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + ':flame-motion';
+    mat.onBeforeCompile = function (sh, renderer) {
+      before.call(this, sh, renderer);
+      sh.uniforms.uFireMotion = flameMotion;
+      sh.vertexShader = `attribute vec4 flameRoot;
+uniform vec2 uFireMotion;
+` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ft = uFireMotion.x, fh = flameRoot.w;
+        float ph = dot(flameRoot.xz, vec2(43., 27.));
+        float bend = smoothstep(.16,1.,fh);
+        float pulse = sin(7.2*ft + ph - 3.1*fh) + .48*sin(13.7*ft - ph);
+        float rise = (.32+.68*uFireMotion.y)*(.90+.14*pulse);
+        transformed.y = flameRoot.y + (position.y-flameRoot.y)*rise;
+        transformed.xz += bend * rise * vec2(.018*pulse, .014*cos(9.1*ft+ph-4.*fh));
+        #ifdef FIRE_LOBE
+          float fork = .5 + .5*sin(ft*8.4-ph);
+          transformed.xz = mix(flameRoot.xz, transformed.xz, .56);
+          transformed.x += bend*(.021+.017*fork)*sign(cos(ph));
+          transformed.y = mix(flameRoot.y, transformed.y, .36+.54*fork);
+        #endif`);
+    };
+  }
+}
 function setupFire() {
   const g = shared.layers.get('stove_fire');
   if (g) {
-    const P = g.worldToLocal(new THREE.Vector3(...FIRE_BASE)), clones = new Map();
-    for (const m of g.children) if (m.isMesh) {
+    const clones = new Map();
+    for (const m of [...g.children]) if (m.isMesh) {
       if (!clones.has(m.material)) { const c = m.material.clone(); c.userData.base = { e: c.emissive.getHex() ? c.emissive.clone() : c.color.clone(), ei: c.emissive.getHex() ? c.emissiveIntensity : 0.4, col: c.color.clone() }; clones.set(m.material, c); } // Rhino 导出的火苗没有自发光：拿底色当发光色
       m.material = clones.get(m.material);
-      fire.meshes.push({ m, p0: m.position.clone(), s0: m.scale.clone(), P, ph: Math.random() * 10 });
+      fire.meshes.push(m);
+      if (m.material.name === 'stove_fire_mid') {
+        const lobe = new THREE.Mesh(m.geometry, m.material.clone());
+        lobe.material.defines = { ...lobe.material.defines, FIRE_LOBE: 1 };
+        lobe.material.userData.base = m.material.userData.base;
+        lobe.raycast = () => {};
+        g.add(lobe); fire.meshes.push(lobe); clones.set(lobe.material, lobe.material);
+      }
     }
     fire.mats = [...clones.values()];
     fire.light = new THREE.PointLight(0xff8a3c, 0, 4.5, 2);
@@ -906,12 +955,8 @@ function updateFire(dt) {
     m.color.copy(b.col).multiplyScalar(0.15 + 0.85 * k);
   }
   if (fire.embers) fire.embers.color.copy(ASH_GRAY).lerp(fire.emberCol, k);
-  for (const f of fire.meshes) { // 绕炉膛底部缩放；熄了藏起来（2026-10-21 游戏第 1 天「冷透了」：原来缩成暗红的火苗尖还看得见），点炉膛里的柴照样点得着
-    f.m.visible = !out;
-    const sy = (0.35 + 0.65 * k) * (out ? 1 : 0.85 + 0.3 * Math.sin(t * 9 + f.ph) * Math.sin(t * 5.3 + f.ph * 2)), sx = out ? 1 : 1 + 0.06 * Math.sin(t * 11 + f.ph);
-    f.m.scale.set(f.s0.x * sx, f.s0.y * sy, f.s0.z * sx);
-    f.m.position.set(f.P.x + sx * (f.p0.x - f.P.x), f.P.y + sy * (f.p0.y - f.P.y), f.P.z + sx * (f.p0.z - f.P.z));
-  }
+  flameMotion.value.set(t, k);
+  for (const mesh of fire.meshes) mesh.visible = !out;
   if (fire.sparks) { // 火星：炉门开着才冒；开关炉门、点火熄火时渐变
     const a = sparkU.uAmt.value += ((k > 0.5 ? fire.door : 0) - sparkU.uAmt.value) * Math.min(1, dt * 3);
     sparkU.uTime.value += dt; sparkU.uScale.value = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];

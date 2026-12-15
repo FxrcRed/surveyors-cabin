@@ -10,13 +10,13 @@ import { camera } from './core.js';
 import { share, shared } from './state.js';
 import { wx, cover } from './weather.js';
 import { fire } from './interact.js';
-import { sky } from './time-of-day.js';
+import { sky, wallU } from './time-of-day.js';
 import { terrain, brookAt } from './terrain.js';
 
 const LOOPS = { wind: 0.5, gale: 0.9, forest: 0.45, rain: 0.8, 'rain-window': 0.5, fire: 0.55, brook: 0.55 }; // 各路满音量
 const SHOTS = ['thunder', 'fire-light', 'door-open', 'door-close', 'drawer-open', 'drawer-close', 'stove-open', 'stove-close',
   'click', 'latch', 'creak', 'paper', 'book', 'pick', 'place', 'step-snow', 'step-ice', 'step-wood', 'step-dirt', 'step-wet'];
-let ctx = null, master, amb, outBus, outLP, musG, steps = null, muted = false;
+let ctx = null, master, amb, outBus, outLP, firePan, musG, steps = null, muted = false;
 const MUSIC_VOL = 0.6, MUSIC_FADE = 6; // 满音量（文件已统一到约 -28 LUFS，乘 0.6 后比林子低约 4dB）、淡入秒数
 const CUT_UP = 0.65, CUT_DUCK = 0.6, CUT_FADE = 1.5; // 过场（开场飞行、被带进屋、起床、结局画面）：音乐是主角，满音量 ×1.65、旁白念时只压到 0.6（平时 0.3）、1.5 秒淡入。
 // 原来过场全程有旁白，音乐一直压在 0.6 × 0.3（约 -43 LUFS，比旁白低 20dB），又要点了「进入」才下载、再淡入 6 秒，手机上等于没有（11-10 用户：过场的时候没有 bgm）
@@ -77,6 +77,7 @@ function unlock() {
   amb = ctx.createGain(); amb.connect(master); // 环境音总线：配音时压低
   outLP = ctx.createBiquadFilter(); outLP.type = 'lowpass'; outLP.frequency.value = 18000; outLP.connect(amb);
   outBus = ctx.createGain(); outBus.connect(outLP);
+  firePan = ctx.createStereoPanner(); firePan.connect(amb);
   musG = ctx.createGain(); musG.gain.value = 0; musG.connect(master);
   const mn = bgmName(), carry = readCarry();
   const morning = load(mn);
@@ -100,7 +101,7 @@ function unlock() {
     if (!b) return;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = true;
     s.loopStart = 0.06; s.loopEnd = b.duration - 0.06; // mp3 首尾有编码补的静音，跳过它才接得上
-    g.gain.value = 0; s.connect(g).connect(n === 'rain-window' || n === 'fire' ? amb : outBus);
+    g.gain.value = 0; s.connect(g).connect(n === 'fire' ? firePan : n === 'rain-window' ? amb : outBus);
     s.start(0, Math.random() * (b.duration - 0.2)); loop[n] = g; lv[n] = 0;
   });
   for (const n of SHOTS) load(n);
@@ -131,7 +132,23 @@ function play(n, vol = 1, { at = 0, dur, rate = 1, delay = 0, out } = {}) {
 const isIn = (p) => Math.abs(p.x) < 2.4 && Math.abs(p.z) < 2.4 && p.y < 7; // 同 index.html 的 outdoors()，多留 0.1m
 
 // 每帧调：dt 秒；voice = 配音正在念
-let inK = 0, duck = 1, boltSeen = -1, thunderAt = -99;
+let inK = 0, directK = 0, duck = 1, boltSeen = -1, thunderAt = -99;
+function doorSound(p) {
+  if (!wallU.x || p.y > 2.2 || p.x < -.575) return 0;
+  // Project the door centre line onto the parlour partition, using the same opening as wallPass.
+  const dz = 1.9 - p.z, hit = p.z >= .775 ? 1 : Math.min(1, Math.max(0, (p.x * 1.125 / dz - .67) / .12));
+  const d = Math.hypot(p.x, dz);
+  const opening = Math.sin(1.570796 * wallU.x);
+  return hit * opening * Math.min(1, (2.2 - p.y) * 6) / (1 + d * d * .7);
+}
+function hearthSound(p) {
+  if (!fire.light) return 0;
+  const s = fire.light.matrixWorld.elements, dx = s[12] - p.x, dy = s[13] - p.y, dz = s[14] - p.z;
+  const right = camera.matrixWorld.elements, d = Math.hypot(dx, dy, dz);
+  firePan.pan.value = .72 * (dx * right[0] + dy * right[1] + dz * right[2]) / Math.max(.4, d);
+  const loft = Math.min(1, Math.max(0, (p.y - 2.16) / .32));
+  return (1 - .65 * loft) / Math.max(1, .4 + d * .46);
+}
 export function audioTick(dt, voice, cut) { // cut：正在过场
   if (!ctx || ctx.state !== 'running') return;
   const c = wx.cur, k = Math.min(1, dt * 1.5), h = sky.hour;
@@ -140,16 +157,18 @@ export function audioTick(dt, voice, cut) { // cut：正在过场
   amb.gain.value = duck;
   mcut += ((cut ? 1 : 0) - mcut) * Math.min(1, dt * (cut ? 4 : 0.5)); // 进过场快、出过场慢慢退回平时的音量（约 4 秒）
   if (music) { mk = Math.min(1, mk + dt / (cut ? CUT_FADE : MUSIC_FADE)); mduck += ((voice ? 0.3 + (CUT_DUCK - 0.3) * mcut : 1) - mduck) * Math.min(1, dt * 3); musG.gain.value = MUSIC_VOL * (1 + CUT_UP * mcut) * mk * mk * mduck; }
-  outLP.frequency.value = 18000 * Math.pow(600 / 18000, inK); // 屋里：外面的声音只剩低频
-  outBus.gain.value = 1 - 0.55 * inK;
+  directK += (doorSound(camera.position) - directK) * Math.min(1, dt * 9);
+  const blocked = inK * (1 - directK);
+  outLP.frequency.value = 18000 * Math.pow(600 / 18000, blocked);
+  outBus.gain.value = 1 - 0.55 * blocked;
   const day = Math.min(1, Math.max(0, Math.min(h - 5, 20 - h))); // 5–6 点鸟慢慢多起来，19–20 点慢慢没了
   const goal = {
     wind: 0.3 + 0.7 * Math.min(1, c.wind / 1.5),
     gale: Math.min(1, Math.max(0, (c.wind - 1) / 8)),
     forest: day * (1 - 0.6 * c.snow) * (1 - 0.8 * c.rain) * (1 - 0.5 * Math.min(1, c.wind / 4)) * (1 - 0.6 * c.fogK), // 雾里鸟少，林子更静
     rain: c.rain,
-    'rain-window': inK * c.rain,
-    fire: inK * fire.k,
+    'rain-window': blocked * c.rain,
+    fire: inK * fire.k * hearthSound(camera.position),
     brook: brookNear(),
   };
   for (const n in loop) { lv[n] += (goal[n] - lv[n]) * k; loop[n].gain.value = lv[n] * LOOPS[n]; }

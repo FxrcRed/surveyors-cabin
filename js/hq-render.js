@@ -277,7 +277,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     uniform vec3 uLanternPos, uMistCol; uniform float uLanternPower;
     ${porchLookup}
     void main() {
-      vec3 c=texture2D(src,uv0).rgb;
+      vec4 surface=texture2D(src,uv0);
+      vec3 c=surface.rgb;
       float depthVal=texture2D(tDepth,uv0).r;
       vec4 hit=invProj*vec4(uv0*2.0-1.0,depthVal*2.0-1.0,1.0);
       vec3 o=camWorld[3].xyz, ray=mat3(camWorld)*(hit.xyz/hit.w);
@@ -340,7 +341,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
           }
         }
       }
-      gl_FragColor=vec4(c,1.);
+      gl_FragColor=vec4(c,surface.a);
     }`, { ...porch, src: source, tDepth: { value: sceneTarget.depthTexture },
       invProj: { value: camera.projectionMatrixInverse }, camWorld: { value: camera.matrixWorld },
       amount: { value: 0 }, lanternAtmo: { value: 0 }, groundMist: { value: 0 }, lakeMist: { value: 0 }, uGroundY: { value: 0 },
@@ -356,7 +357,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     uniform mat4 invProj,camWorld; uniform vec4 centers[${centers.length}]; uniform int count; uniform float weight, uTime;
     float dustHash(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
     void main(){
-      vec3 c=texture2D(src,uv0).rgb;
+      vec4 surface=texture2D(src,uv0);
+      vec3 c=surface.rgb;
       vec4 hit=invProj*vec4(uv0*2.-1.,texture2D(tDepth,uv0).r*2.-1.,1.);
       vec3 o=camWorld[3].xyz, ray=mat3(camWorld)*(hit.xyz/hit.w);
       float endT=length(ray); ray/=max(.0001,endT);
@@ -428,7 +430,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
         float mote=step(0.955,dh)*smoothstep(0.18,0.03,length(cf))*(0.45+0.55*sin(uTime*1.4+dh*31.0));
         c+=baseGlow*(1.0+mote*4.2);
       }
-      gl_FragColor=vec4(c,1.);
+      gl_FragColor=vec4(c,surface.a);
     }`, {src:source,tDepth:{value:sceneTarget.depthTexture},invProj:{value:camera.projectionMatrixInverse},
       camWorld:{value:camera.matrixWorld},centers:{value:centers},count:{value:0},weight:{value:0},uTime:{value:0}});
   const reduce = pass('bloom-down', `varying vec2 uv0; uniform sampler2D src; uniform vec2 px; uniform float extract,wetLook,camIn;
@@ -461,7 +463,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     uniform float strength,wetLook,phase,mistGrade,twilightGrade,nightBlackout,camIn,aoAmt;
     float linZ(float d){ return uClip.x * uClip.y / max(1e-5, uClip.y - d * (uClip.y - uClip.x)); }
     void main(){
-      vec3 c=texture2D(src,uv0).rgb;
+      vec4 surface=texture2D(src,uv0);
+      vec3 c=surface.rgb;
       // Project a 2–25 cm kernel in view space. Reject silhouettes and taps on the receiver plane.
       if(aoAmt > 0.01){
         float d0 = texture2D(tDepth, uv0).r;
@@ -474,22 +477,25 @@ function makePost(sceneTarget, porch, layers = new Map()) {
           if(distFade > 0.01){
             float projection = focalPx / max(z0, .08);
             float ang0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
-            float occ = 0.0;
+            float occ = 0.0, valid = 0.0;
             for(int i = 0; i < 12; i++){
+              if (i >= 5 && aoAmt <= .51) break;
               float fi = float(i);
               float a = ang0 + fi * 2.3999632;
               float r = clamp((.02 + .23 * fi*fi/121.) * projection, 1.25, 96.);
-              vec2 tapUv = clamp(uv0 + vec2(cos(a), sin(a)) * r * px, vec2(0.001), vec2(0.999));
-              float zt = linZ(texture2D(tDepth, tapUv).r);
+              vec2 tapUv = uv0 + vec2(cos(a), sin(a)) * r * px;
+              if(any(lessThan(tapUv, .5*px)) || any(greaterThan(tapUv, 1.-.5*px))) continue;
+              float tapWeight = i < 5 ? 1. : smoothstep(.51,1.,aoAmt);
+              valid += tapWeight;
+              float zt = linZ(textureLod(tDepth, tapUv, 0.).r);
               vec3 Q = vec3((tapUv-.5)/px/focalPx, -1.) * zt;
               vec3 v = Q-P;
               float len = max(.001,length(v));
               float range = 1.0 - smoothstep(.10, .29, len);
-              occ += smoothstep(.06, .58, (dot(n,v)-.0015)/len) * range;
+              occ += tapWeight * smoothstep(.06, .58, (dot(n,v)-.0015)/len) * range;
             }
-            float ao = min(.68,occ * mix(.072,.115,camIn)) * distFade * aoAmt;
-            // Only protect HDR emitters above the material highlight ceiling.
-            c *= 1. - ao * (1. - smoothstep(2.8,5.,max(c.r,max(c.g,c.b))));
+            float ao = min(.54,occ / max(valid,1.) * mix(.86,1.16,camIn)) * distFade * aoAmt;
+            c *= 1. - ao * surface.a * (1. - smoothstep(1.5,4.,max(c.r,max(c.g,c.b))));
           }
         }
       }
@@ -527,6 +533,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     renderer.render(view,eye);
   }
   const mistTint = new THREE.Color(0.96, 1.03, 1.14);
+  let aoTime = 0;
   function draw(size, tier, outdoors, now, warm, disableBloom = false, camIn = 0, groundY = 0, lakeMist = 0) {
     let input = volfog.active ? fogged : sceneTarget;
     const snowy = 1 - smooth(cover.uSnow.value, 0.02, 0.35);
@@ -538,7 +545,7 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       camera.position.distanceToSquared(porch.uLanternPos.value) < 625;
     const porchLocal = outdoors && porch.uPorchPower.value > 0.01 && amount > 0.0005 &&
       camera.position.distanceToSquared(porch.uPorchPos.value) < 625;
-    const dayFog = outdoors ? (1 - camIn) * smooth(wx.cur.fogK, 0.42, 0.85) * (porch.uMist?.value ?? 0) * (1 - 0.85 * skyU.uNight.value) : 0;
+    const dayFog = outdoors ? (1 - camIn) * smooth(wx.cur.fogK, 0.42, 0.85) * (porch.uMist?.value ?? 0) * (1 - 0.85 * wx.solarNight) : 0;
     const local = volfog.on && volfog.tier < 2 && tier < 2 && (warm || porchLocal || lanternLocal || dayFog > 0.05 || lakeMist > 0.005);
     if (local) {
       mist.uniforms.amount.value = porchLocal || warm ? amount : 0;
@@ -566,7 +573,8 @@ function makePost(sceneTarget, porch, layers = new Map()) {
       }
     }
     air.uniforms.count.value=lit;
-    if(lit){
+    // Compile the indoor pass even on a daylight start with all fixtures off.
+    if(lit || (warm && volfog.on)){
       air.uniforms.weight.value=camIn;
       air.uniforms.uTime.value=now*0.001;
       const rt=input===fogged?scattered:fogged;
@@ -597,10 +605,13 @@ function makePost(sceneTarget, porch, layers = new Map()) {
     const exterior = outdoors ? 1 - camIn : 0;
     output.uniforms.mistGrade.value = exterior * (porch.uMist?.value ?? 0);
     output.uniforms.twilightGrade.value = exterior * (porch.uTwilight?.value ?? 0);
-    output.uniforms.nightBlackout.value = exterior * smooth(skyU.uNight.value, 0.35, 0.85) * smooth(cover.uSnow.value, 0.15, 0.65);
+    output.uniforms.nightBlackout.value = exterior * smooth(wx.solarNight, 0.35, 0.85) * smooth(cover.uSnow.value, 0.15, 0.65);
     output.uniforms.phase.value = Math.floor(now * 0.024) % 128;
     output.uniforms.camIn.value = camIn;
-    output.uniforms.aoAmt.value = tier < 2 ? 1.0 : 0.0;
+    const targetAO = tier < 2 ? 1 : .5;
+    const stepAO = Math.max(0, Math.min(80, now - aoTime)) / 700;
+    aoTime = now;
+    output.uniforms.aoAmt.value += THREE.MathUtils.clamp(targetAO - output.uniforms.aoAmt.value,-stepAO,stepAO);
     output.uniforms.uClip.value.set(camera.near, camera.far);
     output.uniforms.focalPx.value = .5 * size.y * camera.projectionMatrix.elements[5];
     blit(output,input,null);
@@ -786,7 +797,9 @@ async function createHQ(options) {
   const lateOutdoor = { brook: false, bush: false, seen: new WeakSet(), lastAt: -Infinity };
   const size = new THREE.Vector2();
   const stats = { texturesReady: true, tier: 0, mirrorActive: false, mirrorWidth: 0, environmentMaterials: exterior.size, reason: 'initial' };
-  let slow = 0, lastIntensity = NaN, lastExteriorSize = -1;
+  let lastIntensity = NaN, lastExteriorSize = -1;
+  const history = [];
+  let elapsed = 0, slowCount = 0, streak = 0, stable = 0, retry = 0, cooldown = 0;
   let trees;
   function setTrees(swap) {
     trees = swap;
@@ -809,13 +822,31 @@ async function createHQ(options) {
     stats.spruceIntroBlend = Number((trees.introBlend ?? 1).toFixed(3));
   }
   function tick(dt) {
-    if (document.hidden || dt <= 0 || dt > 0.25) { slow = 0; return false; }
-    slow = dt > 0.024 ? slow + dt : Math.max(0, slow - dt * 0.5);
-    if (slow < 2.5) return dt > 0.024 && (stats.tier < 3 || (volfog.active && volfog.tier < 2));
-    slow = 0;
-    if (stats.tier < 3) { stats.tier++; stats.reason = 'HQ frame time'; }
-    else if (volfog.active && volfog.tier < 2) { volfog.tier++; stats.reason = 'fog frame time'; }
-    else return false;
+    if (document.hidden || dt <= 0 || dt > .25) {
+      history.length = elapsed = slowCount = streak = stable = 0;
+      return false;
+    }
+    retry = Math.max(0,retry-dt);
+    cooldown = Math.max(0,cooldown-dt);
+    const slow = dt > .024;
+    history.push(dt); elapsed += dt; slowCount += +slow;
+    while (elapsed - history[0] >= 2.5) {
+      const old = history.shift(); elapsed -= old; slowCount -= +(old > .024);
+    }
+    streak = slow ? streak + 1 : 0;
+    const ratio = slowCount / history.length;
+    stable = ratio < .04 && elapsed/history.length < .0185 ? stable + dt : 0;
+    const canDrop = stats.tier < 3 || (volfog.active && volfog.tier < 2);
+    if (!cooldown && elapsed >= 2.5 && ratio >= .68 && streak >= 3 && canDrop) {
+      if (stats.tier < 3) { stats.tier++; stats.reason = 'HQ frame time'; }
+      else { volfog.tier++; stats.reason = 'fog frame time'; }
+      if (retry) retry = 45;
+    } else if (!retry && stable >= 9 && (stats.tier || volfog.tier)) {
+      if (volfog.tier) volfog.tier--; else stats.tier--;
+      stats.reason = 'stable frame time'; retry = 12;
+    } else return slow && canDrop;
+    history.length = elapsed = slowCount = streak = stable = 0;
+    cooldown = 3;
     return true;
   }
   function draw(outdoors, groundY, sunD, now, { capture = false, warm = false, disableBloom = false, casterMotion = false } = {}) {

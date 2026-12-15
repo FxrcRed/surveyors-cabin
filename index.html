@@ -797,7 +797,39 @@ const cabinStart = (() => {
   "three-mesh-bvh": "./vendor/three-mesh-bvh.module.js"
 } }
 </script>
-<script type="module">
+<script>
+(() => {
+  if (!window.HTMLScriptElement?.supports?.('importmap')) return;
+  function fail(graphics) {
+    const loader = document.getElementById('loader');
+    if (loader.classList.contains('fail')) return;
+    loader.classList.add('fail');
+    for (const id of ['ldLine','ldSub','bar']) document.getElementById(id).hidden = true;
+    const message = document.getElementById('pct');
+    message.setAttribute('role','alert');
+    message.innerHTML = graphics
+      ? '<span class="en">WebGL 2 failed to start. Check hardware acceleration.</span><span class="zh">WebGL 2 没能加载。请换用新版浏览器。</span>'
+      : '<span class="en">Game scripts failed to load.</span><span class="zh">没能加载。</span>';
+    const retry = document.createElement('button');
+    retry.id = 'retryBtn';
+    retry.innerHTML = '<span class="en">Try Again</span><span class="zh">重试</span>';
+    retry.onclick = () => location.reload();
+    loader.append(retry);
+    retry.focus();
+  }
+  const error = e => {
+    if (e.target?.id === 'gameModule' || e instanceof ErrorEvent) fail(false);
+  };
+  const graphics = () => fail(true);
+  addEventListener('error', error, true);
+  addEventListener('graphicsfailure', graphics);
+  addEventListener('gameboot', () => {
+    removeEventListener('error', error, true);
+    removeEventListener('graphicsfailure', graphics);
+  }, {once:true});
+})();
+</script>
+<script type="module" id="gameModule">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -814,8 +846,9 @@ import { updateBirds } from './js/birds.js';
 import { buildDockB3 } from './js/dock.js';
 import { LOG } from './js/playlog.js';
 import { volfog, volDraw, volTick, volShift, FOG_LAYER } from './js/volfog.js';
-import { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather } from './js/weather.js';
+import { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather } from './js/weather.js';
 import { LAMPS, POWER, ELECTRIC, toggles, DOORS, swapSoftProps, splitParts, setupToggles, setupFire, setupWaterFx, toggle, fire, rocker, kettle, toggleOf, updateToggles, updateFire, updateLantern, updateRocker, updateWaterFx, updateHalos, forestBlocksRay } from './js/interact.js';
+import { flameGeometry, bindFlames } from './js/interact.js';
 import { handOpen, setOutfit, people, SEATS, wakePerson, loadPeople, seatTaken, goHome, SPOTS, routeTasks, NAV, MOODS, fpRise, sitTasks, CLIMB, moodOf, WALK_SPEED, ladderRoot, floorBelow, goTasks, nearNode, navPath, updatePeople, riseTasks, trimBack, wcDoorTasks } from './js/characters.js';
 // 模块（js/*.js）要用的主页面变量：模块里写 shared.名字，读写都直通这里（写过的才给 setter）
 share({
@@ -1203,10 +1236,12 @@ vec2 rainRipples(vec2 p, float t) {
       }
     }
     envRefl *= mix(vec3(1.),vec3(.84,.995,1.06),inL * uClearAir);` : ''}
-    envRefl = mix(envRefl, vec3(0.004, 0.006, 0.005), dockShadowRefl * mix(0.86, 0.28, planarUsed));
-    waterBody *= mix(1.0, 0.34, dockShadowRefl * 0.85);
-
     outgoingLight = mix(waterBody + outgoingLight * 0.14, envRefl, clamp(fr * mix(0.84, 0.92, planarUsed) * (1.0 - veryShallow * 0.44), 0.05, 0.90));
+    // Average 31 mm joints on 306 mm centres; soften at water depth and preserve actual planar shadow.
+    float across = mix(dAl, dCr, step(14.6, dAl));
+    float gapLight = 0.10 + 0.05 * cos(across * 20.53 + wNoise(vWP.xz * 1.4) * 3.0);
+    float coverK = max(inBoat, dockShadowRefl * (1.0 - gapLight));
+    outgoingLight *= 1.0 - coverK * mix(0.66, 0.34, planarUsed);
 
     // 4. Dock 2700K storm lantern shimmering broken golden reflection ribbons on ripples
     if (uDockLanPow > 0.005) {
@@ -1216,19 +1251,30 @@ vec2 rainRipples(vec2 p, float t) {
         vec3 lDirW = toLanW / max(ld, 0.05);
         vec3 hW = normalize(lDirW + viewW);
         vec3 ripN = normalize(vec3(wSurfN.x * 1.45, wSurfN.y, wSurfN.z * 1.45));
-        float wSpec = pow(max(0.0, dot(ripN, hW)), 68.0) * 2.3 + pow(max(0.0, dot(ripN, hW)), 20.0) * 0.32;
+        float specCos = max(0.0, dot(ripN, hW));
+        float wSpec = pow(specCos, 94.0) * 2.85 + pow(specCos, 42.0) * 0.24;
+        // Intersect the light segment with the part of the hull above water.
+        vec2 toDock = vec2(dot(toLanW.xz,uDockDir), dot(toLanW.xz,vec2(-uDockDir.y,uDockDir.x)));
+        mat2 hullSpace = mat2(.9902,.1395,-.1395,.9902);
+        vec2 relHull = (hullSpace * (vec2(dAl, dCr) - vec2(10.35,4.42))) / vec2(3.45,1.10);
+        vec2 rayHull = (hullSpace * toDock) / vec2(3.45,1.10);
+        float tHull = clamp(-dot(relHull,rayHull) / max(dot(rayHull,rayHull),.0001),0.,clamp(.60/max(toLanW.y,.01),0.,1.));
+        float hullVis = smoothstep(.88,1.08,length(relHull+tHull*rayHull));
+        float shadeVis = smoothstep(.045,.16,lDirW.y) * (1.0 - smoothstep(.89,.99,lDirW.y));
         float shimmer = 0.38 + 0.62 * wNoise(vWP.xz * 7.5 + vec2(uT * 0.72, -uT * 0.52));
         float att = (1.0 / (1.0 + 0.08 * ld * ld)) * (1.0 - smoothstep(14.0, 28.0, ld));
-        outgoingLight += vec3(1.0, 0.56, 0.18) * uDockLanPow * att * (wSpec * shimmer * 1.55 + 0.015 * (1.0 - smoothstep(0.0, 4.2, ld)));
+        outgoingLight += vec3(1.0, 0.56, 0.18) * uDockLanPow * att * hullVis * shadeVis * (1.0-coverK) * wSpec * shimmer;
       }
     }
     ${hqRequested ? `float glint = smoothstep(.041,.121,viewW.y-ndotv) * capFade;
     outgoingLight += uHor * glint * (.012+.042*fr) * (1.-dockShadowRefl) * uClearAir;
-    outgoingLight *= 1. - .72*dockShadowRefl;
     // Resolve the far surface to the same radiance as sky and analytic fog, including corner rays.
     float horizonFade = uClearAir * inL * smoothstep(38.,105.,lakeDist)
                       * (1.-smoothstep(.10,.28,viewW.y));
-    outgoingLight = mix(outgoingLight,uHor,horizonFade);` : ''}
+    vec2 farP = vWP.xz - uLake.xy;
+    float farRipples = smoothstep(.43,.74,wNoise(farP * vec2(.14,.67) + vec2(.015*uT,.032*uT)));
+    float farBreak = farRipples * (1.-smoothstep(85.,146.,lakeDist)) * smoothstep(.015,.065,viewW.y);
+    outgoingLight = mix(outgoingLight,uHor*(1.-.16*farBreak),horizonFade);` : ''}
     // 5. Crisp dark wet waterline & keep shallow water translucent along the final shore lip
     outgoingLight *= mix(1.0, 0.44, inL * smoothstep(0.962, 1.0, k)${hqRequested ? ' * (1.-horizonFade)' : ''});
     diffuseColor.a = mix(1.0, 0.08, inL * smoothstep(0.986, 1.001, k));
@@ -1377,6 +1423,7 @@ async function loadTree0(url, all) { // → [{ geometry, material }]，底部中
     const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
     geometry.computeBoundingBox(); b.union(geometry.boundingBox);
     const trunk = !all && /wood|white|black|atlas/i.test(o.material.name); // 树冠白色，颜色全由每棵树的实例颜色（色卡）给
+    if (all) geometry.userData.species = url.split('/').pop().split('.')[0];
     parts.push({ geometry, material: trunk ? barkMaterial() : crownMaterial({}, all), trunk });
   });
   const c = b.getCenter(new THREE.Vector3()), k = 1 / (b.max.y - b.min.y);
@@ -1980,7 +2027,7 @@ function clearOrbitView() {
 
 // ===== 地形与灌木草（2026-10-30）：terrainH（js/terrain.js）抬起伏；小屋/路/踪迹/河/湖/✕屋周围压平，其余林地起伏 ±1.5m，几处陡坡洼地和密灌丛走不进去 =====
 // 素材：plants/bush1.glb（poly.pizza/m/ooG6CkLyE8）、bush3.glb（/m/92EytlU1El）、grass.glb（/m/iw6l7gqcdQ），Quaternius，CC0；颜色全由实例色给
-const BUSH_URLS = ['plants/bush1.glb', 'plants/bush3.glb'], GRASS_URL = 'plants/grass.glb';
+const BUSH_URLS = ['plants/bush1.glb', 'plants/bush3.glb'];
 const BUSHES = [[0x3d4331, 0.28], [0x4b5038, 0.28], [0x595b42, 0.22], [0x6b643e, 0.14], [0x7d6b42, 0.08]]; // 和树冠色卡同一路，低饱和暖橄榄/苔藓褐，去掉冷深绿
 const SHRUB_XZ = []; // 挡路的灌木 x, z, 半径 交替（第一人称 fpShrubs 往外推）
 const THICKETS = []; // 密灌丛 [x, z, 半径]：灌木密到走不进去，树照常种
@@ -2573,8 +2620,8 @@ async function scatterPoints(rand, n, r0, r1, gap, center, taken) {
   return pts;
 }
 async function plantUnderstory(center) {
-  const [b1, b3, grass] = await Promise.all([...BUSH_URLS, GRASS_URL].map(loadPlant)); lastYield = performance.now(); // 等下载不算卡
-  const rand = rng(53), f = lite ? 0.6 : 1, taken = [], gtaken = [];
+  const [b1, b3] = await Promise.all(BUSH_URLS.map(loadPlant)); lastYield = performance.now();
+  const rand = rng(53), f = lite ? 0.6 : 1, taken = [];
   await maybeYield(); // 路两边：北欧针叶林林下通透，大幅裁撤并压低为稀疏低矮越橘/林下矮丛（防堵视野，视野留给 3D 青苔土包与腐木巨石）
   const clump = (x, z) => vnoise(x / 18 + 5.3, z / 18 - 2.1) > 0.64 || vnoise(x / 5 - 1.7, z / 5 + 8.2) > 0.92;
   plantUnder(b1, await roadsidePoints(rand, 22 * f, 3.8, 11, 2.2, taken, 130, clump), rand, 0.26, 0.56, 0.14, true);
@@ -2592,7 +2639,7 @@ async function plantUnderstory(center) {
     plantUnder(b3, await walkPoints(rb, 14 * f, 3.6, 24, 2.4, taken, ok), rb, 0.26, 0.56, 0.14, true);
     plantUnder(b1, await scatterPoints(rb, 12 * f, 12, 34, 3.8, X, taken), rb, 0.30, 0.65, 0.14, true);
     plantUnder(b3, await scatterPoints(rb, 10 * f, 12, 34, 3.8, X, taken), rb, 0.28, 0.58, 0.14, true); }
-  await maybeYield(); await plantShore(rand, f, b1, b3, grass, taken, gtaken);
+  await maybeYield(); await plantShore(rand, f, b1, b3, taken);
 }
 // 沿踪迹和卵石路林缘仅保留极稀疏低矮越橘/矮丛（离路 ≥4.8m、高 ≤0.56m），把近景路侧完全让给 3D 青苔土包、腐木与巨石
 async function plantEdgeShrubs() {
@@ -2622,7 +2669,7 @@ async function plantEdgeShrubs() {
 }
 // 湖岸（2026-10-31）：芦苇、石头用代码生成（平面着色低多边形，同树和码头；网上没找到授权明确、风格一致的），灌木和草用 plants/ 里的 Quaternius CC0。
 // 只种开场看得到的一段岸（introSees），离卵石路/码头 3m 外。s = 沿那个方向「离湖心 / 岸线」的倍数：<1 在水里
-async function plantShore(rand, f, b1, b3, grass, taken, gtaken) { // 2026-10-31 用户：岸边太稀 → 芦苇 ×1.5、石头 ×3（加小卵石）、灌木 ×1.7、草 ×3
+async function plantShore(rand, f, b1, b3, taken) {
   const [lx, lz, lr] = WATER.lake, gy = ground.position.y;
   const [dkx, dkz] = WATER.dock || [1e6, 1e6], [ddx, ddz] = WATER.dockDir || [1, 0];
   const nearDockZone = (x, z) => { const rx = x - dkx, rz = z - dkz, al = rx * ddx + rz * ddz, cr = -rx * ddz + rz * ddx; return al > -6.5 && al < 22.5 && cr > -10.5 && cr < 11.5; };
@@ -2681,7 +2728,7 @@ async function plantShore(rand, f, b1, b3, grass, taken, gtaken) { // 2026-10-31
   // 10-31 第四轮（用户：高空看岸边只有零星几丛）：原芦苇是 9cm 粗的锥，开场高空离岸 ~70m 每米 ~7.7px，单根 0.7px 画不出来；650 丛撒在 ~6.6m 宽的带上，覆盖 ~6%。
   // 加一条贴水的芦苇带：沿岸线每 ~0.2m 一步，沿岸低频噪声 rn 决定成片 / 断开、几排、往水里伸多远（密处 ~4m，高空俯看要有面积）；叶丛 bedG 12 片宽叶（叶根半宽 0.12 × 缩放）较直立，1.3–2.4m 高，连起来高空约 10px 高的带
   const rn = (a) => 0.5 + 0.5 * Math.sin(a * 7 + 1.3) * Math.sin(a * 17.3) + 0.3 * Math.sin(a * 41 + 2), bedC = () => rand() < 0.25 ? col.setHSL(0.16 + rand() * 0.04, 0.22, 0.32 + rand() * 0.08, THREE.SRGBColorSpace) : col.setHSL(0.11 + rand() * 0.04, 0.25 + rand() * 0.12, 0.38 + rand() * 0.12, THREE.SRGBColorSpace); // 枯黄比湿泥亮，高空靠明暗反差看得出
-  const steps = Math.round(lr * 1.1 * 6.28 / 0.2), bed = new THREE.InstancedMesh(mkTuft(12, 0.12, 0.08, 0.3, 0.55), tufts.material, Math.round((steps * 6 + RV.length * 40) * f)); n = 0;
+  const steps = Math.round(lr * 1.1 * 6.28 / 0.2), bed = new THREE.InstancedMesh(mkTuft(12, hqRequested ? 0.056 : 0.12, 0.08, 0.3, 0.55), tufts.material, Math.round((steps * 6 + RV.length * 40) * f)); n = 0;
   const bedAt = (x, z, k) => { const h = (1.3 + rand() * 1.1) * (0.7 + 0.5 * k), w = h * (0.45 + 0.25 * rand()); o.position.set(x, Math.max(gy, terrainH(x, z)) - 0.1, z); o.rotation.set((rand() - 0.5) * 0.2, rand() * 6.28, (rand() - 0.5) * 0.2); o.scale.set(w, h, w); o.updateMatrix(); bed.setMatrixAt(n, o.matrix); bed.setColorAt(n++, bedC()); };
   for (let i = 0; i < steps; i++) { const a = i / steps * 6.28, k = rn(a); if (k < 0.3 || rand() > f) continue;
     for (let r = 0, rows = 1 + Math.floor(k * 5); r < rows && n < bed.count; r++) { const p = pos(a + (rand() - 0.5) * 0.004, 1.01 - rand() * (0.015 + 0.04 * k)); if (okP(p)) bedAt(p[0], p[1], k); } }
@@ -2689,6 +2736,27 @@ async function plantShore(rand, f, b1, b3, grass, taken, gtaken) { // 2026-10-31
     const tx = RV[i + 1][0] - RV[i - 1][0], tz = RV[i + 1][1] - RV[i - 1][1], l = Math.hypot(tx, tz) || 1, al = j / 15;
     for (const sd of [-1, 1]) for (let r = 0, rows = 1 + Math.floor(k * 2); r < rows && n < bed.count; r++) { const d = sd * (rw(i) - 1.2 + rand() * 1.5), x = RV[i][0] + (RV[i + 1][0] - RV[i][0]) * al + (tz / l) * d, z = RV[i][1] + (RV[i + 1][1] - RV[i][1]) * al - (tx / l) * d;
       if (lakeD(x, z) > lr * 1.15 && (introSees(x, z) || walkSees(x, z)) && !nearAny(pathClear, x, z, 3) && !nearAny(trailClear, x, z, 2.2)) bedAt(x, z, k); } }
+  // Keep the seeded distribution, swapping only the near shoreline for jointed stems.
+  const reedSource = hqRequested && WATER.dockSys?.shoreGroup.getObjectByName('dock_shore_reeds');
+  if (reedSource) {
+    const near = [], matrix = new THREE.Matrix4();
+    let farCount = 0;
+    for (let i = 0; i < n; i++) {
+      bed.getMatrixAt(i, matrix); bed.getColorAt(i, col);
+      if (Math.hypot(matrix.elements[12] - dkx, matrix.elements[14] - dkz) < 38) {
+        near.push([matrix.clone(), col.clone()]);
+      } else {
+        bed.setMatrixAt(farCount, matrix); bed.setColorAt(farCount++, col);
+      }
+    }
+    n = farCount;
+    if (near.length) {
+      const edge = new THREE.InstancedMesh(reedSource.geometry, reedSource.material, near.length);
+      edge.name = 'shore_reed_edge';
+      near.forEach(([m, color], i) => { edge.setMatrixAt(i, m); edge.setColorAt(i, color); });
+      edge.computeBoundingSphere(); edge.receiveShadow = true; grp.add(edge);
+    }
+  }
   bed.count = n; bed.computeBoundingSphere(); grp.add(bed);
 }
 function wHash01(v) { const s = Math.sin(v * 12.9898) * 43758.5453; return s - Math.floor(s); }
@@ -2823,16 +2891,17 @@ const bar = document.querySelector('#bar > div'), pct = document.getElementById(
 let home = null;
 let sceneReady = false; // 预热完才开始画场景：加载页盖着时画了白画，还会在主线程同步编译着色器（冷启动时卡死 17s+，2026-10-31）
 
-// 加载进度：下载 0–55%，之后每阶段占一段（按 2026-10-19 桌面实测耗时比：解析 1.0s、拆分合并 2.1s、地面等 0.1s、种树 1.5s（种树邻近查询改网格后，原 3.4s）、预热 0.1s），
+// 下载后按阶段报告，森林之后仍要等材质、着色器和拾取索引就绪。
 // 阶段内按「预计耗时」指数逼近段尾（到不了、也不倒退），阶段真做完才跳到段尾；预计耗时按实测解析速度缩放（手机慢就整体拉长）
 const PROG = { shown: 0, floor: 0, stage: null, t0: 0, scale: lite ? 2.5 : 1, dl: 0 };
-const STAGES = { parse: [55, 64, 1000], merge: [64, 84, 2100], setup: [84, 85, 100], forest: [85, 99, 1500], prewarm: [99, 100, 100] };
+const STAGES = { parse: [55, 59, 1000], merge: [59, 64, 2100], setup: [64, 66, 600], forest: [66, 74, 2000],
+  materials: [74, 78, 600], programs: [78, 92, hqRequested ? 26000 : 4500], passes: [92, 98, 4500], prewarm: [98, 100, 600] };
 window.__T = [['start', performance.now()]];
 function T(name) { // 记一个阶段刚做完（name = 做完的阶段）
   const now = performance.now(); window.__T.push([name, now]);
   if (name === 'parse' && PROG.stage === 'parse') PROG.scale = Math.max(0.7, Math.min(6, (now - PROG.t0) / STAGES.parse[2])); // 用解析实测速度校准后面的预计耗时
   if (STAGES[name]) PROG.floor = STAGES[name][1];
-  const next = { downloaded: 'parse', parse: 'merge', merge: 'setup', setup: 'forest', forest: 'prewarm' }[name];
+  const next = { downloaded: 'parse', parse: 'merge', merge: 'setup', setup: 'forest', forest: 'materials', materials: 'programs', programs: 'passes', passes: 'prewarm' }[name];
   PROG.stage = next || null; PROG.t0 = now;
 }
 const yieldFrame = () => new Promise((r) => { let d = 0; const f = () => { if (!d) { d = 1; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); }); // 让出主线程，进度条才能刷新
@@ -2873,6 +2942,8 @@ loader.load('cabin.glb', async (gltf) => {
   // The export assigns identical iron to the stove window and its frame.
   // Preserve that boundary through the material merge so HQ can shade the pane.
   if (hqRequested) {
+    const shingles = await import('./js/hq-shingles.js').catch(error => { console.warn('Desktop shingles unavailable',error); return null; });
+    shingles?.shapeShingles(gltf.scene);
     const paneMaterials = new Map();
     gltf.scene.getObjectByName('stove_glass')?.traverse(o => {
       if (!o.isMesh) return;
@@ -2926,9 +2997,8 @@ loader.load('cabin.glb', async (gltf) => {
   resetView();
 
   shared.sunRig = { center, r }; // 太阳位置由 applySky 按时刻算
-  precipHole(center, box.max.y);
   setupRoofWeather();
-  indoorShade(model); softenCandles(model);
+  indoorShade(model); bindFlames(); softenCandles(model);
   setupWaterFx();
   sun.target.position.copy(center);
   const s = sun.shadow.camera, sr = Math.max(r, 24); s.left = s.bottom = -sr; s.right = s.top = sr; s.near = 0.1; s.far = Math.max(r * 5, 85); // 扩至 ±24m 承接院周云杉林荫软影
@@ -2981,7 +3051,10 @@ loader.load('cabin.glb', async (gltf) => {
         }
       }
     }
-    await prewarm(); await Promise.all(bvhJobs); sceneReady = true;
+    T('materials');
+    await prewarm();
+    T('passes');
+    await Promise.all(bvhJobs); sceneReady = true;
     T('prewarm');
     pct.textContent = '100%'; bar.style.width = '100%';
     const go = () => {
@@ -3011,6 +3084,7 @@ addEventListener('unhandledrejection', () => { if (!sceneReady) PROG.err = true;
   const s = PROG.dl.toFixed(2) + '|' + window.__T.length, now = performance.now();
   if (s !== sig || document.hidden) { sig = s; t = now; } else if (now - t > (PROG.err ? 10000 : 60000)) loadFail();
 }, 2000); }
+dispatchEvent(new Event('gameboot'));
 
 // 导出的模型有上万个小网格，逐个绘制太慢：按「子图层 + 材质」合并。
 // 每个子图层（一件家具/屋顶/阁楼框架…）一个 Group，名字同 Rhino 图层，方便单独隐藏或点选。
@@ -3051,6 +3125,7 @@ function mergeSubtree(name, roots) {
     const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
     // GLTFLoader separates materials with COLOR_0. Preserve linear Cycles AO through merging.
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+    if (name === 'stove_fire') flameGeometry(g);
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     const list = buckets.get(o.material) || [];
@@ -4041,7 +4116,11 @@ const hint = { idle: 0, clicks: 0, key: null, lvl: 0 };
 let hintGlow = null; // 三级提示时描边的图层（drawHighlight 当悬停画）
 function hintReset() { hint.idle = 0; hint.clicks = 0; }
 const HINT_Q = ['page', 'fire', 'look', 'out', 'out1', 'dusk2', 'night', 'wheel']; // 这几步任务里才提示
-function hintActive() { const q = questNow(); return game.entered && (inside || fp) && HINT_Q.includes(q) &&!opening && card.hidden && journal.hidden && $('dlg').hidden && document.visibilityState === 'visible'; }
+function explorationClear() {
+  return !opening && card.hidden && journal.hidden && $('dlg').hidden && menuOverlay.hidden && mapModal.hidden &&
+    PANELS.every(([panel]) => panel.hidden) && !document.body.matches('.signing, .endshot');
+}
+function hintActive() { const q = questNow(); return game.entered && (inside || fp) && HINT_Q.includes(q) && explorationClear() && document.visibilityState === 'visible'; }
 function hintKey() { return questNow() === 'night' ? 'night' : questNow() === 'wheel' ? 'wheel2' : (game.day >= 3 ? HINT_ORDER3.filter((k) => x3.on ? X_NEED.includes(k) : !X_NEED.includes(k)) : game.day >= 2 ? HINT_ORDER2 : HINT_ORDER).find((k) => !game.found.has(k) && (game.day < 2 || k !== 'd2light' || smokeUp()) && (k !== 'lback' || game.found.has('lback0'))); } // 下一条该提示的线索；lback 放回去了才提示
 const hintInEntry = () => !!fp && HINT_ROOMS0.includes(roomAt(fp.p.root.position));
 function hintFire() { // 升一级并显示
@@ -5058,8 +5137,7 @@ function d2Add(name, g, x, z, yaw = 0) {
   scene.add(g); layers.set(name, g); g.traverse((o) => { if (o.isMesh) { meshes.push(o); o.receiveShadow = true; } });
   return g;
 }
-// 雾里跟着人走的两圈林墙（11-04 环境评审 #5，复测时还没做）：30m、45m 两个竖圆筒贴云杉剪影，颜色按雾色压暗偏蓝，15m 外不再是一张白纸、看得出后面还有几层林子。
-// 只在第一人称有雾时显示（FOG_L），每圈 1 次绘制、96 个三角面；不吃 scene.fog（26m 外早就盖满），近处的树照常挡住它
+// 远林按世界网格固定，接近格边才在相邻两组剪影间交接。近处树木始终覆盖剪影。
 let fogWalls = null; const FW = { tree: { value: new THREE.Color() } }, FW_TREE = new THREE.Color(0.2, 0.24, 0.17), FW_SNOW = new THREE.Color(0.5, 0.53, 0.58);
 function makeFogWalls() {
   // 剪影按米画（11-04 r3 #4：原来 1024 宽转 7/10 次，树横向压扁到 1/3–1/4，像一排冰锥，转半圈重复两三次）：每圈一张 2048×256、各用各的种子，转 3/4 次；
@@ -5077,15 +5155,22 @@ function makeFogWalls() {
   for (const [r, H, rep, seed, a] of [[30, 22, 3, 19, 0.9], [45, 30, 4, 23, 0.75]]) {
     const sil = silOf(seed, r, H, rep); sil.wrapS = THREE.RepeatWrapping;
     // 放进不透明队列（11-04 r3 #2：原来是透明材质，three.js 最后才画）：天穹（−1）之后、别的不透明物体之前画，不写深度（11-04 r4 #4：写深度时 30m 外的真树被剪影剪成浮空碎片、远处那柱烟被切掉下半截）——
-    // 别的东西（真树、地面、烟）不管远近都画在它上面，墙只填天空的空当；剪影之间的空隙和半透明的边 discard
+    // 别的东西（真树、地面、烟）不管远近都画在它上面，墙只填天空的空当。
     const m = new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uMap: { value: sil }, uTree: FW.tree, uA: { value: a }, uRep: { value: rep } }, fog: true, side: THREE.BackSide, depthWrite: false, // fog：渲染时 three.js 填当帧的 fogColor/fogNear/fogFar（雾远在 updateDay2 里才设，比 updateFogWalls 晚）
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, // 乘到天上
       vertexShader: 'varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform sampler2D uMap; uniform vec3 uTree, fogColor; uniform float fogNear, fogFar, uA, uRep; varying vec2 vUv; varying float vD;\nvoid main() { float t = texture2D(uMap, vec2(vUv.x * uRep, vUv.y)).a; if (t < 0.5) discard;\n' +
+      fragmentShader: 'uniform sampler2D uMap; uniform vec3 uTree, fogColor; uniform float fogNear, fogFar, uA, uRep; varying vec2 vUv; varying float vD;\nvoid main() { float t = texture2D(uMap, vec2(vUv.x * uRep, vUv.y)).a;\n' +
         '  float f = 0.86 * smoothstep(fogNear, fogFar, vD) + 0.14 * smoothstep(fogFar, fogFar * 2.2, vD); vec3 tint = mix(vec3(0.8, 0.86, 0.95), vec3(1.0), smoothstep(fogFar * 0.5, fogFar * 2.2, vD));\n' +
-        '  gl_FragColor = vec4(mix(vec3(1.0), clamp(mix(uTree, fogColor * tint, f) / max(fogColor, vec3(0.001)), 0.0, 1.0), uA), 1.0); }' }); // 雾同 fogLayer（FOG_L = 1）
-    const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, H, 48, 1, true).translate(0, H / 2, 0), m); o.renderOrder = -0.5; o.frustumCulled = false; o.layers.set(OUT_LAYER); g.add(o); }
-  scene.add(g);
+        '  gl_FragColor = vec4(mix(vec3(1.0), clamp(mix(uTree, fogColor * tint, f) / max(fogColor, vec3(0.001)), 0.0, 1.0), uA*t), 1.0); }' });
+    const geo = new THREE.CylinderGeometry(r, r, H, 48, 1, true).translate(0, H / 2, 0);
+    for (let i = 0; i < 4; i++) {
+      const mat = i === 0 ? m : m.clone();
+      mat.uniforms.uMap.value = sil; mat.uniforms.uTree = FW.tree;
+      const o = new THREE.Mesh(geo, mat);
+      o.userData.opacity = a; o.renderOrder = -0.5; o.frustumCulled = false; o.layers.set(OUT_LAYER); g.add(o);
+    }
+  }
+  scene.add(g); OUTDOOR.push(g);
 }
 // 第一人称雾里离小屋超过「雾远 + 屋子半径」：整栋不画（11-04 r3 #3：第 3 天挪世界后 ✕ 屋在 25–77m 外、早被雾盖白，还在画，s60–s120 是 3.0–3.4M 面，藏掉 1.1M）。
 // 进雾的范围前 3m 就恢复（回差防来回切），不会看到屋子冒出来；屋里的灯由 trackLight 补替身，灯数不变、不重编译；切换时重画阴影
@@ -5132,9 +5217,19 @@ function fogCullHouse() {
   const far = !!fp && FOG_L.value > 0 && d > (houseFar ? lim - 3 : lim + 2);
   if (far !== houseFar) { houseFar = far; m.visible = !far; shadowDirty = true; }
 }
-function updateFogWalls() { // 每帧（updateDay2）：跟着人、颜色跟着雾
+function updateFogWalls() {
   const on = FOG_L.value > 0 && outdoors(camera.position); fogWalls.visible = on; if (!on) return;
-  fogWalls.position.set(camera.position.x, camera.position.y - 4, camera.position.z);
+  const cell = 12, gx = (camera.position.x - fogWalls.position.x) / cell, gz = (camera.position.z - fogWalls.position.z) / cell;
+  const ix = Math.floor(gx), iz = Math.floor(gz);
+  const ax = THREE.MathUtils.smoothstep(gx - ix, .31, .69), az = THREE.MathUtils.smoothstep(gz - iz, .31, .69);
+  for (let i = 0; i < fogWalls.children.length; i++) {
+    const o = fogWalls.children[i], dx = i & 1, dz = (i >> 1) & 1;
+    const weight = (dx ? ax : 1 - ax) * (dz ? az : 1 - az);
+    o.visible = weight > 0;
+    if (!o.visible) continue;
+    o.position.set((ix + dx) * cell, ground.position.y - 2.4, (iz + dz) * cell);
+    o.material.uniforms.uA.value = o.userData.opacity * weight;
+  }
   const day = Math.min(1, hemi.intensity / 0.8);
   FW.tree.value.copy(FW_TREE).lerp(FW_SNOW, Math.min(cover.uSnow.value * 0.4, 0.23)).multiplyScalar(0.3 + 0.7 * day); // 树色（出屏的值，雾在它上面叠）：晴天暗绿，下雪冠上积雪偏灰白，傍晚跟天光暗下去；积雪成分按真树侧看的覆盖率（满雪约 0.41，原来 0.9 时取 0.5）
   if (hq) FW.tree.value.convertSRGBToLinear();
@@ -6574,10 +6669,12 @@ function upgradeProps2D() { // 升级墙上挂毯（林间小溪手工织锦）�
       if (!q.isMesh || !q.material || !matTest(q.material.name || '')) return;
       const src = q.material;
       if (!cache.has(src)) {
-        const prevCompile = src.onBeforeCompile, prevKey = src.customProgramCacheKey;
         const m = src.clone();
-        if (prevCompile) m.onBeforeCompile = prevCompile;
-        if (prevKey) m.customProgramCacheKey = prevKey;
+        // Copy actual customisations only. An own copy of Three's prototype
+        // no-op makes indoorShade skip the material, including the book cuts.
+        for (const hook of ['onBeforeCompile','customProgramCacheKey']) {
+          if (Object.prototype.hasOwnProperty.call(src,hook)) m[hook] = src[hook];
+        }
         m.map = t;
         if (opts.tintKeep) m.color.lerp(new THREE.Color(0xffffff), 0.48);
         else m.color.setHex(opts.color ?? 0xffffff);
@@ -6711,15 +6808,16 @@ function upgradeProps2D() { // 升级墙上挂毯（林间小溪手工织锦）�
 }
 function shrinkTo(big, w) { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * big.height / big.width); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, c.width, c.height); big.width = big.height = 1; return c; }
 function mmDraw() {
-  const c = $('mmap'), W = 260, k = W / MAP.w, H = Math.round(MAP.h * k), f = game.found;
-  if (c.width !== W) { c.width = W; c.height = H; }
+  const c = $('mmap'), full = !$('mapModal').hidden, W = full ? 960 : 260, k = W / MAP.w, H = Math.round(MAP.h * k), f = game.found;
+  if (c.width !== 260) { c.width = 260; c.height = Math.round(MAP.h * 260 / MAP.w); }
   const x = c.getContext('2d'), P = (wx, wz) => [(wx - MAP.x0) * k, (wz - MAP.z0) * k], ox = x3.shifted ? XSHIFT.x : 0, oz = x3.shifted ? XSHIFT.y : 0, Pm = (wx, wz) => P(wx + ox, wz + oz); // Pm：挪过的东西加回 X，图上仍是自家坐标
-  if (mmDirty || !mmDraw.base) { // 底图 + 雾只在进度变了才重画，放进离屏 canvas
+  if (mmDirty || mmDraw.base?.width !== W) {
     mmDirty = false;
     const b = mmDraw.base || (mmDraw.base = document.createElement('canvas')); b.width = W; b.height = H;
     const g = b.getContext('2d');
-    g.imageSmoothingQuality = 'high'; g.drawImage(mmDraw.home || (mmDraw.home = shrinkTo(mapPaint(document.createElement('canvas'), false), 2 * W)), 0, 0, W, H); // 小地图只要 520 宽的版本（大图丢掉，不占内存）
-    const mark = (wx, wz, col, r = 3) => { const [a, d] = P(wx, wz); g.fillStyle = col; g.beginPath(); g.arc(a, d, r, 0, 7); g.fill(); };
+    if (!mmDraw.home || mmDraw.home.width < W) mmDraw.home = shrinkTo(mapPaint(document.createElement('canvas'), false), Math.max(520, W));
+    g.imageSmoothingQuality = 'high'; g.drawImage(mmDraw.home, 0, 0, W, H);
+    const mark = (wx, wz, col, r = 3) => { const [a, d] = P(wx, wz); g.fillStyle = col; g.beginPath(); g.arc(a, d, r * W / 260, 0, 7); g.fill(); };
     for (const n of ['d2_stake', 'd2_blaze', 'd2_cairn']) { const o = layers.get(n); if (o) mark(o.position.x + ox, o.position.z + oz, n === 'd2_stake' ? '#8a3a2a' : n === 'd2_blaze' ? '#2f3a2e' : '#6d6a62', 2.5); }
     mark(D2.lamp[0], D2.lamp[2], '#b8b2a8', 3.5);
     if (game.day === 2 && f.has('wheel0') && BROOK.wheel) { const w = wheelAt(); mark(w.x, w.z, f.has('wheel2') ? '#6d6a62' : '#8a3a2a', 3); } // 第 2 天夜里停了的水轮
@@ -6740,12 +6838,12 @@ function mmDraw() {
     m.globalCompositeOperation = 'source-over';
     g.drawImage(fog, 0, 0);
   }
-  x.clearRect(0, 0, W, H); x.drawImage(mmDraw.base, 0, 0);
+  x.clearRect(0, 0, c.width, c.height); x.drawImage(mmDraw.base, 0, 0, c.width, c.height);
   const pr = fp ? fp.p.root.position : people.get('person_man')?.root.position; // 老稽查在哪（在 ✕ 那间就画在 ✕）
   const drawMarker = (ctx, sc) => {
     if (!pr) return;
     const [a0, d0] = x3.on && x3.home ? P(...x3.home) : outdoors(pr) ? Pm(pr.x, pr.z) : P(0, 0);
-    const a = a0 * sc, d = d0 * sc;
+    const a = a0 * ctx.canvas.width / W, d = d0 * ctx.canvas.width / W;
     // 玩家朝向扇形（Opus 测绘图规范）：让浓雾中辨向一目了然
     const dir = camera.getWorldDirection(new THREE.Vector3());
     const ang = Math.atan2(dir.z, dir.x);
@@ -6761,14 +6859,12 @@ function mmDraw() {
   drawMarker(x, 1);
   // 若全屏测绘图打开，同步绘制高清大版
   const fc = $('mapFull');
-  if (fc && !$('mapModal').hidden) {
-    const FW = 960, fk = FW / MAP.w, FH = Math.round(MAP.h * fk);
-    if (fc.width !== FW) { fc.width = FW; fc.height = FH; }
+  if (fc && full) {
+    if (fc.width !== W) { fc.width = W; fc.height = H; }
     const fx = fc.getContext('2d');
-    fx.clearRect(0, 0, FW, FH);
-    fx.imageSmoothingQuality = 'high';
-    fx.drawImage(mmDraw.base, 0, 0, FW, FH);
-    drawMarker(fx, FW / W);
+    fx.clearRect(0, 0, W, H);
+    fx.drawImage(mmDraw.base, 0, 0);
+    drawMarker(fx, W / 260);
   }
 }
 // （人物：两人的模型和动画、座位、女调查员的日常、爬梯子、东看西看、书记员伏案的另一段也在 js/characters.js）
@@ -6922,15 +7018,43 @@ async function prewarm() {
     const m = o.material;
     if (m && m.transmission > 0) { m.opacity = Math.min(m.opacity, 1 - 0.85 * m.transmission); m.transmission = 0; m.transparent = true; m.depthWrite = false; m.needsUpdate = true; }
   });
-  const hidden = [];
-  scene.traverse((o) => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } });
-  if (hq) renderer.setRenderTarget(hq.sceneTarget);
-  try { await renderer.compileAsync(scene, camera); } catch (e) { /* 不支持就靠下面逐个视角渲染时同步编译 */ } // 着色器并行编译（KHR_parallel_shader_compile），原来同步编译首次要卡 1.3s
   const p = camera.position.clone(), q = camera.quaternion.clone(), f = camera.fov;
-  for (const r of ROOMS) {
-    camera.position.set(...r.pos); camera.lookAt(...r.tgt); camera.fov = r.fov || INSIDE_FOV; camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+  const entry = ROOMS[0];
+  // The live orbit camera can move while compileAsync yields to the loader.
+  const entryCamera = camera.clone(false);
+  entryCamera.position.set(...entry.pos); entryCamera.lookAt(...entry.tgt); entryCamera.fov = entry.fov;
+  entryCamera.updateProjectionMatrix(); entryCamera.updateMatrixWorld(); scene.updateMatrixWorld();
+  // r169 compileAsync traverses hidden meshes too. Supply only renderables, with
+  // lights taken once from the real scene (including its tracked substitutes).
+  scene.onBeforeRender(renderer, scene, entryCamera);
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(entryCamera.projectionMatrix,entryCamera.matrixWorldInverse));
+  const first = [], later = [], seen = new Set();
+  scene.traverse(o => {
+    if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite) || !o.material) return;
+    const priority = !o.frustumCulled || o.isSprite || o.isSkinnedMesh || o.isInstancedMesh || frustum.intersectsObject(o);
+    (priority ? first : later).push(o);
+  });
+  const batches = [first,later].map(objects => objects.filter(o => {
+    if (o.isSkinnedMesh || o.isInstancedMesh || o.geometry?.morphAttributes.position || Array.isArray(o.material)) return true;
+    const key = [o.material.id,o.type,o.geometry?.attributes.color?.itemSize,!!o.geometry?.attributes.tangent].join('/');
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  }));
+  async function compileRooms() {
+    const pending = [];
+    for (const objects of batches) {
+      // No reparenting, layer changes or duplicate lights. Queue the second
+      // batch after a paint, retaining the ready barrier even on instant skip.
+      const batch = {traverse: visit => objects.forEach(visit), traverseVisible() {}};
+      pending.push(renderer.compileAsync(batch, entryCamera, scene));
+      await yieldFrame();
+    }
+    await Promise.all(pending);
   }
+  if (hq) renderer.setRenderTarget(hq.sceneTarget);
+  await compileRooms();
+  T('programs');
+  renderer.render(scene, entryCamera);
   renderer.setRenderTarget(null);
   // Volumetric fog first becomes visible through the opening door. Rendering
   // the cabin into its linear target needs a separate set of GPU programs.
@@ -6939,16 +7063,12 @@ async function prewarm() {
     const previous=renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(target);
-      await renderer.compileAsync?.(scene,camera);
-      for (const room of ROOMS) {
-        camera.position.set(...room.pos);camera.lookAt(...room.tgt);
-        renderer.render(scene,camera);
-      }
+      await compileRooms();
+      renderer.render(scene,entryCamera);
     } finally {
       renderer.setRenderTarget(previous);target.dispose();
     }
   }
-  for (const o of hidden) o.visible = false;
   // 手和袖子只在 drawHeld 那一遍画，上面的视角画不到：藏回去之后（灯数和真玩时一样）照真实流程画一遍，袖子两种材质（穿没穿大衣）都画
   for (const p of people.values()) if (p.hand) {
     p.hand.visible = true; heldLayer(p.hand, true);
@@ -6973,7 +7093,11 @@ async function prewarm() {
       camera.position.set(-6.65, 0.84, 8.70); camera.lookAt(-1.60, 1.87, 4.13);
       camera.fov = 47.3; camera.updateProjectionMatrix(); skyDome.position.copy(camera.position);
       hq.draw(true, ground.position.y, dir, performance.now(), { warm: true });
-      // Rehearse the final pass used indoors with fog inactive as well.
+      // Exercise the actual indoor atlas and post stack before the first crossing.
+      camera.position.copy(entryCamera.position);
+      camera.quaternion.copy(entryCamera.quaternion);
+      camera.fov = entryCamera.fov; camera.updateProjectionMatrix();
+      skyDome.position.copy(camera.position);
       hq.draw(false, ground.position.y, dir, performance.now());
     } finally {
       cover.uWet.value = oldWet; cover.uRain.value = oldRain; cover.uSnow.value = oldSnow;
@@ -8068,7 +8192,7 @@ function stepPrint(r, moving, st = fp) { r = r.position; // 野外雪地上每�
 const NOKEYS = new Set();
 function fpStride(v) { return Math.min(1.2, Math.max(0.5, 0.35 + 0.25 * v)); } // 步长（米）：走得越快迈得越大，1 m/s ≈ 1.7 步/秒
 function updateFP(dt) {
-  if (menuReady && !menuOverlay.hidden) return; // 暂停菜单打开期间冻结角色走动与挂起的触屏自动交互
+  if (menuReady && (!menuOverlay.hidden || !mapModal.hidden)) { fp.walkK = 0; return; }
   const p = fp.p, r = p.root, s = r.scale.x, k = ((!card.hidden || fp.paused) && !touchFP) || x3.sit ? NOKEYS : fp.keys; // 卡片开着、锁放开（屏幕写着点画面继续）都不走（原来按 W 会偷偷走）
   fpTouchTick(dt); sliceTick(dt); // 触屏点物件后转头 + 动手；切片按位置认房间、书记员跟进门
   if ((fp.solidT -= dt) < 0) { fp.solid = fpSolid(); fp.floors = fp.solid.concat(ground, ...(BROOK.bed || [])); fp.solidT = 0.5; fpNearMesh(r); }
@@ -8078,6 +8202,7 @@ function updateFP(dt) {
   const st = joy ? joy.st : (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
   if (!p.tasks.length) { fp.yaw += ((k.has('ArrowLeft') ? 1 : 0) - (k.has('ArrowRight') ? 1 : 0)) * 1.9 * dt; fp.pitch = THREE.MathUtils.clamp(fp.pitch + ((k.has('PageUp') ? 1 : 0) - (k.has('PageDown') ? 1 : 0)) * 1.2 * dt, -1.35, 1.25); } // 只用键盘：← → 转头（fp.yaw 变大 = 往左）、PageUp / PageDown 抬头低头；方向键不再平移（A D 平移）
   const run = (k.has('ShiftLeft') || k.has('ShiftRight')) && f > 0;
+  if (k === NOKEYS || p.tasks.length || p.mode === 'sit' || fp.cut || joy || run) fp.walkK = 0;
   let moving = false, still = false; // still：站着、周围也没东西在动，跳过碰撞射线
   if (!p.tasks.length && p.mode === 'sit') { // 坐着：W 起身；转头有限度
     if (f > 0) p.tasks = fpRise(p);
@@ -8094,11 +8219,28 @@ function updateFP(dt) {
       const go = fp.go ? fpSteer(r, dt) : null; // 触屏点了地面 / 物件：沿路点走过去
       let sp = 0; const ox = r.position.x, oz = r.position.z; // sp：这帧想走的速度；ox oz：移动前的位置（真正走了多远 → 脚步、起伏按路程推进）
       // 走路动画步频 = 实际速度 / 原速（倒着走、弯腰、屋外 ×1.8 都跟着变，动画检查 #13）
-      if (f || st || go) {
+      if (go) fp.walkK = 0;
+      const coasting = !f && !st && fp.walkK > 0;
+      if (f || st || go || coasting) {
         const wading = brookWet(r.position.x, r.position.z) ? 0.78 : 1;
         sp = (run ? FP.RUN : WALK_SPEED) * s * (f < 0 ? 0.7 : 1) * (fp.crouch ? 0.6 : 1) * (game.day >= 2 && outdoors(r) ? 1.8 : 1) * wading * (joy ? 0.3 + 0.7 * joy.m : 1); // 屋外路长（到 ✕ 110m）：走快些；涉水过溪微降速
         if (go) _fpV.set(go[0], 0, go[1]).multiplyScalar(sp * dt);
         else _fpV.set(Math.sin(fp.yaw) * f - Math.cos(fp.yaw) * st, 0, Math.cos(fp.yaw) * f + Math.sin(fp.yaw) * st).normalize().multiplyScalar(sp * dt);
+        if (!go && !joy && !run) {
+          if (coasting) {
+            _fpV.copy(fp.walkStep).multiplyScalar(dt);
+          } else {
+            (fp.walkStep ||= new THREE.Vector3()).copy(_fpV).multiplyScalar(1 / Math.max(dt, 1e-6));
+            fp.walkBack = f < 0;
+            // Keep the full escape stride below head clearance. fpTryMove
+            // requires at least 4 mm of improvement there, even at high FPS.
+            if (fp.ceil != null && fp.ceil - r.position.y < .95 * s / .94) fp.walkK = 1;
+          }
+          fp.walkK = THREE.MathUtils.clamp((fp.walkK || 0) + (coasting ? -dt / 0.085 : dt / 0.12), 0, 1);
+          const ease = fp.walkK * fp.walkK * (3 - 2 * fp.walkK);
+          _fpV.multiplyScalar(ease);
+          sp = fp.walkStep.length() * ease;
+        }
         moving = fpTryMove(r, _fpV.x, _fpV.z, s);
       }
       still = !moving && !fp.settling && !(fp.squeeze > 0) && !!fp.last && r.position.distanceToSquared(fp.last) < 1e-10 && fp.ceil != null && !fpBusy(r.position); // 人和东西都没动：上一帧推挤、贴地的结果原样有效，51 条射线全省（11-05 评审 #7）
@@ -8106,12 +8248,13 @@ function updateFP(dt) {
       fpPush(r, s, Math.max(0.42 * s, Math.min(1.1 * s, q0.ceil - r.position.y - 0.3)));
       fpTrees(r.position); fpShrubs(r.position); fpKeepOff(r, s, f || st || go ? _fpV.x : 0, f || st || go ? _fpV.z : 0, dt); }
       const md = Math.hypot(r.position.x - ox, r.position.z - oz); if (moving && md < 0.3 * sp * dt) moving = false; // 顶着墙、门按 W：没真走动就不放走路动画、不起伏、不出声
+      if (!moving) fp.walkK = 0;
       fp.md = moving ? md : 0; fp.sp = sp;
       if (moving && p.root.visible && hq?.stats.tier === 0) shadowDirty = true;
       if (moving) {
         const jog = run && !fp.crouch, speed = dt > 1e-4 ? md / dt : 0, spK = speed / (WALK_SPEED * s);
         p.play(jog ? 'Jog_Fwd_Loop' : 'Walk_Loop', jog ? 0.25 : 0.22);
-        p.cur.timeScale = jog ? THREE.MathUtils.clamp(speed / (p.jogBase || 5.76), 0.45, 1.35) : (f < 0 ? -1 : 1) * spK * p.walkTS;
+        p.cur.timeScale = jog ? THREE.MathUtils.clamp(speed / (p.jogBase || 5.76), 0.45, 1.35) : ((coasting ? fp.walkBack : f < 0) ? -1 : 1) * spK * p.walkTS;
       } else p.play(MOODS.stand.idle, 0.3);
       for (const q of people.values()) if (!q.player && q.mode !== 'sit' && !q.tasks.length && q.roam > 0 && q.roam < 1e8 && Math.abs(q.root.position.y - r.position.y) < 1 && Math.hypot(q.root.position.x - r.position.x, q.root.position.z - r.position.z) < 0.9) q.roam = 0; // 站着闲着的男/女 NPC、玩家走到 0.9m 内：提前去下一处，别堵过道、梯子口和书桌
 
@@ -8434,10 +8577,10 @@ addEventListener('keydown', (e) => {
     else openPapersModal();
     return;
   }
-  if (e.code === 'Tab' && !intro && $('opening').hidden && $('dlg').hidden && card.hidden) {
+  if (e.code === 'Tab' && !e.shiftKey && !e.defaultPrevented && !intro && $('opening').hidden && explorationClear() &&
+      (e.target === canvas || e.target === document.body || document.pointerLockElement === canvas)) {
     e.preventDefault();
-    if (!mapModal.hidden) closeMapModal(true);
-    else openMapModal();
+    openMapModal();
     return;
   }
   if (e.key === 'Escape' && !mapModal.hidden) {

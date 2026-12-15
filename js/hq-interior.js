@@ -14,8 +14,8 @@ ups[3] = [0,0,-1];
 export const interiorLookup = `
 uniform sampler2D uInteriorDepth;
 uniform vec4 uInteriorSlots[${ROWS}];
-uniform vec2 uInteriorAtlas;
-uniform float uInteriorFace, uInteriorSlotSize;
+uniform int uInteriorTaps;
+uniform float uInteriorFace, uInteriorSlotSize, uInteriorWeight;
 // The point is inside a closed iron box. Outside the box a ray can only
 // escape through the front opening, including when the cached slot is cold.
 float fireboxAperture(vec3 p) {
@@ -33,18 +33,15 @@ float fireboxAperture(vec3 p) {
 float interiorBilinear(vec2 origin, vec2 px, float len, float bias) {
   vec2 c = clamp(px - 0.5, vec2(0.0), vec2(uInteriorFace - 1.001));
   vec2 i0 = floor(c), fr = c - i0;
-  vec2 i1 = min(i0 + 1.0, vec2(uInteriorFace - 1.0));
-  vec2 invA = 1.0 / max(uInteriorAtlas, vec2(1.0));
-  float d00 = textureLod(uInteriorDepth, (origin + i0 + 0.5) * invA, 0.0).r * 5.0;
-  float d10 = textureLod(uInteriorDepth, (origin + vec2(i1.x, i0.y) + 0.5) * invA, 0.0).r * 5.0;
-  float d01 = textureLod(uInteriorDepth, (origin + vec2(i0.x, i1.y) + 0.5) * invA, 0.0).r * 5.0;
-  float d11 = textureLod(uInteriorDepth, (origin + i1 + 0.5) * invA, 0.0).r * 5.0;
+  // The clamp leaves one neighbour in the same face on both axes.
+  ivec2 base = ivec2(origin + i0);
+  vec4 depth4 = 5.0 * vec4(texelFetch(uInteriorDepth,base,0).r,
+    texelFetch(uInteriorDepth,base+ivec2(1,0),0).r,
+    texelFetch(uInteriorDepth,base+ivec2(0,1),0).r,
+    texelFetch(uInteriorDepth,base+ivec2(1,1),0).r);
   float edge = 0.007 + 0.004 * len;
-  float s00 = smoothstep(len - bias - edge, len - bias + 0.002, d00);
-  float s10 = smoothstep(len - bias - edge, len - bias + 0.002, d10);
-  float s01 = smoothstep(len - bias - edge, len - bias + 0.002, d01);
-  float s11 = smoothstep(len - bias - edge, len - bias + 0.002, d11);
-  return mix(mix(s00, s10, fr.x), mix(s01, s11, fr.x), fr.y);
+  vec4 s = smoothstep(len - bias - edge, len - bias + 0.002, depth4);
+  return mix(mix(s.x,s.y,fr.x),mix(s.z,s.w,fr.x),fr.y);
 }
 float interiorVisibility(vec3 p, vec3 wN, vec4 slot) {
   if (slot.w < 0.0) return 1.0;
@@ -77,23 +74,15 @@ float interiorVisibility(vec3 p, vec3 wN, vec4 slot) {
   float ca = cos(ang), sa = sin(ang);
   mat2 rot = mat2(ca, -sa, sa, ca);
   float rad = clamp(0.85 + 0.55 * (rawLen / 2.5), 0.85, 1.65) * (uInteriorFace / 512.0);
-  float sum = interiorBilinear(origin, px + rot * vec2(0.70, 0.30) * rad, len, bias);
-  sum += interiorBilinear(origin, px + rot * vec2(-0.70, -0.30) * rad, len, bias);
-  sum += interiorBilinear(origin, px + rot * vec2(-0.30, 0.70) * rad, len, bias);
-  sum += interiorBilinear(origin, px + rot * vec2(0.30, -0.70) * rad, len, bias);
-  return sum * 0.25;
+  vec2 offset = rot * vec2(.70,.30) * rad;
+  float sum = 0.;
+  for(int t=0;t<uInteriorTaps;t++){
+    sum += interiorBilinear(origin,px+offset,len,bias);
+    offset = vec2(-offset.y,offset.x);
+  }
+  return mix(1.0, sum / float(uInteriorTaps), uInteriorWeight);
 }
 float interiorLampVisibility(vec3 p, vec3 wN, vec3 lightPos) {
-  vec4 matched = vec4(0.0, 0.0, 0.0, -1.0);
-  for (int s = 1; s < ${ROWS}; s++) {
-    if (uInteriorSlots[s].w >= 0.0 && distance(lightPos, uInteriorSlots[s].xyz) < 0.03) {
-      matched = uInteriorSlots[s];
-      break;
-    }
-  }
-  return matched.w >= 0.0 ? interiorVisibility(p, wN, matched) : 1.0;
-}
-float interiorShadowForLight(vec3 p, vec3 wN, vec3 lightPos) {
   vec4 matched = vec4(0.0, 0.0, 0.0, -1.0);
   float aperture = 1.0;
   if (distance(lightPos, uInteriorSlots[0].xyz) < 0.03) {
@@ -317,8 +306,9 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     i === 0 ? new THREE.Vector4(1.4, .62, -1.3, -1) : new THREE.Vector4(0, 0, 0, -1));
   const uniforms = {
     uInteriorDepth: { value: null },
-    uInteriorAtlas: { value: new THREE.Vector2(FACE * COLS, FACE * ROWS) },
+    uInteriorTaps: { value: 4 },
     uInteriorFace: { value: FACE },
+    uInteriorWeight: { value: 1 },
     uInteriorSlotSize: { value: FACE },
     uStovePower: { value: 0 },
     uInteriorSlots: { value: slotVecs },
@@ -507,7 +497,7 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
       const weight = (roomOf(location) === camRoom ? 2.2 : 1.0)
         * (lamp === primaryLamp ? 1.35 : 1.0)
         * (isWallFocus ? 1.5 : 1.0);
-      const score = weight * lamp.light.intensity / (.6 + location.distanceToSquared(camera.position));
+      const score = (roomOf(location) === camRoom ? 100 : 0) + weight * lamp.light.intensity / (.6 + location.distanceToSquared(camera.position));
       scored.push({ lamp, score });
     }
     scored.sort((a, b) => b.score - a.score);
@@ -629,12 +619,27 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
     }
   }
 
+  const opening = new THREE.Box3(new THREE.Vector3(-.55,0,1.78),new THREE.Vector3(.55,2.16,2.04));
+  const portalFrustum = new THREE.Frustum(), portalMatrix = new THREE.Matrix4();
   function update(now, tier, force = false, warm = false, casterMotion = false) {
     const p = camera.position;
     uniforms.uStovePower.value = fire && shown(fire) ? fire.intensity : 0;
     const inside = Math.max(Math.abs(p.x), Math.abs(p.z)) < 1.95 && p.y < 4.4 - .72 * Math.abs(p.x);
-    if (inside || warm) contacts(now, force || warm);
-    if ((!inside && !warm) || tier === 3 || !model.visible) {
+    // Preserve the atlas across the threshold, including while looking back
+    // from the porch. Fade to the analytic room masks only beyond the opening.
+    let weight = inside || warm ? 1 : 0;
+    if (!weight && p.z > 1.75 && model.visible) {
+      const d = opening.distanceToPoint(p);
+      weight = 1 - THREE.MathUtils.smoothstep(d,.55,1.35);
+      if (d < 20 && toggles?.get('door_wood')?.k < 1) {
+        camera.updateMatrixWorld();
+        portalFrustum.setFromProjectionMatrix(portalMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        if (portalFrustum.intersectsBox(opening)) weight = 1 - THREE.MathUtils.smoothstep(d,12,20);
+      }
+    }
+    uniforms.uInteriorWeight.value = weight;
+    if (weight > 0) contacts(now, force || warm);
+    if (!weight || !model.visible) {
       if (active) invalidate();
       active = false;
       stats.interiorStoveReady = false;
@@ -650,8 +655,8 @@ export function makeInterior({ layers, model, toggles, cameraHiddenNoren, people
       uniforms.uInteriorFace.value = size;
       stats.interiorFaceSize = size;
     }
-    const maxLampSlots = tier === 0 ? ROWS - 1 : tier === 1 ? ROWS - 2 : 0;
-    const ranked = maxLampSlots > 0 ? rankLamps(maxLampSlots) : [];
+    const maxLampSlots = [ROWS - 1, ROWS - 2, 3, 2][tier];
+    const ranked = rankLamps(maxLampSlots);
     primaryLamp = ranked[0] || null;
     const doorMoved = fireDoor && fireDoor.k !== lastDoor;
     if (doorMoved) {

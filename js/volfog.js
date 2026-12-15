@@ -81,7 +81,7 @@ void main(){ vec3 c = ${hdr ? 'texture(tColor, vUv).rgb' : 'srgbDec(texture(tCol
   // analytic fog already resolves to the horizon, including sky pixels.
   float midBand = smoothstep(38.0, 79.0, z0) * (1.0 - smoothstep(79.0, 116.0, z0));
   float weight = mix(1.0, midBand * 0.65, uClearAir);
-  gl_FragColor = vec4(mix(c, c * F.a + F.rgb, weight), 1.0);` :
+  gl_FragColor = vec4(mix(c, c * F.a + F.rgb, weight), texture(tColor, vUv).a);` :
   'gl_FragColor = vec4(min(c * F.a + toneMapping(F.rgb), vec3(1.0)), 1.0);'}
   ${hdr ? '' : `
   #include <colorspace_fragment>

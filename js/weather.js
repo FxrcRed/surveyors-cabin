@@ -18,7 +18,7 @@ const WEATHERS = [
   ['Fog',          { cloud: 0.6,  fogK: 1,   near: 0,  far: 24,  rain: 0,   snow: 0,   wind: 0.2, bolt: 0, cool: 0 }],
 ];
 const MIST = { cloud: 0.84, fogK: 0.66, near: 11, far: 86, rain: 0.50, snow: 0, wind: 1.3, bolt: 0, cool: 0.32 }; // 第 1 天到达：傍晚阴雨薄雾（setMist）；冷湿雨幕 + 薄雾，门廊暖灯为唯一暖源
-const wx = { name: 'Fair', goal: WEATHERS[0][1], cur: { ...WEATHERS[0][1] }, t: 0, flashes: [], nextBolt: 4, flash: 0 };
+const wx = { name: 'Fair', goal: WEATHERS[0][1], cur: { ...WEATHERS[0][1] }, solarNight: 0, t: 0, flashes: [], nextBolt: 4, flash: 0 };
 // 天气按钮前的抽象图标：20×20 细线（样式见 #wxIco）。晴 = 圆 + 八道短芒；云系 = 地平线上的半圆（DOME），下面加雨丝 / 闪电 / 雪点；雾 = 三道错开的横线
 const DOME = 'M4 10a6 6 0 0 1 12 0M2.5 10h15', wxDot = (x, y) => `<circle class="f" cx="${x}" cy="${y}" r=".95"/>`;
 const WX_ICON = {
@@ -65,13 +65,13 @@ document.fonts.ready.then(fixClockWidth);
 // 降水粒子：在相机周围 2R×H 的盒子里循环（着色器里按时间下落 + 取模，不占 CPU）；小屋屋顶下面挖空，屋里看不到雨雪、窗外看得到
 const P_R = 24, P_H = 22;
 const precipU = { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uWind: { value: 0 }, uGround: { value: -1e4 },
-  uHole: { value: new THREE.Vector4(0, 0, 0, -1e4) }, uFogN: { value: 30 }, uFogF: { value: 160 }, uScale: { value: 500 } };
+  uDrift: { value: 0 }, uSlope: { value: 0 }, uHole: { value: new THREE.Vector4() }, uFogN: { value: 30 }, uFogF: { value: 160 }, uScale: { value: 500 } };
 const snowLamp = { uLamp: { value: new THREE.Vector4() }, uLampC: { value: new THREE.Color() } }; // 手里提灯照亮身边的飞雪（11-11 r2 art #7）：(灯的世界位置, 亮度)、灯色 × 雪的反照率；index.html 的 lampSnow 每帧写，w = 0 不照
 function precipMat(snow, color, opacity) {
   return new THREE.ShaderMaterial({
     uniforms: { ...precipU, ...(snow ? snowLamp : {}), uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity }, uFall: { value: snow ? 1.1 : 9 } },
     transparent: true, depthWrite: false, fog: false,
-    vertexShader: `uniform float uTime, uWind, uGround, uFogN, uFogF, uScale, uFall; uniform vec3 uCam; uniform vec4 uHole;
+    vertexShader: `uniform float uTime, uWind, uDrift, uSlope, uGround, uFogN, uFogF, uScale, uFall; uniform vec3 uCam; uniform vec4 uHole;
       attribute vec4 aSeed; varying float vA; varying vec3 vL;
       ${snow ? 'uniform vec4 uLamp; uniform vec3 uLampC;' : 'varying float vSeg; varying float vSeedW;'}
       void main() {
@@ -79,12 +79,12 @@ function precipMat(snow, color, opacity) {
         vec3 box = vec3(${2 * P_R}.0, ${P_H}.0, ${2 * P_R}.0);
         vec3 p = aSeed.xyz * box;
         p.y -= uTime * uFall * sp;
-        p.x += uTime * uWind * sp;
+        p.x += uDrift * sp;
         ${snow ? 'p.x += sin(uTime * 1.3 + aSeed.w * 40.0) * 0.5; p.z += cos(uTime * 1.1 + aSeed.w * 23.0) * 0.5;' : ''}
         vec3 org = vec3(uCam.x - ${P_R}.0, max(uCam.y - ${P_H / 2}.0, uGround), uCam.z - ${P_R}.0);
         p = org + mod(p - org, box);
         // 屋顶下挖空、离相机太近的不画：按雨滴头部判断，一条雨丝的两个端点一起丢（只丢一端会拉出一条横穿屏幕的线）
-        bool kill = abs(p.x - uHole.x) < uHole.z && abs(p.z - uHole.y) < uHole.z && p.y < uHole.w;
+        bool kill = abs(p.x) < uHole.x && abs(p.z - uHole.y) < uHole.z && p.y < uHole.w - abs(p.x) * uSlope;
         float d0 = -(viewMatrix * vec4(p, 1.0)).z;
         ${snow ? '' : `vSeg = float(gl_VertexID % 2);
         vSeedW = aSeed.w;
@@ -139,7 +139,7 @@ const rainSplashFx = new THREE.Points(precipGeo(SPLASH_N, 1), new THREE.ShaderMa
       gl_Position = projectionMatrix * mv;
       gl_PointSize = clamp(uScale * mix(0.018, 0.042, vAge) / max(0.1, -mv.z), 1.0, 6.5);
       vAlpha = (1.0 - smoothstep(uFogN, uFogF, -mv.z)) * (1.0 - smoothstep(6.5, 10.0, distance(p.xz, uCam.xz)));
-      if (all(lessThan(abs(p.xz - uHole.xy), vec2(uHole.z))) && p.y < uHole.w)
+      if (abs(p.x) < uHole.x && abs(p.z - uHole.y) < uHole.z && p.y < uHole.w)
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }`,
   fragmentShader: `uniform vec3 uColor; varying float vAge, vAlpha, vSeed;
@@ -175,7 +175,6 @@ function updateSplashSites() {
   }
   position.needsUpdate = true;
 }
-function precipHole(center, top) { precipU.uHole.value.set(center.x, center.z, 2.4, top); } // 模型加载后调用
 
 // 地上积水、积雪（地面、院子、小路、路边落叶带都加）：uWet/uSnow 0–1 在 applyWeather 里随时间涨落
 // 湿了整体变暗、变光滑；低洼处（低频噪声高的地方）先出水洼：很暗、几乎镜面，下雨时有细小涟漪闪光
@@ -272,7 +271,8 @@ function applyWeather(dt) { // 在 applySky 之后：天空/光照按天气压�
   if (c.snow > 0.001) hemi.color.lerp(_cool.setRGB(0.80, 0.93, 1.16).multiplyScalar(0.3 * hemi.color.r + 0.59 * hemi.color.g + 0.11 * hemi.color.b), 0.3 * Math.min(1, c.snow / 0.45)); // 11-13 美术 #3：下雪的阴天天光偏冷一点（亮度不变）；只动半球光，天和雾不动
   sun.color.lerp(greyOf(sun.color, 1.0), c.cloud * 0.9); // 阴天、雨雪里直射光去饱和但不额外增亮
   hemi.groundColor.lerp(_snowB.copy(hemi.color).multiplyScalar(0.75), THREE.MathUtils.smoothstep(cover.uSnow.value, 0.3, 0.85)); // 地上有雪时，从下往上的反光是雪（反照率约 0.8 × 天光，中性灰白），不是褐土：树冠、灌木底面不再发褐
-  if (rainNightLighting) rainNightLighting(c.rain, skyU.uNight.value);
+  wx.solarNight = skyU.uNight.value;
+  if (rainNightLighting) rainNightLighting(c.rain, wx.solarNight);
   hemi.intensity *= 1 - 0.16 * c.cloud - 0.16 * c.rain;
   scene.environmentIntensity *= 1 - 0.18 * c.cloud - 0.16 * c.rain;
   skyU.uSunUp.value *= 1 - c.cloud; skyU.uNight.value *= (1 - c.cloud) ** 2 * (1 - c.fogK); // 阴天、雨雪、雾夜：星星月亮压掉
@@ -305,6 +305,7 @@ function applyWeather(dt) { // 在 applySky 之后：天空/光照按天气压�
 function updatePrecip(dt) { // 渲染循环里，雾算完之后
   const c = wx.cur;
   precipU.uTime.value += dt; precipU.uCam.value.copy(camera.position); precipU.uWind.value = c.wind;
+  precipU.uDrift.value += c.wind * dt;
   precipU.uGround.value = shared.ground.position.y; precipU.uFogN.value = scene.fog.near; precipU.uFogF.value = scene.fog.far;
   precipU.uScale.value = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5];
   rainFx.visible = c.rain > 0.01; rainFx.geometry.setDrawRange(0, 2 * Math.floor(RAIN_N * Math.min(1, c.rain)));
@@ -524,6 +525,8 @@ function setupRoofWeather() {
   const slope = -(n * sxy - sx * sy) / (n * sxx - sx * sx), top = (sy + slope * sx) / n, ang = Math.atan(slope);
   const len = ex / Math.cos(ang) + 0.04, zL = rb.max.z - rb.min.z, zc = (rb.max.z + rb.min.z) / 2, gy = shared.ground.position.y;
   roofWx.fit = { slope, top, ex, ang, len, zL, zc, eaveY: top - slope * ex, eaveLo };
+  precipU.uHole.value.set(ex, zc, zL * 0.5, top + 0.03);
+  precipU.uSlope.value = slope;
   const slabG = slabGeo(len, zL - 0.05), moundG = moundGeo(), base = Float32Array.from(slabG.attributes.position.array);
   roofWx.prof = roofProfile(roof, roofWx.fit); // 瓦面沿坡的高低（雪板贴瓦用，见 fitSlab）
   for (const sg of [-1, 1]) {
@@ -720,4 +723,4 @@ function updateRoofWeather(dt) {
 { const q = (location.search.match(/[?&]wx=(\w+)/) || [])[1], w = WEATHERS.find((e) => e[0] === q); if (w) { setWeather(q, true); if (w[1].snow) cover.uSnow.value = 1; } } // 试玩 / 无头测试：?wx=Blizzard 定天气，下雪类直接满地积雪
 
 share({ applyWeather: () => applyWeather }); // time-of-day.js 用
-export { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, precipHole, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather };
+export { precipU, snowLamp, applyWeather, wsPos, WS, groundCover, cover, setupRoofWeather, wx, roofWx, setWeather, setMist, wxTimer, slideSnow, updatePrecip, updateRoofWeather };

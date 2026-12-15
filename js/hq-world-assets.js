@@ -136,7 +136,7 @@ function makeShrubTexture(anisotropy) {
 }
 
 // Lightweight open Nordic bilberry/understory shrub (y in [0, 0.68]) — airy & low so sightlines stay open.
-function makeHQBushGeometry(seed = 17) {
+function makeHQBushGeometry(seed = 17, low = false) {
   const R = makeRng(seed);
   const pos = [], norm = [], uv = [], col = [], idx = [];
   let vOff = 0;
@@ -180,7 +180,7 @@ function makeHQBushGeometry(seed = 17) {
     addSprig(
       Math.cos(a) * rad, 0.02 + R() * 0.05, Math.sin(a) * rad,
       a + Math.PI * 0.5 + (R() - 0.5) * 0.44,
-      0.66 + R() * 0.36,
+      (low ? 0.86 : 0.66) + R() * 0.36,
       (R() - 0.5) * 0.30,
       0.56 + R() * 0.18, 0.52 + R() * 0.18, 0.28, 0.68
     );
@@ -191,9 +191,9 @@ function makeHQBushGeometry(seed = 17) {
     addSprig(
       Math.cos(a) * rad, 0.10 + R() * 0.08, Math.sin(a) * rad,
       a + (R() - 0.5) * 0.48,
-      0.32 + R() * 0.38,
+      (low ? 0.58 : 0.32) + R() * 0.38,
       (R() - 0.5) * 0.28,
-      0.48 + R() * 0.16, 0.50 + R() * 0.18, 0.20, 0.78
+      0.48 + R() * 0.16, (low ? 0.36 : 0.50) + R() * 0.18, 0.20, 0.78
     );
   }
 
@@ -271,7 +271,7 @@ function makeHQBushMaterial(shrubTex, cover, envMap) {
           hbNm = hbNm * mat3(instanceMatrix);
         #endif
         vHBWorld = (modelMatrix * hbWp).xyz;
-        vHBNorm = normalize(hbNm * objectNormal);`);
+        vHBNorm = normalize(transpose(inverse(hbNm)) * objectNormal);`);
     sh.fragmentShader = 'uniform float uSnow, uWet;\nvarying vec3 vHBWorld, vHBNorm;\n' + sh.fragmentShader
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // Keep two-sided bush normals facing the viewer hemisphere (NEVER invert backfaces behind the view ray,
@@ -1859,6 +1859,9 @@ function syncLateOutdoorEnvMaps(layers, envMap, exterior) {
 function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layers, fit, roofWx, outdoor }) {
   const shrubTex = makeShrubTexture(4);
   const bushGeo = makeHQBushGeometry(17);
+  const lowBushGeo = makeHQBushGeometry(39, true);
+  bushGeo.userData.species = 'bush1';
+  lowBushGeo.userData.species = 'bush3';
   const bushMat = makeHQBushMaterial(shrubTex, cover, envMap);
   const rockGeo = makeHQRockGeometry(23);
   const rockMatShared = new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: 0.88, envMap });
@@ -1900,9 +1903,9 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
   let bushCount = 0, rockCount = 0, printCount = 0;
 
   function isBushMesh(o) {
-    if (!o.isInstancedMesh || !o.material) return false;
-    const m = o.material;
-    return !!(m.isMeshLambertMaterial && (m.customProgramCacheKey?.() === 'bush' || m.userData?.hqBushPatched));
+    if (!o.isInstancedMesh || !o.material || o.material.userData?.hqBushReplaced) return false;
+    const species = o.geometry.userData.species;
+    return species === 'bush1' || species === 'bush3';
   }
 
   function isRockMesh(o) {
@@ -1935,7 +1938,8 @@ function createHQWorldAssets({ groundY, cover, textures, envMap, exterior, layer
       if (!o.isMesh || upgraded.has(o)) return;
       if (isBushMesh(o)) {
         upgraded.add(o);
-        o.geometry = bushGeo;
+        o.geometry = o.geometry.userData.species === 'bush3' ? lowBushGeo : bushGeo;
+        o.computeBoundingSphere();
         o.material = bushMat;
         o.castShadow = true;
         o.receiveShadow = true;

@@ -26,7 +26,13 @@ export function isDesktop() {
 }
 
 const app = document.getElementById('app');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (error) {
+  window.dispatchEvent(new Event('graphicsfailure'));
+  throw error;
+}
 const PR_MAX = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2); // 像素比上限：触屏（手机）1.5，3 倍屏上和 2 肉眼分不出、少画 44% 像素（2026-11-02 对比截图）
 renderer.setPixelRatio(PR_MAX);
 renderer.setSize(innerWidth, innerHeight);

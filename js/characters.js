@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { indoorShade } from './time-of-day.js';
 import { scene } from './core.js';
-import { toggles } from './interact.js';
+import { toggles, rocker } from './interact.js';
 import { shared, share } from './state.js';
 
 // —— 人物：Quaternius 通用人物 + 通用动画库（CC0），在 Blender 里配好衣服和动作，导出到 characters/*.glb（工程文件 ../blender/*.blend）——
@@ -23,7 +23,7 @@ const PEOPLE = [
   { id: 'person_woman', url: 'characters/woman.glb', scale: 0.896, mode: 'sit', sitBack: 0.324, sitUp: 0.49, walkTS: 1.29, clerk: true, // walkTS：她的 Walk_Loop 一周期 1.71s，原速支撑脚只蹬 0.69 m/s，按 WALK_SPEED 走会往前滑 22%（2026-11-07 动画检查 #3）
     walkBase: 0.695, jogBase: 4.24, pushBase: 0.22, clipRate: 1.25,
     hand: 'characters/hand_woman.glb', handMat: { HandSleeve: 'MI_Peasant' },
-    seatActs: { loft_rocking_chair: { idle: 'Sitting_Read_Loop', props: ['Book', 'Cushion'] }, loft_chair: { idle: 'Sitting_Write_Loop', props: ['Notebook', 'Pen'] } },
+    seatActs: { loft_rocking_chair: { idle: 'Sitting_Read_Loop', props: ['Book'] }, loft_chair: { idle: 'Sitting_Write_Loop', props: ['Notebook', 'Pen'] } },
     // 游戏（2026-10-21 用户定）：白天站在一楼地图前、在楼下转（planWander），天黑才走去书桌坐下写调查记录；重开页面时已经天黑就直接坐在书桌前。
     pick: () => /[?&]woman=read/.test(location.search) ? { seat: 'loft_rocking_chair', area: 'Loft', desc: 'Reading the Surveyor\'s papers in the rocking chair.' }
       : /[?&]woman=desk/.test(location.search) || shared.game.night ? { seat: 'loft_chair', area: 'Parlour', desc: 'Writing up the day at the desk.' }
@@ -51,11 +51,25 @@ async function loadPeople() {
     if (P.pos) { root.position.set(...P.pos); root.rotation.y = P.yaw; }
     else if (pk && pk.stand) { const [x, z] = NAV[pk.stand]; root.position.set(x, 0.25, z); root.rotation.y = Math.atan2(pk.face[0] - x, pk.face[1] - z); } // 起居室木台 0.25
     else { const a = seatPose({ root, sitBack: P.sitBack, sitUp: P.sitUp }, P.seat); root.position.set(a.x, a.y, a.z); root.rotation.y = SEATS[P.seat].yaw; }
-    const props = ['Book', 'Cushion', 'Notebook', 'Pen'].map((n) => gltf.scene.getObjectByName(n)).filter(Boolean);
-    const showProps = (seat) => { const want = (P.seatActs && P.seatActs[seat]?.props) || []; for (const o of props) o.visible = want.includes(o.name); }; // 道具：看书露书和背后靠垫，写字只露本子和笔，站着全收起
+    const props = ['Book', 'Notebook', 'Pen'].map((n) => gltf.scene.getObjectByName(n)).filter(Boolean);
+    const showProps = (seat) => { const want = (P.seatActs && P.seatActs[seat]?.props) || []; for (const o of props) o.visible = want.includes(o.name); };
     if (P.seatActs) for (const s of Object.values(P.seatActs)) s.mood = { ...MOODS.sit, idle: s.idle, extra: [] };
     const cushion = gltf.scene.getObjectByName('Cushion'); // 靠垫用摇椅座垫同一块红亚麻布
-    if (cushion) shared.layers.get('loft_rocking_chair')?.traverse((o) => { if (o.isMesh && o.material?.name === 'loft_mattress_linen_red') cushion.material = o.material; });
+    if (cushion && rocker.g) {
+      const chair = 'loft_rocking_chair', pose = seatPose({ root, sitBack: P.sitBack, sitUp: P.sitUp }, chair);
+      rocker.g.traverse(o => { if (o.isMesh && o.material?.name === 'loft_mattress_linen_red') cushion.material = o.material; });
+      const mount = new THREE.Group();
+      mount.position.set(pose.x, pose.y, pose.z);
+      mount.rotation.y = SEATS[chair].yaw;
+      mount.scale.copy(root.scale);
+      mount.add(cushion);
+      rocker.g.attach(mount);
+      cushion.castShadow = cushion.receiveShadow = true;
+      cushion.geometry.computeBoundingBox();
+      rocker.back = { cushion, z: cushion.geometry.boundingBox.min.z, k: P.seat === chair ? 0 : 1 };
+      mount.matrixAutoUpdate = false; mount.updateMatrix();
+      rocker.meshes.push({ m: mount, base: mount.matrix.clone() });
+    }
     gltf.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } }); // 蒙皮网格包围球不跟动作，别被裁掉
     if (P.clerk) clerkLook(gltf.scene); // 要在 indoorShade、loadHand 之前：第一人称的袖子按名字拿这里换过的材质
     // 点选用隐形胶囊：蒙皮网格逐面射线慢，而且包围球是静止姿势的
@@ -133,7 +147,7 @@ function clerkLook(root) {
     }
     if (m0.userData?.hqCloth || (/^MI_Peasant/.test(m0.name) && m0.roughnessMap)) {
       o.material = m0.clone();
-      o.material.roughness = 1.0;
+      if (m0.name !== 'MI_Peasant_Boots') o.material.roughness = 1.0;
       o.material.metalness = 0.0;
       return;
     }

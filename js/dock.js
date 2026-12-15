@@ -114,7 +114,10 @@ function enhanceDockMaterial(mat, key, sharedU, {
       }`
     );
     sh.fragmentShader = `uniform float uWaterY, uSnow, uWet, uDockLanPow;
-uniform vec3 uDockLanPos, uDockShelterMin, uDockShelterMax;
+uniform vec3 uDockLanPos, uDockRoof;
+uniform mat4 uDockInverse;
+uniform vec2 uDockHalfSpan;
+uniform float uDockSlope;
 uniform vec4 uDkP1, uDkP2;
 varying vec3 vDkW, vDkN;
 float dkH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -132,7 +135,9 @@ float dkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         diffuseColor.rgb *= mix(1.0, uDkP1.z, clamp(wetBand + dampPatch * 0.42, 0.0, 0.82));
         float mossZone = uDkP1.y * (1.0 - smoothstep(0.02, 0.28 + 0.12 * wn, abs(hAbove - 0.09))) * smoothstep(0.30, 0.76, wn) * (1.0 - smoothstep(0.15, 0.55, uSnow));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.068, 0.028), mossZone * 0.75);
-        float underRoof = uDkP2.z * step(uDockShelterMin.x, vDkW.x) * step(vDkW.x, uDockShelterMax.x) * step(uDockShelterMin.z, vDkW.z) * step(vDkW.z, uDockShelterMax.z) * step(vDkW.y, uDockShelterMax.y);
+        vec3 roofP = (uDockInverse * vec4(vDkW, 1.0)).xyz - uDockRoof;
+        vec2 inside = 1.0 - smoothstep(uDockHalfSpan - 0.045, uDockHalfSpan + 0.045, abs(roofP.xz));
+        float underRoof = uDkP2.z * inside.x * inside.y * step(roofP.y, roofP.z * uDockSlope);
         float snNoise = dkN(vDkW.xz * 5.2 + vDkW.y * 2.5);
         float snCap = uDkP1.w * (1.0 - underRoof * 0.92) * uSnow * smoothstep(0.46, 0.78, dwn.y + 0.18 * (snNoise - 0.5));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.80, 0.86), snCap * 0.88);
@@ -324,8 +329,7 @@ export function buildDockB3({
     uDockLanPow: { value: 1.0 },
     uDockOrigin: { value: new THREE.Vector2(dock.position.x, dock.position.z) },
     uDockDir: { value: new THREE.Vector2(d.x, d.y) },
-    uDockShelterMin: { value: new THREE.Vector3(1e6, 0, 1e6) },
-    uDockShelterMax: { value: new THREE.Vector3(-1e6, 0, -1e6) },
+    uDockInverse: { value: new THREE.Matrix4() },
   };
 
   // Materials (vertexColors on planks gives authentic per-board weathering variation like B3!)
@@ -633,8 +637,9 @@ export function buildDockB3({
     });
   }
 
-  const shelterCornerA = new THREE.Vector3(shX0 - 0.35, deckY, shZ0 - 0.3);
-  const shelterCornerB = new THREE.Vector3(shX1 + 0.35, postTopZ1 + 0.2, shZ1 + 0.3);
+  sharedU.uDockRoof = { value: new THREE.Vector3(roofCenterX, roofCenterY, roofCenterZ) };
+  sharedU.uDockHalfSpan = { value: new THREE.Vector2(roofW / 2, roofSpanZ * Math.cos(roofPitch) / 2) };
+  sharedU.uDockSlope = { value: Math.tan(roofPitch) };
 
   // =========================================================================
   // 3. CARGO PROPS (CRATES, BARREL, ROPE, LANTERN)
@@ -663,7 +668,7 @@ export function buildDockB3({
 
   addCrate(16.95, -2.30, 0.86, 0.62, 0.68, 0.14);
   addCrate(17.88, -2.36, 0.78, 0.56, 0.66, -0.09);
-  addCrate(17.34, -2.34, 0.66, 0.52, 0.58, 0.24, deckY + 0.61);
+  addCrate(16.95, -2.30, 0.78, 0.52, 0.64, 0.14, deckY + 0.62);
 
   {
     const bx = 18.62, bz = -1.85, bh = 0.82;
@@ -759,16 +764,17 @@ export function buildDockB3({
       const pos = [], uv = [], idx = [];
       for (let k = 0; k <= NU; k++) {
         const u = -1.0 + 2.0 * (k / NU);
-        for (let r = 0; r < 2; r++) {
-          const p = hullAt(u, (i + r) / NST);
-          const lap = r === 0 ? 0.022 * Math.min(1, p[2] * 5.0) : 0.0;
+        // Independent underside normals keep the 22 mm clinker lip crisp.
+        for (const r of [-1, 0, 0, 1]) {
+          const p = hullAt(u, (i + Math.max(0, r)) / NST);
+          const lap = r === 0 ? 0.022 * Math.min(1, p[2] * 5.0, (1 + u) * 12) : 0.0;
           const py = Math.max(p[1], WATERLINE_LOCAL - 0.02);
           pos.push(p[0], py, sg * (p[2] + lap));
-          uv.push((u + 1.0) * 1.45, (i + r * 0.85) / NST);
+          uv.push((u + 1.0) * 1.45, (i + (r < 0 ? -0.045 : r * 0.85)) / NST);
         }
       }
-      for (let k = 0; k < NU; k++) {
-        const a = k * 2, b = a + 1, c = a + 2, d2 = a + 3;
+      for (let k = 0; k < NU; k++) for (let face = i ? 0 : 1; face < 2; face++) {
+        const a = k * 4 + face * 2, b = a + 1, c = a + 4, d2 = a + 5;
         if (sg > 0) idx.push(a, c, b, b, c, d2);
         else idx.push(a, b, c, b, d2, c);
       }
@@ -846,8 +852,7 @@ export function buildDockB3({
       const u = -0.97 + 1.91 * (k / 28), w = widthAt(u, FLOOR_Y) * 0.985;
       for (const s of [-1, 1]) { pos.push(u * HL, FLOOR_Y, s * w); uv.push((u + 1) * 1.4, s * 0.5 + 0.5); }
     }
-    // CCW +Y normal: (a, a+2, a+1) and (a+1, a+2, a+3) since a is (-w), a+1 is (+w), a+2 is (+x, -w)
-    for (let k = 0; k < 28; k++) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    for (let k = 0; k < 28; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -869,7 +874,7 @@ export function buildDockB3({
       const u = 0.66 + 0.32 * (k / 8), p = hullAt(u, 0.92);
       for (const s of [-1, 1]) { pos.push(p[0], Math.min(p[1], yDeck + (u - 0.66) * 0.45), s * p[2] * 0.97); uv.push((u - 0.66) * 2.5, s * 0.5 + 0.5); }
     }
-    for (let k = 0; k < 8; k++) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    for (let k = 0; k < 8; k++) { const a = k * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     dg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -895,8 +900,12 @@ export function buildDockB3({
     blade.translate(B.x + dir.x * 0.30, B.y + dir.y * 0.30, B.z + dir.z * 0.30);
     bOars.push(blade);
   };
-  addOar(1.75, 0.72, 0.36, -1.55, 0.71, -0.32);
-  addOar(1.55, 0.74, -0.44, -1.72, 0.70, 0.18);
+  addOar(1.75, 0.738, 0.36, -1.55, 0.689, -0.32);
+  for (const [x, seatTop] of [[-0.36 * HL, 0.664], [0.12 * HL, 0.674]]) {
+    const z = -0.44 + (1.55 - x) * 0.62 / 3.27, h = 0.782 - seatTop;
+    bSeats.push(new THREE.BoxGeometry(0.10, h, 0.105).translate(x, seatTop + h / 2, z));
+  }
+  addOar(1.55, 0.811, -0.44, -1.72, 0.811, 0.18);
 
   bTarp.push(new THREE.CylinderGeometry(0.18, 0.17, 0.94, 10).rotateZ(Math.PI / 2).rotateY(0.28).translate(-0.22, FLOOR_Y + 0.17, -0.18));
   bTarp.push(new THREE.BoxGeometry(0.54, 0.28, 0.44).rotateY(-0.18).translate(0.95, FLOOR_Y + 0.14, 0.14));
@@ -1207,7 +1216,41 @@ export function buildDockB3({
     }
   }
   if (reedList.length) {
-    const reedIm = new THREE.InstancedMesh(makeBladeTuft(11, 0.038, 0.14, 0.38, 0.62, 1.0), reedMat, reedList.length);
+    const reedGeo = makeBladeTuft(8, 0.017, 0.16, 0.36, 0.34, 0.72);
+    let reeds = reedGeo;
+    if (hqRequested) {
+      const stems = [reedGeo], rand = makeRng(975);
+      for (let i = 0; i < 5; i++) {
+        const a = i * 2.4, h = 0.65 + rand() * 0.37, lean = 0.06 + rand() * 0.18;
+        const point = t => new THREE.Vector3(Math.cos(a) * (0.045 + t * lean), h * t, Math.sin(a) * (0.045 + t * lean));
+        const stalk = (lo, hi, top, bottom, shade) => {
+          const start = point(lo), end = point(hi), dir = end.clone().sub(start);
+          const geo = new THREE.CylinderGeometry(top, bottom, dir.length(), 5, 1, true);
+          geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir.normalize()));
+          geo.translate(...start.lerp(end, 0.5).toArray());
+          stems.push(paintGeo(geo, shade, shade * 0.88, shade * 0.68));
+        };
+        stalk(0, 1, 0.004, 0.009, 1.4);
+        if (i === 0) {
+          stalk(0.87, 1, 0.024, 0.013, 2.3);
+          stalk(1, 1.055, 0.002, 0.024, 2.7);
+        }
+        for (const t of [0.35, 0.64]) {
+          const base = point(t), yaw = a + (t < 0.5 ? -1 : 1) * rand() * 2.4;
+          const leaf = new THREE.BufferGeometry();
+          leaf.setAttribute('position', new THREE.Float32BufferAttribute([
+            0, 0, -0.006, 0, 0, 0.006, 0.11, 0.14, -0.018, 0.11, 0.15, 0.018,
+            0.22, 0.17, -0.008, 0.22, 0.18, 0.012, 0.32, 0.12 - rand() * 0.17, 0.04,
+          ], 3));
+          leaf.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
+          leaf.computeVertexNormals();
+          leaf.rotateY(yaw).translate(...base.toArray());
+          stems.push(paintGeo(leaf, 1.28, 1.22, 0.93));
+        }
+      }
+      reeds = mergeSafe(stems, true);
+    }
+    const reedIm = new THREE.InstancedMesh(reeds, reedMat, reedList.length);
     reedIm.name = 'dock_shore_reeds';
     for (let i = 0; i < reedList.length; i++) {
       const r = reedList[i];
@@ -1274,8 +1317,7 @@ export function buildDockB3({
     tgt: [heroCamTgt.x, heroCamTgt.y, heroCamTgt.z],
   };
 
-  const wA = new THREE.Vector3(), wB = new THREE.Vector3();
-  const dockInv = new THREE.Matrix4();
+  const dockInv = sharedU.uDockInverse.value;
   const rEndW = new THREE.Vector3(), rEndL = new THREE.Vector3();
   const rPt = new THREE.Vector3(), rNext = new THREE.Vector3(), rTan = new THREE.Vector3();
   const rSide = new THREE.Vector3(), rUp = new THREE.Vector3(), rWorldUp = new THREE.Vector3(0, 1, 0);
@@ -1286,10 +1328,7 @@ export function buildDockB3({
     dock.updateMatrixWorld(false);
     sharedU.uDockOrigin.value.set(dock.position.x, dock.position.z);
     lanternAnchor.getWorldPosition(sharedU.uDockLanPos.value);
-    wA.copy(shelterCornerA).applyMatrix4(dock.matrixWorld);
-    wB.copy(shelterCornerB).applyMatrix4(dock.matrixWorld);
-    sharedU.uDockShelterMin.value.set(Math.min(wA.x, wB.x), Math.min(wA.y, wB.y), Math.min(wA.z, wB.z));
-    sharedU.uDockShelterMax.value.set(Math.max(wA.x, wB.x), Math.max(wA.y, wB.y), Math.max(wA.z, wB.z));
+    dockInv.copy(dock.matrixWorld).invert();
     const flick = 1.0 + 0.055 * Math.sin(nowSec * 6.3) + 0.035 * Math.sin(nowSec * 14.7 + 1.1);
     const basePow = THREE.MathUtils.lerp(0.90, 1.65, THREE.MathUtils.clamp(nightK, 0, 1));
     sharedU.uDockLanPow.value = basePow * flick;
@@ -1311,7 +1350,6 @@ export function buildDockB3({
     if (Math.abs(nowSec - lastRopeT) > 0.025) {
       lastRopeT = nowSec;
       boat.updateMatrixWorld(true);
-      dockInv.copy(dock.matrixWorld).invert();
       for (const lr of liveRopes) {
         rEndW.copy(lr.bLocal).applyMatrix4(boat.matrixWorld);
         rEndL.copy(rEndW).applyMatrix4(dockInv);
