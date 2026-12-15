@@ -1,0 +1,437 @@
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
+import {lightingUniforms,bindGI,porchCache} from './gi-shader.js';
+import {yard} from './gi-yard.js';
+
+function probes(renderer){
+  const generator=new T.PMREMGenerator(renderer);
+  function bake(indoor){
+    const scene=new T.Scene();
+    const dome=new T.Mesh(new T.SphereGeometry(10,32,16),new T.ShaderMaterial({
+      side:T.BackSide,
+      uniforms:{low:{value:new T.Color(indoor?0x211c18:0x242c2c)},high:{value:new T.Color(indoor?0x685243:0xf1f7ff)}},
+      vertexShader:`varying float elevation;
+      void main(){elevation=position.y*.1;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`uniform vec3 low,high;varying float elevation;
+      void main(){gl_FragColor=vec4(mix(low,high,smoothstep(-.55,.82,elevation)),1.);}`
+    }));
+    scene.add(dome);
+    const result=generator.fromScene(scene,0,.1,25).texture;
+    dome.geometry.dispose();
+    dome.material.dispose();
+    return result;
+  }
+  const pair=[bake(true),bake(false)];
+  generator.dispose();
+  return pair;
+}
+
+// The voxel-remeshed fold has two material IDs. Match the shared edge
+// through UV splits and feather the albedo over the adjacent triangles.
+function softenFold(interior){
+  const fabrics=['GI_quilt_olive','GI_linen_cream'].map(name=>
+    interior.children.find(o=>o.material.name===name).geometry);
+  const keys=fabrics.map(g=>{
+    const p=g.attributes.position;
+    return Array.from({length:p.count},(_,i)=>
+      Math.round(1000*p.getX(i))+10000*Math.round(1000*p.getY(i))+1e8*Math.round(1000*p.getZ(i)));
+  });
+  const lining=new Set(keys[1]);
+  const seam=new Set(keys[0].filter(key=>lining.has(key)));
+  for(const [side,g] of fabrics.entries()){
+    const color=new Float32Array(keys[side].length*3).fill(1);
+    const tint=side?[.47,.60,.52]:[1.87,1.49,1.74];
+    keys[side].forEach((key,i)=>{if(seam.has(key))color.set(tint,3*i)});
+    g.setAttribute('color',new T.BufferAttribute(color,3));
+  }
+  return seam.size;
+}
+
+async function get(url){
+  const r=await fetch(url);
+  if(!r.ok) throw Error(url+' '+r.status);
+  return r;
+}
+
+export async function load(renderer,mark,progress){
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(73,innerWidth/innerHeight,.025,95);
+  camera.rotation.order='YXZ';
+  const draco=new DRACOLoader().setDecoderPath('./vendor/draco/');
+  draco.preload();
+  const loader=new GLTFLoader().setDRACOLoader(draco);
+  const dir='./textures/gi/';
+  let done=0;
+  const terrainMaps=Promise.all(['mud/diff','mud/nor_gl','mud/surface','spruce','door'].map(async key=>{
+    const texture=await new T.TextureLoader().loadAsync(dir+key+'.webp');
+    texture.wrapS=texture.wrapT=T.RepeatWrapping;
+    return texture;
+  }));
+  const dockMaps=Promise.all(['planks','boulder'].flatMap(name=>['diff','nor','rough'].map(async channel=>{
+    const t=await new T.TextureLoader().loadAsync('./textures/dock/'+name+'_'+channel+'.jpg');
+    if(channel==='diff')t.colorSpace=T.SRGBColorSpace;
+    t.wrapS=t.wrapT=T.RepeatWrapping;
+    t.anisotropy=8;
+    return t;
+  })));
+  const [bytes,manifest,images,ground,dock]=await Promise.all([
+    get('./cabin_gi.glb').then(r=>r.arrayBuffer()).then(b=>{progress(done+=32);return b}),
+    get(dir+'manifest.json').then(r=>r.json()),
+    Promise.all(['interior','shell'].flatMap(a=>['sky','fire','lamps_ground','lamps_upper_porch'].map(async c=>{
+      const file=a+'_'+c+'.png';
+      const blob=await (await get(dir+file)).blob();
+      progress(done+=5);
+      return [file,blob];
+    }))),
+    terrainMaps,dockMaps
+  ]);
+  mark('downloaded');
+  const maps=manifest.textures;
+  const [gltf]=await Promise.all([loader.parseAsync(bytes,'./'),...images.map(async ([file,blob])=>{
+    const bitmap=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+    const texture=new T.Texture(bitmap);
+    texture.flipY=false;
+    texture.colorSpace=T.NoColorSpace;
+    texture.generateMipmaps=false;
+    texture.minFilter=T.LinearFilter;
+    texture.needsUpdate=true;
+    maps[file.slice(0,-4)].texture=texture;
+  })]);
+  draco.dispose();
+  mark('parse');
+  progress(82);
+  const model=gltf.scene;
+  scene.add(model);
+  const nodes=new Map(model.children.map(o=>[o.name,o]));
+  const upper=o=>/loft|porch/.test(o.name);
+  const lamps=[...nodes.values()].filter(o=>o.userData.power).sort((a,b)=>upper(a)-upper(b));
+  const u=lightingUniforms(lamps);
+  u.uWoodScan={value:ground[4]};
+  const door=nodes.get('door_wood');
+  u.uDoorNormal={value:new T.Vector3()};
+  const [warm,cool]=probes(renderer);
+  const outside=yard(scene,ground,cool,u,dock);
+  const materials=[],glows=[];
+  const clock={value:0},burn={value:0};
+  const foldVertices=softenFold(nodes.get('interior'));
+  const oak=nodes.get('interior').children.find(m=>m.material.name==='GI_oak').material;
+  for(const node of nodes.values()){
+    const {giAtlas,giStatic,origin}=node.userData;
+    const ext=giAtlas==='shell'||node.name==='entry_porch_lamp';
+    node.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      // Stage 1 exports world-space vertices AND a pivot translation.
+      if(!giStatic) mesh.geometry.translate(-origin[0],-origin[1],-origin[2]);
+      // Stage 3A assigns the roof finish to ladder rails; retain their UVs
+      // and use the existing oak base, tangent normal and ORM set.
+      if(node.name==='loft_ladder'&&mesh.material.name==='GI_roof')mesh.material=oak;
+      if(mesh.material.name==='GI_door'){
+        mesh.material.map=ground[4];
+        mesh.material.map.flipY=false;
+      }
+      if(node.name==='stove_door'&&mesh.material.name==='GI_glass'){
+        mesh.material=new T.ShaderMaterial({
+          transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+          vertexShader:`varying float rim;
+          void main(){
+            vec4 p=modelViewMatrix*vec4(position,1.);
+            rim=1.-abs(dot(normalize(normalMatrix*normal),normalize(p.xyz)));
+            gl_Position=projectionMatrix*p;
+          }`,
+          fragmentShader:`varying float rim;
+          void main(){gl_FragColor=vec4(vec3(.025,.013,.007)+vec3(.26,.112,.037)*pow(rim,2.),.16);}`
+        });
+        return;
+      }
+      if(node.name.startsWith('stove_fire')&&mesh.material.name==='GI_flame'){
+        const tongue=node.name==='stove_fire';
+        if(tongue){
+          // Three depth-separated curtains above the coals. Alpha falls
+          // continuously to zero at each boundary and at the moving tips.
+          const vertices=[];
+          for(const z of [-.14,-.069,.003]){
+            for(const [x,y] of [[-1,0],[1,0],[1,1],[-1,0],[1,1],[-1,1]])
+              vertices.push(x*.13,-.129+.272*y,z);
+          }
+          mesh.geometry.dispose();
+          mesh.geometry=new T.BufferGeometry();
+          mesh.geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+        }
+        mesh.material=new T.ShaderMaterial({
+          uniforms:{time:clock,burn},transparent:tongue,depthWrite:!tongue,
+          side:T.DoubleSide,forceSinglePass:true,
+          vertexShader:`varying vec3 p;
+          void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+          fragmentShader:`uniform float time,burn;varying vec3 p;
+          float hash(vec2 v){return fract(sin(dot(v,vec2(41.27,73.54)))*12457.71);}
+          float noise(vec2 v){
+            vec2 i=floor(v),f=fract(v); f=f*f*(3.-2.*f);
+            return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+          }
+          void main(){
+            ${tongue?`
+            float h=clamp((p.y+.129)/.272,0.,1.);
+            vec2 uv=vec2(p.x*24.+p.z*16.,h*1.65-time*1.88);
+            uv.x+=h*(noise(uv*1.3)-.5)*1.36;
+            float plume=noise(uv)+.33*noise(uv*2.4)+.13*noise(uv*5.2);
+            plume*=.78+.22*sin(uv.x*6.+noise(uv*1.7)*3.);
+            float density=smoothstep(.10,.57,plume-h*.87+.08);
+            density*=(1.-smoothstep(.075,.128,abs(p.x)))*(1.-smoothstep(.57,.99,h))*smoothstep(0.,.08,h);
+            gl_FragColor=vec4(mix(vec3(.67,.043,.002),vec3(2.07,.54,.078),density*(1.-h*.42))*burn,density*.64);
+            `:`
+            vec2 uv=p.xz*58.+p.y*17.;
+            float coal=noise(uv)+.42*noise(uv*3.);
+            float heat=smoothstep(.42,1.11,coal+.09*sin(time*3.+uv.y));
+            gl_FragColor=vec4(vec3(.008)+vec3(1.85,.16,.008)*heat*heat*burn,1.);
+            `}
+          }`
+        });
+        return;
+      }
+      const mat=bindGI(mesh,giAtlas,u,maps,ext,node===door);
+      if(node.name==='interior'&&/^GI_(quilt_olive|linen_cream)$/.test(mat.name))mat.vertexColors=true;
+      if(node.name==='stove_firebox'&&mat.name==='GI_log'){
+        mat.color.multiplyScalar(.16);
+        mat.emissive.setRGB(.12,.022,.006);
+        glows.push([mat,'stove_fire',.62]);
+      }
+      if(node.name==='loft_ladder'&&mat.name==='GI_oak')mat.color.multiplyScalar(.62);
+      mat.envMap=ext?cool:warm;
+      materials.push([mat,ext]);
+      if(lamps.includes(node)&&/glass|bulb|flame/.test(mat.name)){
+        mat.emissive.setRGB(...(node.name==='entry_porch_lamp'?[1,.53,.19]:[1,.86,.68]));
+        if(node.name==='wall_lamp'){
+          mat.emissive.setRGB(1,.48,.16);
+          mat.color.setRGB(.23,.105,.036);
+          mat.roughness=.74;
+          if(mat.transparent)mat.opacity=.58;
+        }
+        glows.push([mat,node.name,node.name==='wall_lamp'?(mat.transparent?.34:.72):mat.transparent?1.3:7]);
+      }
+    });
+  }
+  const mist=lampMist(scene,lamps);
+  const point=(hex,x,y,z,r)=>{
+    const light=new T.PointLight(hex,0,r);
+    light.position.set(x,y,z);
+    scene.add(light);
+    return light;
+  };
+  // Upload only to the aperture-aware BRDF, never to the global light list.
+  const fire=new T.PointLight(0xff7a34,0,1.65);
+  fire.position.copy(u.uFirePos.value);
+  u.uFireColor={value:fire.color};
+  u.uFireRange={value:fire.distance};
+  const shadow=porchCache(nodes,u);
+  const fill=point(0xfff0dd,0,1.78,0,3);
+  const sky=new T.HemisphereLight(0xe0efff,0x66534a),sun=new T.DirectionalLight(0xfff2d6);
+  sun.position.set(-4,8,3);
+  scene.add(sky,sun);
+  scene.background=new T.Color();
+  scene.fog=new T.Fog(0,5,48);
+  const env={hour:15,weather:'Overcast'};
+  const flame=nodes.get('stove_fire');
+  function update(t,toggles){
+    clock.value=t;
+    const k=name=>toggles.get(name).k;
+    const wet=+(env.weather==='Rain'), clear=env.weather==='Clear';
+    const daylight=T.MathUtils.smoothstep(Math.cos((env.hour-12)*Math.PI/12),-.24,.49);
+    const level=(.095+daylight*(clear?1.2:wet?.45:.83));
+    const flicker=1+.09*Math.sin(16*t)+.055*Math.sin(27*t);
+    const heat=k('stove_fire')*flicker;
+    let ground=0,loft=0;
+    lamps.forEach((o,i)=>{
+      const power=k(o.name);
+      u.uLamps.value[i].w=power;
+      if(i<7)ground+=power;
+      else if(o.name!=='entry_porch_lamp')loft+=power;
+    });
+    u.uWet.value=wet;
+    u.uOpen.value=1-door.rotation.y/(Math.PI/2);
+    u.uDoorNormal.value.set(-1,0,0).applyQuaternion(door.quaternion);
+    u.uEntry.value=k('ceiling_light_entry');
+    u.uWall.value=k('wall_lamp');
+    u.uPorch.value=k('entry_porch_lamp');
+    mist(wet,k);
+    u.uSkyTint.value.setRGB( .41+.53*daylight,.68+.30*daylight,1);
+    u.uW_sky.value=level*2.35;
+    u.uW_fire.value=heat*.49;
+    // Factor the group peak out of per-lamp ratios to avoid applying fades twice.
+    const levels=u.uLamps.value;
+    let a=0,b=0;
+    for(let i=0;i<10;i++){
+      if(i<7)a=Math.max(a,levels[i].w);
+      else b=Math.max(b,levels[i].w);
+    }
+    for(let i=0;i<10;i++)levels[i].w/=(i<7?a:b)||1;
+    u.uW_ground.value=2.9*a;
+    u.uW_upper.value=2.86*b;
+    for(const [mat,name,strength] of glows)mat.emissiveIntensity=strength*k(name);
+    flame.visible=heat>.001;
+    flame.scale.y=flicker;
+    flame.position.y=.62+.10*(flicker-1);
+    flame.rotation.z=.025*Math.sin(11*t);
+    burn.value=heat;
+    u.uStoveOpen.value=.5+nodes.get('stove_door').rotation.y/(Math.PI/2);
+    u.uFirePower.value=fire.intensity=.074*heat;
+    fill.intensity=ground*.14;
+
+    sky.intensity=level*1.22;
+    sun.intensity=level*(clear?1.4:.24);
+    const ibl=level*.56;
+    for(const [mat,ext] of materials)mat.envMapIntensity=ext?ibl:.095*level+.057*(ground+loft);
+    const dusk=1-Math.abs(2*daylight-1);
+    scene.background.setRGB(.47+.34*dusk,.64-.05*dusk,.83-.27*dusk).multiplyScalar(level);
+    scene.fog.color.copy(scene.background);
+    if(wet)scene.fog.color.multiplyScalar(1.58);
+    [scene.fog.near,scene.fog.far]=env.fog||[5,wet?36:clear?78:49];
+    if(wet)scene.fog.far=Math.min(scene.fog.far,43);
+    const lake=T.MathUtils.smoothstep(camera.position.z,12,23);
+    if(!env.fog&&!clear&&lake>0){
+      if(!wet)scene.background.lerp(new T.Color(.37,.405,.465).multiplyScalar(level),lake);
+      scene.fog.color.lerp(scene.background,lake);
+      scene.fog.near+=lake*8;
+      scene.fog.far+=lake*6;
+    }
+    outside.update(t,wet,ibl,scene.background,u,daylight,clear);
+  }
+  // Loft bedding and furniture cannot be seen through the ground-floor
+  // entrance below the continuous deck. Keep the roof and wall lining.
+  const upstairs=[];
+  nodes.get('interior').traverse(o=>{
+    if(!o.isMesh)return;
+    o.geometry.computeBoundingBox();
+    if(o.geometry.boundingBox.min.y>=2.26&&!/deck|log|iron/.test(o.material.name))upstairs.push(o);
+  });
+  for(const [id,o] of nodes)if(/^(loft_cabinet|bedside_drawer|ceiling_light_loft)/.test(id))upstairs.push(o);
+  const pipeline=optics(renderer,scene,camera,outside,upstairs,shadow);
+  pipeline.foldVertices=foldVertices;
+  mark('materials');
+  progress(91);
+  return {scene,camera,nodes,model,lamps,env,update,pipeline,obstacles:outside.obstacles};
+}
+
+// Linear scene and separable half-size highlight blur. Only the final pass
+// runs the display transform, so intensity above white survives extraction.
+function optics(renderer,scene,camera,outside,upstairs,shadow){
+  const target=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer});
+  const hdr=target(true), horizontal=target(), vertical=target();
+  hdr.samples=0;
+  const quad=new T.BufferGeometry();
+  quad.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
+  const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
+  const step={value:new T.Vector2()};
+  function pass(source,body){
+    const mat=new T.ShaderMaterial({
+      uniforms:{source:{value:source.texture},glow:{value:vertical.texture},pixel:step},
+      vertexShader:`varying vec2 st;
+      void main(){st=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`,
+      fragmentShader:`varying vec2 st;
+      uniform vec2 pixel;
+      uniform sampler2D source,glow;
+      `+body,
+      depthTest:false,depthWrite:false
+    });
+    const mesh=new T.Mesh(quad,mat);
+    mesh.frustumCulled=false;
+    return mesh;
+  }
+  const blur=`
+    vec3 tap(float offset){
+      vec3 c=texture2D(source,st+axis*offset).rgb;
+#ifdef EXTRACT
+      float peak=max(c.r,max(c.g,c.b));
+      c*=max(0.,peak-1.35)/max(.001,peak);
+#endif
+      return c;
+    }
+    void main(){
+      vec3 b=.227027*tap(0.)+.316216*(tap(1.385)+tap(-1.385))+.07027*(tap(3.231)+tap(-3.231));
+      gl_FragColor=vec4(b,1.);
+    }`;
+  const x=pass(hdr,'#define EXTRACT\n#define axis vec2(pixel.x,0.)\n'+blur);
+  const y=pass(horizontal,'#define axis vec2(0.,pixel.y)\n'+blur);
+  const final=pass(hdr,`
+    void main(){
+      // Edge-directed reconstruction keeps flat texture regions unfiltered.
+      vec2 h=pixel*(.5/2.7);
+      vec3 c=texture2D(source,st).rgb;
+      vec3 n=texture2D(source,st+h).rgb;
+      vec3 s=texture2D(source,st-h).rgb;
+      vec3 e=texture2D(source,st+vec2(h.x,-h.y)).rgb;
+      vec3 w=texture2D(source,st+vec2(-h.x,h.y)).rgb;
+      vec3 l=vec3(.25,.62,.13);
+      vec2 gradient=vec2(dot(n-s,l),dot(e-w,l));
+      vec2 tangent=vec2(gradient.x-gradient.y,-gradient.x-gradient.y);
+      float slope=length(tangent);
+      vec2 delta=h*tangent/max(slope,.001);
+      vec3 filtered=.5*(texture2D(source,st+delta).rgb+texture2D(source,st-delta).rgb);
+      c=mix(c,filtered,.66*smoothstep(.038,.14,slope));
+      gl_FragColor=vec4(c+.0011+.21*texture2D(glow,st).rgb,1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+    }`);
+  function resize(){
+    const {width:w,height:h}=renderer.domElement;
+    hdr.setSize(w,h);
+    horizontal.setSize(Math.ceil(w/2),Math.ceil(h/2));
+    vertical.setSize(horizontal.width,horizontal.height);
+    step.value.set(2.7/w,2.7/h);
+  }
+  resize();
+  renderer.info.autoReset=false;
+  function post(){
+    renderer.setRenderTarget(horizontal);
+    renderer.render(x,ortho);
+    renderer.setRenderTarget(vertical);
+    renderer.render(y,ortho);
+    renderer.setRenderTarget(null);
+    renderer.render(final,ortho);
+  }
+  return {resize,post,shadow,mirrorOn:outside.mirrorOn,async prepare(){
+    renderer.setRenderTarget(hdr);
+    await renderer.compileAsync(scene,camera);
+    renderer.setRenderTarget(null);
+  },draw(){
+    renderer.info.reset();
+    const p=camera.position;
+    const outdoors=Math.max(Math.abs(p.x),Math.abs(p.z))>2.05;
+    for(const o of upstairs)o.visible=!outdoors;
+    shadow.draw(renderer);
+    outside.reflect(renderer,camera);
+    renderer.setRenderTarget(hdr);
+    renderer.render(scene,camera);
+    this.post();
+  }};
+}
+
+function lampMist(scene,lamps){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=96;
+  const ctx=canvas.getContext('2d'),grad=ctx.createRadialGradient(48,48,0,48,48,48);
+  for(const [stop,alpha] of [[0,1],[.13,.58],[.32,.19],[.62,.047],[1,0]])
+    grad.addColorStop(stop,'rgba(255,255,255,'+alpha+')');
+  ctx.fillStyle=grad;
+  ctx.fillRect(0,0,96,96);
+  const map=new T.CanvasTexture(canvas);
+  const halos=lamps.map(o=>{
+    const mist=new T.Sprite(new T.SpriteMaterial({map,color:0xffb15e,transparent:true,
+      blending:T.AdditiveBlending,depthTest:true,depthWrite:false}));
+    const box=new T.Box3();
+    o.traverse(m=>{
+      if(m.isMesh&&/bulb|flame|glass/.test(m.material.name))box.expandByObject(m);
+    });
+    box.getCenter(mist.position);
+    const porch=o.name==='entry_porch_lamp';
+    scene.add(mist);
+    return {mist,porch,o};
+  });
+  return (wet,k)=>{
+    for(const {mist,porch,o} of halos){
+      const power=k(o.name), mistiness=porch?1.68+wet*1.54:1;
+      mist.visible=power>.001;
+      mist.scale.setScalar((.22+.13*o.userData.power)*mistiness);
+      mist.material.opacity=.26*power*mistiness;
+    }
+  };
+}

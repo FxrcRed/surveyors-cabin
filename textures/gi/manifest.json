@@ -1,0 +1,245 @@
+{
+  "masterSHA256": "50828c92be089d5adac45a6d49d6bbab5e6e1acf160a731a714d3dd563f5027b",
+  "encoding": "RGBA8 sqrt RGBM linear data, no premultiplication. M byte = ceil(255*sqrt(max(rgb)/6)) rounded up to 64 or 128 below those thresholds. RGB = sqrt(rgb/6)/M_normalized.",
+  "filter": "Isolated bright path suppression via 1 px cross median of peak channel before highlight rolloff",
+  "quantization": "For M byte 64 round RGB codes to nearest multiple of 5. For bright outliers choose a higher M byte if it lowers peak absolute error.",
+  "clamp": {
+    "direct": 8,
+    "indirect": 4,
+    "shoulder": "peak > 4 maps to 4+2*(peak-4)/(peak-2), preserving RGB ratios"
+  },
+  "error": "99.5th percentile across pixels of max absolute RGB channel error versus post-shoulder irradiance",
+  "decode": "linearIrradiance = maxRange * (sample.rgb * sample.a)^2",
+  "uv": "TEXCOORD_1",
+  "samples": 96,
+  "adaptiveThreshold": 0.015,
+  "maxBounces": 6,
+  "diffuseBounces": 2,
+  "margin": 16,
+  "textures": {
+    "interior_sky": {
+      "file": "interior_sky.png",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 745525,
+      "maxAbsError": 0.007369548082351685,
+      "p995AbsError": 0.0049805790185928345,
+      "rawPeak": 0.9977129697799683,
+      "peak": 0.9977129697799683,
+      "luminance": {
+        "mean": 0.006671800743788481,
+        "p95": 0.010892231948673725,
+        "max": 0.7460094690322876,
+        "litPixels": 481227
+      },
+      "bakeSeconds": 8.148,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "interior",
+      "channel": "sky",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "shell_sky": {
+      "file": "shell_sky.png",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 2870649,
+      "maxAbsError": 0.007374376058578491,
+      "p995AbsError": 0.006230369210243225,
+      "rawPeak": 1.565736174583435,
+      "peak": 1.565736174583435,
+      "luminance": {
+        "mean": 0.12037485837936401,
+        "p95": 0.5116316080093384,
+        "max": 1.2055116891860962,
+        "litPixels": 1911993
+      },
+      "bakeSeconds": 7.961,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "shell",
+      "channel": "sky",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "interior_fire": {
+      "file": "interior_fire.png",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 925640,
+      "maxAbsError": 0.015330314636230469,
+      "p995AbsError": 0.0022933874279260635,
+      "rawPeak": 11.363971710205078,
+      "peak": 5.572830677032471,
+      "luminance": {
+        "mean": 0.002270171884447336,
+        "p95": 0.0019990340806543827,
+        "max": 2.7375526428222656,
+        "litPixels": 914951
+      },
+      "bakeSeconds": 7.625,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "interior",
+      "channel": "fire",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "shell_fire": {
+      "file": "shell_fire.png",
+      "resolution": [
+        1024,
+        1024
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 16985,
+      "maxAbsError": 0.003052838146686554,
+      "p995AbsError": 0.00010227585153188556,
+      "rawPeak": 0.06940798461437225,
+      "peak": 0.06940798461437225,
+      "luminance": {
+        "mean": 5.373639396566432e-06,
+        "p95": 0.0,
+        "max": 0.03388463705778122,
+        "litPixels": 11093
+      },
+      "bakeSeconds": 4.975,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "shell",
+      "channel": "fire",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "interior_lamps_ground": {
+      "file": "interior_lamps_ground.png",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 1777019,
+      "maxAbsError": 0.020120620727539062,
+      "p995AbsError": 0.003834448754787445,
+      "rawPeak": 16.312599182128906,
+      "peak": 5.720525741577148,
+      "luminance": {
+        "mean": 0.009437049739062786,
+        "p95": 0.0380094088613987,
+        "max": 5.318408012390137,
+        "litPixels": 2066063
+      },
+      "bakeSeconds": 8.341,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "interior",
+      "channel": "lamps_ground",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "shell_lamps_ground": {
+      "file": "shell_lamps_ground.png",
+      "resolution": [
+        1024,
+        1024
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 31815,
+      "maxAbsError": 0.00476565957069397,
+      "p995AbsError": 0.0013470931444317102,
+      "rawPeak": 0.16771329939365387,
+      "peak": 0.16771329939365387,
+      "luminance": {
+        "mean": 0.00035412341821938753,
+        "p95": 0.0,
+        "max": 0.15178555250167847,
+        "litPixels": 21528
+      },
+      "bakeSeconds": 5.074,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "shell",
+      "channel": "lamps_ground",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "interior_lamps_upper_porch": {
+      "file": "interior_lamps_upper_porch.png",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 1136184,
+      "maxAbsError": 0.017677783966064453,
+      "p995AbsError": 0.002944977954030037,
+      "rawPeak": 13.126953125,
+      "peak": 5.640512466430664,
+      "luminance": {
+        "mean": 0.004344673361629248,
+        "p95": 0.019591117277741432,
+        "max": 5.243776798248291,
+        "litPixels": 1722717
+      },
+      "bakeSeconds": 8.34,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "interior",
+      "channel": "lamps_upper_porch",
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ]
+    },
+    "shell_lamps_upper_porch": {
+      "file": "shell_lamps_upper_porch.png",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "maxRange": 6,
+      "bitDepth": 8,
+      "bytes": 252721,
+      "maxAbsError": 0.0077610015869140625,
+      "p995AbsError": 0.0003654391039162874,
+      "rawPeak": 4.407956123352051,
+      "peak": 4.338840007781982,
+      "luminance": {
+        "mean": 0.00012613803846761584,
+        "p95": 5.6699980632402e-05,
+        "max": 2.9870800971984863,
+        "litPixels": 362756
+      },
+      "bakeSeconds": 7.552,
+      "device": "OPTIX NVIDIA GeForce RTX 4070 Laptop GPU",
+      "atlas": "shell",
+      "channel": "lamps_upper_porch",
+      "passes": [
+        "INDIRECT"
+      ]
+    }
+  },
+  "pngBytes": 7756538
+}
