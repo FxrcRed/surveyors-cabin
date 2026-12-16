@@ -11,7 +11,7 @@
 
 [English](README.md) · three.js · 无需构建 · 代码 MIT
 
-<a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="雪夜针叶林里的原木小屋，窗里和门廊亮着灯，上方是标题《无名测绘员的遗稿》"></a>
+<a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="雨夜云杉林里的原木小屋，门廊暖灯映在门前水洼里"></a>
 
 </div>
 
@@ -31,12 +31,12 @@
 
 <table>
 <tr>
-<td><img src="docs/snow-night.jpg" alt="雪夜里的小屋，窗里透出灯光"></td>
-<td><img src="docs/rain.jpg" alt="下午雨中的小屋"></td>
+<td><img src="docs/story-snow.jpg" alt="雪夜林中小屋：屋顶积雪与冰凌、烟囱炊烟、雪地脚印与暖色门灯"></td>
+<td><img src="docs/story-dock.jpg" alt="雾中北境湖面、老木码头、亮灯雨棚与系泊的木船"></td>
 </tr>
 <tr>
-<td><img src="docs/parlour.jpg" alt="起居室：穿格子衬衫的老人坐在木沙发上"></td>
-<td><img src="docs/loft.jpg" alt="屋顶下的阁楼，有床和摇椅"></td>
+<td><img src="docs/story-kitchen.jpg" alt="小屋室内：燃着的铸铁炉、水壶、搪瓷器皿与原木墙面"></td>
+<td><img src="docs/story-loft.jpg" alt="木椽屋顶下的阁楼卧室，铺着橄榄绿被子，壁灯亮着"></td>
 </tr>
 </table>
 
@@ -50,8 +50,8 @@
 
 <table>
 <tr>
-<td><img src="docs/gi-interior.jpg" alt="Blender GI 简化版：炉火与吊灯照亮的小屋室内"></td>
-<td><img src="docs/gi-dock.jpg" alt="Blender GI 简化版：雾中的林间湖面与老木码头"></td>
+<td><img src="docs/gi-yard.jpg" alt="Blender GI 简化版：雨夜鸟瞰林中小屋，木门敞开，门灯暖光洒在铺石与水洼上"></td>
+<td><img src="docs/gi-dock.jpg" alt="Blender GI 简化版：雨夜湖边老木码头，吊灯暖光照亮湿木甲板并映在湖面上"></td>
 </tr>
 </table>
 
@@ -72,7 +72,7 @@ python -m http.server 8765
 - **小屋**在 Rhino 里建模，家具按真实尺寸（屋内约 3.5 × 3.5 米，一层加一个阁楼），用 Draco 压缩导出成 `cabin.glb`。网页按 Rhino 图层名分组，靠这个认出哪个是门、哪个是灯、哪个是盖子。
 - **老人**用的是 Quaternius 的基础人物，在 Blender 里配衣服（用身体网格做）和动作，导出成 `characters/man.glb`。
 - **女书记员**穿的是 Quaternius 的服装。看书、写字、爬梯子的姿势是在 Blender 里用脚本按真实家具和梯子尺寸用 IK 摆的，导出成 `characters/woman.glb`。
-- **其余全是代码**，都在一个 `index.html` 里（three.js r169，ES 模块，不打包）：天空和太阳、雨雪粒子、积雪和水洼着色器、烟、水、火、镜头飞行和第一人称操控。碰撞和点选用 [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh)。
+- **其余全是代码**，拆分在 `index.html` 与 `js/` 模块化 ES 脚本中（three.js r169，不打包）：天空和太阳、雨雪粒子、积雪和水洼着色器、烟、水、火、镜头飞行和第一人称操控；碰撞和点选用 [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh)。桌面浏览器会按需动态加载高清渲染管线（`js/hq-*.js`：3D 程序化云杉枝叶、2K PBR 贴图、门灯实时阴影、水洼倒影与体积雾），手机端零加载保持轻量。
 - **故事**先用中文写成，再译成老式英文，每件能点的东西都有一段。
 - **Blender GI 简化版**（`gi.html`、`js/gi-*.js`）由 Blender 主场景导出 `cabin_gi.glb` 并烘焙 Cycles 光照贴图（`textures/gi/`），运行时按开关状态动态混合，搭配实时门灯阴影、共享 3D 云杉几何（`js/spruce-mesh.js`）以及林间小路与湖边码头。
 

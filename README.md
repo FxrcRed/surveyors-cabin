@@ -11,7 +11,7 @@ Three days · about 20 minutes · four endings · English and Chinese, with voic
 
 [中文说明](README.zh.md) · three.js · no build step · code MIT
 
-<a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="A log cabin in a snowy pine forest at night, one lit window and a porch lamp, the title The Surveyor's Cabin above"></a>
+<a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="A log cabin in a rainy spruce forest at night, lit by a warm porch lamp reflected in puddles outside the door"></a>
 
 </div>
 
@@ -31,12 +31,12 @@ The cabin is a small simulated place that goes on whether or not you are looking
 
 <table>
 <tr>
-<td><img src="docs/snow-night.jpg" alt="The cabin at night in the snow, lit windows glowing"></td>
-<td><img src="docs/rain.jpg" alt="The cabin in afternoon rain"></td>
+<td><img src="docs/story-snow.jpg" alt="The cabin on a snowy night with roof snow, chimney smoke, footprints and a warm porch lamp"></td>
+<td><img src="docs/story-dock.jpg" alt="A misty northern lake with a weathered wooden dock, lantern shelter and moored rowboat"></td>
 </tr>
 <tr>
-<td><img src="docs/parlour.jpg" alt="The parlour: an old man in a plaid shirt sitting on a wooden settee"></td>
-<td><img src="docs/loft.jpg" alt="The sleeping loft under the roof, with a bed and a rocking chair"></td>
+<td><img src="docs/story-kitchen.jpg" alt="Inside the cabin: wood stove glowing beside the washstand, enamelware and log walls"></td>
+<td><img src="docs/story-loft.jpg" alt="The sleeping loft under timber rafters, with a sculpted quilt and warm bulkhead lamp"></td>
 </tr>
 </table>
 
@@ -50,8 +50,8 @@ Works on desktop and phones (touch to orbit, fewer particles and trees on mobile
 
 <table>
 <tr>
-<td><img src="docs/gi-interior.jpg" alt="Blender GI edition: cabin interior lit by the wood stove and overhead lamps"></td>
-<td><img src="docs/gi-dock.jpg" alt="Blender GI edition: wooden dock on a misty northern lake"></td>
+<td><img src="docs/gi-yard.jpg" alt="Blender GI edition: bird's-eye view of the cabin in night rain, with the door ajar, porch lamp glow and wet puddle reflections"></td>
+<td><img src="docs/gi-dock.jpg" alt="Blender GI edition: wooden lakeside dock in night rain, with the shelter lantern reflected on the dark water"></td>
 </tr>
 </table>
 
@@ -72,7 +72,7 @@ Then open http://127.0.0.1:8765/ for the **Story Edition**, or http://127.0.0.1:
 - **The cabin** was modelled in Rhino with real furniture dimensions (about 3.5 × 3.5 m inside, one storey plus a loft) and exported to `cabin.glb` with Draco compression. The page groups meshes by Rhino layer name, which is how it knows which part is a door, a lamp or a lid.
 - **The old man** is a Quaternius base character, dressed and animated in Blender (the clothes are built from the body mesh) and exported to `characters/man.glb`.
 - **The clerk** wears a Quaternius outfit. Her reading, writing and ladder-climbing poses were set by script in Blender with IK, measured against the real furniture and ladder, and exported to `characters/woman.glb`.
-- **Everything else is code** in a single `index.html` (three.js r169, ES modules, no bundler): the sky and sun, weather particles, the snow and puddle shaders, smoke, water, fire, the camera flights and the first-person controls. Collision and picking use [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh).
+- **Everything else is code** in `index.html` and modular ES scripts under `js/` (three.js r169, no bundler): the sky and sun, weather particles, snow and puddle shaders, smoke, water, fire, camera flights, and first-person controls. Collision and picking use [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh). On desktop browsers, a high-quality rendering layer (`js/hq-*.js`) loads dynamically with procedural 3D spruce boughs, 2K PBR materials, real-time porch shadows, reflections and volumetric fog, while mobile stays lightweight with zero HQ overhead.
 - **The story** was written in Chinese and translated into period English. Every clickable object has its own entry.
 - **The Blender GI edition** (`gi.html`, `js/gi-*.js`) uses a rebuilt Blender scene (`cabin_gi.glb`) with Cycles-baked lightmaps (`textures/gi/`) blended dynamically by light state, real-time porch distance-map shadows, shared 3D spruce geometry (`js/spruce-mesh.js`), and a walkable lakeside trail and dock.
 
