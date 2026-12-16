@@ -101,6 +101,12 @@ export function lightingUniforms(lamps) {
   for (const key of ['sky','fire','ground','upper']) u['uW_'+key] = {value:0};
   u.uSkyTint = {value:new T.Color()};
   u.uWet = {value:0};
+  u.uClear = {value:0};
+  u.uDaylight = {value:0};
+  u.sunDir = {value:new T.Vector3()};
+  u.sunColor = {value:new T.Color()};
+  u.dusk = {value:0};
+  u.nightClear = {value:0};
   u.uEntry = {value:0};
   u.uWall = {value:0};
   u.uPorch = {value:0};
@@ -114,6 +120,8 @@ const common = porchGLSL+`
 varying vec3 vGiWorld;
 varying vec2 vUv1;
 uniform float uW_sky, uW_fire, uW_ground, uW_upper, uWet;
+uniform float uClear,uDaylight,nightClear;
+uniform vec3 sunDir;
 uniform vec3 uSkyTint;
 uniform vec4 uLamps[10];
 uniform float uDeck,uEnamel,uCloth,uRoof,uShell,uDoor,uWall,uIron,uStone,uQuilt;
@@ -173,10 +181,16 @@ if(uShell>.5){${porchDirect('vGiWorld')}}
 vec2 nearby;
 vec2 weights=localWeights(vGiWorld,nearby)*vec2(uW_ground,uW_upper);
 vec3 sky=uSkyTint*uW_sky*mix(uOpen,1.,uShell);
-// Keep dry daytime shell logs and flagstones anchored to the moody overcast palette
-// without affecting rain or indoor sky bounce.
-float dryDayShell=uShell*(1.-uWet)*smoothstep(.35,1.5,uW_sky);
-sky*=mix(1.,.38,dryDayShell);
+// Keep dry daytime and dusk shell logs anchored to the moody northern palette
+// without affecting rain, night Overcast porch diff (uW_sky~0.223), or indoor bounce.
+float dryDayShell=uShell*(1.-uWet)*smoothstep(.30,1.15,uW_sky);
+sky*=mix(1.,.27-.07*uClear,dryDayShell);
+if(uShell>.5){
+  sky*=mix(vec3(1.),vec3(.54,.64,.8),nightClear);
+  // Cool the sky-lit side of the timbers without tinting local lamp spill.
+  float lee=1.-smoothstep(.18,.76,dot(worldN,sunDir));
+  sky*=mix(vec3(1.),vec3(.52,.70,.94),key*lee*max(uLog,uRoof));
+}
 #ifdef GI_STATIC
   // The inner log/deck draw also contains exposed tails beyond the cabin.
   float tails=(1.-uShell)*smoothstep(1.78,1.9,max(abs(vGiWorld.x),abs(vGiWorld.z)));
@@ -401,7 +415,9 @@ if(uLog>.5){
 #endif
 `).replace('#include <lights_fragment_end>',`
 #include <lights_fragment_end>
-reflectedLight.directDiffuse*=.09*uShell;
+// Apply the clear-weather key before the independent, occluded porch light.
+float key=uClear*uDaylight*uShell;
+reflectedLight.directDiffuse*=.09*uShell+key*(.34+.16*uLog+.22*uRoof);
 reflectedLight.directSpecular*=1.-wet*.47;
 reflectedLight.indirectSpecular*=1.-wet*.58;
 vec3 worldN=inverseTransformDirection(normal,viewMatrix);

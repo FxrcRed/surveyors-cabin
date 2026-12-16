@@ -6,6 +6,9 @@ import {buildDock,lake} from './gi-dock.js';
 
 import { seeded, geometry, ARCHETYPES } from './spruce-mesh.js';
 
+const mirrorBoundary=11.5;
+const rimTrees=[[-6.48,4.06,1],[-1.74,9.24,-1]];
+
 function boughs(random,tiers){
   const pos=[],uv=[],indices=[],colors=[];
   for(let i=0;i<tiers;i++){
@@ -80,24 +83,40 @@ function forest(scene,rand,ground,atlas,uniforms,obstacles){
   atlas.colorSpace=T.SRGBColorSpace;
   atlas.anisotropy=4;
   const leaves=new T.MeshBasicMaterial({map:atlas,vertexColors:true,side:T.DoubleSide,alphaTest:.345});
-  const trunkMat=new T.MeshLambertMaterial({color:0x536365,map:ground,emissive:0x050809});
+  const trunkMat=new T.MeshLambertMaterial({color:0x8d7965,map:ground,emissive:0x060709});
   const bark=trunkMat.clone();
   bark.vertexColors=true;
   for(const mat of [leaves,bark]){
     mat.onBeforeCompile=s=>{
-      s.uniforms.time=uniforms.time;
-      s.uniforms.rain=uniforms.rain;
-      s.vertexShader='varying vec3 treeP;\n'+s.vertexShader.replace('#include <project_vertex>',`
+      Object.assign(s.uniforms,uniforms);
+      const varyings='varying vec3 treeP,vTreeN; varying float canopyAO;\n';
+      s.vertexShader=varyings+s.vertexShader.replace('#include <project_vertex>',`
 #include <project_vertex>
-treeP=(modelMatrix*
+vec3 treeNormal=normal;
+vec4 branch=vec4(transformed,1.);
+canopyAO=.86+.14*smoothstep(1.,5.,position.y);
 #ifdef USE_INSTANCING
-instanceMatrix*
+  mat3 basis=mat3(instanceMatrix);
+  treeNormal=basis*(treeNormal/vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2])));
+  branch=instanceMatrix*branch;
+  canopyAO=.61+.39*smoothstep(.04,.78,position.y);
 #endif
-vec4(transformed,1.)).xyz;`);
-      s.fragmentShader='varying vec3 treeP; uniform float time,rain;\n'+rainMist+s.fragmentShader.replace('#include <fog_fragment>',`
+treeP=(modelMatrix*branch).xyz;
+vTreeN=inverseTransformDirection(normalMatrix*treeNormal,viewMatrix);`);
+      s.fragmentShader=varyings+'uniform float time,rain,uClear,uDaylight,dusk,nightClear; uniform vec3 sunDir,sunColor;\n'+rainMist+s.fragmentShader.replace('#include <fog_fragment>',`
 #ifdef USE_FOG
-  float forestLight=smoothstep(8.8,12.,treeP.z);
-  gl_FragColor.rgb*=mix(1.,${mat===leaves?'.185':'2.2'},forestLight);
+  float forestLight=smoothstep(6.,19.,treeP.z);
+  ${mat===leaves?`
+  vec3 N=normalize(vTreeN);
+  float front=max(0.,dot(N,sunDir));
+  float through=pow(max(0.,dot(normalize(treeP-cameraPosition),sunDir)),4.);
+  vec3 hemi=mix(vec3(.55,.66,.72),vec3(.98,1.06,1.14),.5+.5*N.y);
+  float key=uClear*(.88*uDaylight+.80*dusk+.66*nightClear);
+  vec3 needles=hemi*(1.-.27*uClear)+sunColor*key*(front+.29*through);
+  gl_FragColor.rgb*=needles*canopyAO*mix(1.,.67,forestLight);
+  `:`
+  gl_FragColor.rgb*=mix(1.,1.24,forestLight);
+  `}
   vec3 lit=gl_FragColor.rgb;
   #include <fog_fragment>
   if(rain>.5)gl_FragColor.rgb=stormAir(lit,treeP,vFogDepth,fogColor*vec3(.73,.77,.79));
@@ -113,7 +132,7 @@ vec4(transformed,1.)).xyz;`);
     obj.scale.set(w,h,w);
     obj.updateMatrix();
     const bounds=new T.Box3().setFromCenterAndSize(new T.Vector3(x,h/2,z),new T.Vector3(w*1.25,h+2,w*1.25));
-    const tree={matrix:obj.matrix.clone(),bounds,x,z,h};
+    const tree={matrix:obj.matrix.clone(),bounds,x,z,h,w};
     stands[k].push(tree);
     return tree;
   }
@@ -144,7 +163,7 @@ vec4(transformed,1.)).xyz;`);
   for(const [x,z,h,k] of [[18,-6,12,3],[21,-5,15,0],[3,-13,10,1],[1,-17,13,2],[19,9,15,3]]){
     if(!placed.some(t=>(x-t.x)**2+(z-t.z)**2<5))plant(x,z,h,k,.61*h);
   }
-  const clear=(x,z)=>z>8&&(Math.abs(x-trail(z))<2.45||z>shore(x)-2&&z<farBank(x)+1);
+  const clear=(x,z)=>z>8&&((z<shore(x)-1&&Math.abs(x-trail(z))<2.45)||z>shore(x)-2&&z<farBank(x)+1);
   for(let k=0;k<4;k++)stands[k]=stands[k].filter(({x,z})=>!clear(x,z));
   const grove=seeded(4132);
   function sapling(x,z,h){
@@ -164,17 +183,23 @@ vec4(transformed,1.)).xyz;`);
     const x=grove()*76-38;
     sapling(x,farBank(x)+1.2+grove()*4,2+grove()*6);
   }
+  // Low, wide young trees break up the exposed foot of the opposite stand.
+  for(let i=0;i<68;i++){
+    const x=(i-34)*1.21+grove()*.78;
+    plant(x,farBank(x)+.43+grove()*1.15,2.1+grove()*3.4,0,3.3+grove()*2.8).extra=true;
+  }
   for(const [k,idx] of [1,2,6,7].entries()){
     const {trunk,crown}=geometry(T,{...ARCHETYPES[idx],trunkR:ARCHETYPES[idx].trunkR*.67,baseH:[.052,.13,.16,.086][k]},idx);
     // Convert the generator's AO, warmth and tip masks into cool needle tones.
     const c=crown.attributes.color,b=trunk.attributes.color;
     for(let i=0;i<c.count;i++){
-      const v=c.getX(i)*(.14+1.4*c.getZ(i)*crown.attributes.spruceExposure.getX(i));
-      c.setXYZ(i,v*.28,v*.48,v*.44);
+      const warm=c.getY(i),tip=c.getZ(i);
+      const v=c.getX(i)*(.29+1.09*tip*crown.attributes.spruceExposure.getX(i));
+      c.setXYZ(i,v*(.185+.13*warm),v*(.406+.055*tip),v*(.315-.105*warm));
     }
     for(let i=0;i<b.count;i++){
       const v=b.getZ(i);
-      b.setXYZ(i,v*.67,v*(.86+.36*b.getX(i)),v*.85);
+      b.setXYZ(i,v*.9,v*(.84+.29*b.getX(i)),v*.76);
     }
     const list=stands[k].filter(t=>Math.hypot(t.x+1.74,t.z-9.24)>4.5&&Math.hypot(t.x+6.48,t.z-4.06)>4.5).sort((a,b)=>a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z);
     const crowns=new T.InstancedMesh(crown,leaves,list.length);
@@ -187,7 +212,7 @@ vec4(transformed,1.)).xyz;`);
   }
   // Overhanging lateral limbs rooted on the two rim trees.
   const branches=[],tex=[],shades=[],faces=[];
-  for(const [x,z,sign] of [[-6.48,4.06,1],[-1.74,9.24,-1]]){
+  for(const [x,z,sign] of rimTrees){
     const trunk=new T.Mesh(stem,trunkMat);
     trunk.position.set(x,0,z);
     trunk.scale.set(12,14,12);
@@ -198,26 +223,37 @@ vec4(transformed,1.)).xyz;`);
     scene.add(crown);
     const start=new T.Vector3(x,3.23,z);
     const end=start.clone().add(new T.Vector3(.67,-.19*sign,.74).multiplyScalar(sign*2.94));
-    const limb=new T.Mesh(new T.CylinderGeometry(.011,.067,2.99,7),trunkMat);
-    limb.position.lerpVectors(start,end,.5);
-    limb.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),end.clone().sub(start).normalize());
-    scene.add(limb);
+    const curve=new T.QuadraticBezierCurve3(start,start.clone().lerp(end,.55).add(new T.Vector3(.09,-.33,-.07)),end);
+    const limb=new T.TubeGeometry(curve,10,.055,7,false);
+    const lp=limb.attributes.position,point=new T.Vector3();
+    for(let i=0;i<lp.count;i++){
+      const t=limb.attributes.uv.getX(i);
+      point.fromBufferAttribute(lp,i).lerp(curve.getPointAt(t),.84*t);
+      lp.setXYZ(i,point.x,point.y,point.z);
+    }
+    scene.add(new T.Mesh(limb,trunkMat));
     for(let j=0;j<28;j++){
-      const root=start.clone().lerp(end,j/28);
-      const a=.835+(j%2?1:-1)*(.24+1.16*rand());
-      const length=(.61+.65*rand())*(1-j*.023);
-      const tile=j%4;
-      const first=branches.length/3;
-      for(let k=0;k<=4;k++){
-        const t=k/4,r=t*length*sign;
-        for(const side of [-1,1]){
-          const w=side*length*.39;
-          branches.push(root.x+r*Math.cos(a)-w*Math.sin(a),root.y-length*(.31*t+.17*Math.sin(Math.PI*t))+w*.56,root.z+r*Math.sin(a)+w*Math.cos(a));
-          tex.push((tile%2)*.5+.25+side*.233,(1-(tile>>1))*.5+.016+t*.468);
-          shades.push(.18,.29,.26);
+      const root=curve.getPointAt(j/28);
+      const yaw=.835+(j%2?1:-1)*(.24+1.16*rand());
+      const span=(.61+.65*rand())*(1-j*.023);
+      // Preserve the layout seed used by the yard debris and rain.
+      for(let layer=0;layer<2;layer++){
+        const a=yaw+layer*.34,length=span*(1-.31*layer);
+        const tile=(j+layer)%4;
+        const first=branches.length/3;
+        for(let k=0;k<=4;k++){
+          const t=k/4,r=t*length*sign;
+          for(const side of [-1,1]){
+            const w=side*length*.39;
+            const y=root.y-length*(.21*t+.15*Math.sin(Math.PI*t))+w*(layer?-.45:.56);
+            branches.push(root.x+r*Math.cos(a)-w*Math.sin(a),y,root.z+r*Math.sin(a)+w*Math.cos(a));
+            tex.push((tile%2)*.5+.25+side*.233,(1-(tile>>1))*.5+.016+t*.468);
+            const value=(.52+.48*t)*(layer?.74:1.);
+            shades.push(.24*value,.43*value,.27*value);
+          }
+          const b=first+2*k;
+          if(k)faces.push(b-2,b-1,b,b,b-1,b+1);
         }
-        const b=first+2*k;
-        if(k)faces.push(b-2,b-1,b,b,b-1,b+1);
       }
     }
   }
@@ -225,6 +261,7 @@ vec4(transformed,1.)).xyz;`);
   for(const [key,array,size] of [['position',branches,3],['color',shades,3],['uv',tex,2]])
     sprays.setAttribute(key,new T.Float32BufferAttribute(array,size));
   sprays.setIndex(faces);
+  sprays.computeVertexNormals();
   scene.add(new T.Mesh(sprays,leaves));
   const anchor=trees.flatMap(batch=>batch.list).filter(t=>!t.extra&&t.h>7&&t.x>10)
     .sort((a,b)=>Math.abs(a.z-5.5)-Math.abs(b.z-5.5))[0];
@@ -235,7 +272,7 @@ vec4(transformed,1.)).xyz;`);
   }
   scene.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(wire),32,.009,4),trunkMat));
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
-  return {light(level){
+  return {stands:trees.flatMap(batch=>batch.list),light(level){
     leaves.color.setScalar(level*.88);
   },cull(cam){
     // A reflected camera has an oblique clip plane, not a rectangular far face.
@@ -254,7 +291,8 @@ vec4(transformed,1.)).xyz;`);
 }
 
 function debris(scene,rand,ground,env,uniforms){
-  const contacts=[],swells=[];
+  const contacts=[],swells=[],logObstacles=[];
+  const probe=new T.Vector3();
   const wood=new T.CylinderGeometry(.79,1,1,13,5);
   const bark=wood.attributes.position;
   for(let i=0;i<bark.count;i++){
@@ -264,6 +302,13 @@ function debris(scene,rand,ground,env,uniforms){
   }
   wood.computeVertexNormals();
   const rock=new T.IcosahedronGeometry(1,1);
+  const rp=rock.attributes.position;
+  for(let i=0;i<rp.count;i++){
+    const x=rp.getX(i),y=rp.getY(i),z=rp.getZ(i);
+    const r=1+.135*Math.sin(6*x+3*y)*Math.cos(5*z-2*x)+.062*Math.cos(7*y+4*z);
+    rp.setXYZ(i,r*x+.11*y,r*Math.min(.84+.17*x,y)*1.24,r*z-.09*x);
+  }
+  rock.computeVertexNormals();
   const obj=new T.Object3D();
   for(const [g,count,shade] of [[wood,94,0xbba48c],[rock,193,0xb8b59b]]){
     const isWood=g===wood;
@@ -291,7 +336,7 @@ vec3 lichen=texture2D(debris,localP.xz*.29+vec2(localP.y*.28)).rgb;
 float moss=smoothstep(.05,.32,lichen.g+.11*localP.y);
 diffuseColor.rgb*=woodBatch>.5
   ?mix(vec3(.31,.28,.27),vec3(.29,.33,.16),moss)*(.39+lichen*5.3)
-  :mix(vec3(.50,.50,.51),vec3(.41,.43,.34),moss*.55)*(.60+lichen*3.2);
+  :mix(vec3(.52,.52,.56),vec3(.38,.43,.36),moss*.43)*(.66+lichen*3.2);
 diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(.43,.74,1.05),rain*.9);
 diffuseColor.rgb*=smoothstep(-.56,.47,localP.y)*.65+.35;
 `);
@@ -330,18 +375,24 @@ diffuseColor.rgb*=smoothstep(-.56,.47,localP.y)*.65+.35;
           swells.push([x,z,.28+rand()*.41,.075+rand()*.115,.36+rand()*.32,obj.rotation.y]);
           continue;
         }
-        batch.setColorAt(i-11,new T.Color(i%3?0xc6ccae:0x848972));
+        batch.setColorAt(i-11,new T.Color(i%3?0xb4b5b6:0x8b8986));
       }
       const lift=i<4?obj.scale.y*.44:i<9?obj.scale.x*.65:.01+obj.scale.x*.46;
       obj.position.set(x,.088+terrainHeight(x,z)+(isWood?lift:0),z);
       obj.updateMatrix();
       batch.setMatrixAt(isWood?i:i-11,obj.matrix);
-      if(isWood&&i<9)contacts.push([x,z,i>=4?.42:obj.scale.x]);
+      if(isWood&&i<9){
+        contacts.push([x,z,i>=4?.42:obj.scale.x]);
+        if(i>=4)for(let k=-4;k<=4;k++){
+          probe.set(0,k*.125,0).applyMatrix4(obj.matrix);
+          logObstacles.push([probe.x,probe.z,.30]);
+        }
+      }
     }
     if(!isWood)batch.count-=swells.length;
     scene.add(batch);
   }
-  return {contacts,swells};
+  return {contacts,swells,logObstacles};
 }
 function cloudDome(scene,rand,uniforms){
   const data=new Uint8Array(256*256);
@@ -352,7 +403,7 @@ function cloudDome(scene,rand,uniforms){
   noise.needsUpdate=true;
   uniforms.cloudNoise={value:noise};
   const sky=new T.Mesh(new T.SphereGeometry(67,32,16),new T.ShaderMaterial({
-    uniforms:{...uniforms,noiseMap:{value:noise}},
+    uniforms,
     side:T.BackSide,depthWrite:false,
     vertexShader:`varying vec3 direction;
     void main(){
@@ -360,22 +411,53 @@ function cloudDome(scene,rand,uniforms){
       gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+position,1.);
     }`,
     fragmentShader:`varying vec3 direction;
-    uniform sampler2D noiseMap;
-    uniform float time,rain,clearSky;
-    uniform vec3 horizon;
+    uniform sampler2D cloudNoise;
+    uniform float time,rain,uClear,dusk,nightClear;
+    uniform vec3 horizon,sunDir,sunColor;
+    vec3 starHash(vec2 cell){
+      vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
+      p+=dot(p,p.yzx+33.33);
+      return fract((p.xxy+p.yzz)*p.zyx);
+    }
     void main(){
       vec3 d=normalize(direction);
       vec2 p=d.xz/(.25+max(d.y,0.))*.019+time*vec2(.00018,.00006);
       float n=0.,amp=.54;
       for(int i=0;i<5;i++){
-        n+=amp*texture2D(noiseMap,p).r;
+        n+=amp*texture2D(cloudNoise,p).r;
         p=mat2(1.62,1.25,-1.25,1.62)*p;
         amp*=.5;
       }
       float mass=smoothstep(.23,.75,n);
       vec3 cloud=mix(vec3(.63,.69,.76),vec3(1.37,1.39,1.4),mass);
-      vec3 sky=mix(cloud*(1.+rain*(.73-1.74*d.y)),vec3(.42,.74,1.34)+mass*.14,clearSky);
-      gl_FragColor=vec4(horizon*mix(vec3(1.),sky,smoothstep(.015,.27,d.y)),1.);
+      vec3 sky=cloud*(1.+rain*(.73-1.74*d.y));
+      vec3 col=horizon*mix(vec3(1.),sky,smoothstep(.015,.27,d.y));
+      if(uClear>.5){
+        float h=max(d.y,0.),mu=clamp(dot(d,sunDir),0.,1.);
+        float cloudCover=smoothstep(.48,.81,n);
+        vec3 zenith=mix(vec3(.061,.238,.60),vec3(.017,.043,.116),dusk);
+        zenith=mix(zenith,vec3(.0022,.005,.021),nightClear);
+        col=mix(horizon,zenith,1.-exp(-4.1*h));
+        float band=exp(-15.*abs(h-.065))*pow(mu,3.);
+        col+=dusk*band*vec3(1.24,.32,.084);
+        float glow=.31*pow(mu,12.)+.72*pow(mu,90.)+2.5*pow(mu,1200.);
+        col+=sunColor*(1.-nightClear)*glow;
+        if(nightClear>0.){
+          // Stereographic coordinates avoid a seam at the azimuth wrap.
+          vec2 grid=168.*d.xz/(1.+h);
+          vec3 star=starHash(floor(grid));
+          float radius=length(fract(grid)-(.18+.64*star.xy));
+          float width=clamp(length(fwidth(grid))*.38,.025,.22);
+          float sparkle=(1.-smoothstep(.0,width,radius))*smoothstep(.958,1.,star.z);
+          float disc=1.-smoothstep(.010,.012,length(d-sunDir));
+          col+=nightClear*vec3(.65,.79,1.)*(.22*sparkle*smoothstep(.07,.31,h)
+            +1.7*disc+.027*pow(mu,48.)+.16*pow(mu,880.))*(1.-cloudCover);
+        }
+        vec3 wisps=mix(horizon*.91,sunColor*(.64+.4*mu),.64*(1.-nightClear));
+        col=mix(col,wisps,cloudCover*(.35+.39*nightClear)*smoothstep(.03,.28,h));
+        col=mix(horizon,col,smoothstep(-.016,.034,d.y));
+      }
+      gl_FragColor=vec4(col,1.);
     }`
   }));
   sky.frustumCulled=false;
@@ -392,7 +474,7 @@ function mirror(scene,uniforms,floor,rain,trees,water){
   return function reflect(renderer,camera){
     camera.updateMatrixWorld();
     const p=camera.position,y=isLake?waterY:.098;
-    const active=isLake?water.visible&&p.y>y:uniforms.rain.value>0&&p.z<13&&p.y>y&&Math.max(Math.abs(p.x),Math.abs(p.z))>2.05;
+    const active=isLake?water.visible&&p.y>y:uniforms.rain.value>0&&p.z<mirrorBoundary&&p.y>y&&Math.max(Math.abs(p.x),Math.abs(p.z))>2.05;
     uniforms.mirrorOn.value=+active;
     if(!isLake)trees.cull(camera);
     if(!active)return;
@@ -438,7 +520,46 @@ function mirror(scene,uniforms,floor,rain,trees,water){
   };
 }
 
-export function yard(scene,[ground,norm,surface,atlas],env,lights,dock){
+// Both axes are monotone but nonuniform. Visit only the rows and columns
+// touched by each crown, once, before the terrain buffer is uploaded.
+function groundShade(plane,stands){
+  const pos=plane.attributes.position;
+  const cols=plane.parameters.widthSegments+1,rows=pos.count/cols;
+  const shade=new Float32Array(pos.count).fill(1);
+  const xs=Array.from({length:cols},(_,i)=>pos.getX(i));
+  const zs=Array.from({length:rows},(_,i)=>pos.getZ(i*cols));
+  function start(axis,min){
+    let lo=0,hi=axis.length;
+    while(lo<hi){
+      const m=(lo+hi)>>1;
+      if(axis[m]<min)lo=m+1;else hi=m;
+    }
+    return lo;
+  }
+  function crown(x,z,r){
+    const left=start(xs,x-r),top=start(zs,z-r);
+    for(let j=top;j<rows&&zs[j]<z+r;j++){
+      const dz2=(zs[j]-z)**2;
+      for(let i=left;i<cols&&xs[i]<x+r;i++){
+        const d2=(xs[i]-x)**2+dz2;
+        if(d2>=r*r)continue;
+        const k=j*cols+i;
+        shade[k]=Math.min(shade[k],.43+.57*T.MathUtils.smoothstep(d2,0,r*r));
+      }
+    }
+  }
+  for(const {x,z,w} of stands)crown(x,z,.55*w+.65);
+  for(const [x,z] of rimTrees)crown(x,z,3.35);
+  for(let j=start(zs,-4);j<rows&&zs[j]<4;j++){
+    for(let i=start(xs,-4);i<cols&&xs[i]<4;i++){
+      const gap=Math.hypot(Math.max(0,Math.abs(xs[i])-1.88),Math.max(0,Math.abs(zs[j])-1.93));
+      shade[j*cols+i]*=.47+.53*T.MathUtils.smoothstep(gap,0,1.73);
+    }
+  }
+  plane.setAttribute('skyAccess',new T.BufferAttribute(shade,1));
+}
+
+export function yard(scene,[ground,norm,surface,atlas],env,lights,dock,haloMap){
   // Independent seed preserves the framing sprays and debris layout.
   const rand=seeded(1374250195);
   const first=scene.children.length;
@@ -447,13 +568,13 @@ export function yard(scene,[ground,norm,surface,atlas],env,lights,dock){
   ground.anisotropy=12;
 
   const uniforms={
-    time:{value:0},rain:{value:0},mirrorOn:{value:0},clearSky:{value:0},
+    time:{value:0},rain:{value:0},mirrorOn:{value:0},
     mirrorMap:{value:null},reflection:{value:new T.Matrix4()},horizon:{value:new T.Color()},
     ...lights
   };
   const obstacles=[];
   const trees=forest(scene,rand,ground,atlas,uniforms,obstacles);
-  const {contacts,swells}=debris(scene,rand,ground,env,uniforms);
+  const {contacts,swells,logObstacles}=debris(scene,rand,ground,env,uniforms);
   cloudDome(scene,rand,uniforms);
   uniforms.soilData={value:surface};
   uniforms.soilNormal={value:norm};
@@ -490,6 +611,7 @@ export function yard(scene,[ground,norm,surface,atlas],env,lights,dock){
   plane.setAttribute('track',new T.BufferAttribute(track,1));
   plane.setAttribute('contact',new T.BufferAttribute(contact,1));
   plane.setAttribute('mossHeight',new T.BufferAttribute(mossHeight,1));
+  groundShade(plane,trees.stands);
   plane.computeVertexNormals();
   const floor=new T.Mesh(plane,soil);
   floor.position.y=.098;
@@ -497,20 +619,33 @@ export function yard(scene,[ground,norm,surface,atlas],env,lights,dock){
   scene.add(floor);
   soil.onBeforeCompile=s=>{
     Object.assign(s.uniforms,uniforms);
-    s.vertexShader='attribute float contact,mossHeight,track; varying float ao,rise,centerX; varying vec3 earth;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    s.vertexShader='attribute float contact,mossHeight,track,skyAccess; varying float ao,rise,centerX,access; varying vec3 earth;\n'+s.vertexShader.replace('#include <begin_vertex>',`
 #include <begin_vertex>
 ao=contact;
+access=skyAccess;
 centerX=track;
 rise=mossHeight;
 earth=(modelMatrix*vec4(position,1.)).xyz;
 `);
-    s.fragmentShader=`varying float ao,rise,centerX; varying vec3 earth;
-uniform float rain,time,mirrorOn;
+    s.fragmentShader=`varying float ao,rise,centerX,access; varying vec3 earth;
+uniform float rain,time,mirrorOn,uClear,uDaylight;
+uniform vec3 sunDir;
 ${porchGLSL}
 uniform mat4 reflection;
 uniform sampler2D mirrorMap,soilData,soilNormal;
 vec2 scan(vec2 uv,float tile){
   return vec2(.03125+tile*.5,.0625)+fract(uv)*vec2(.4375,.875);
+}
+// Project the eave rectangle along the light, using the three separating
+// axes of the swept box. The penumbra grows towards the tip of the shadow.
+float cabinShade(vec3 p){
+  vec2 reach=-sunDir.xz*max(0.,2.44-p.y)/max(.10,sunDir.y);
+  vec2 halfSize=vec2(2.58,2.44);
+  vec2 side=vec2(-reach.y,reach.x)/max(.001,length(reach));
+  vec2 edges=abs(p.xz-.5*reach)-halfSize-.5*abs(reach);
+  float dist=max(max(edges.x,edges.y),abs(dot(side,p.xz))-dot(abs(side),halfSize));
+  float fade=.11+.045*length(p.xz);
+  return 1.-smoothstep(-fade,fade,dist);
 }
 `+rainMist+s.fragmentShader.replace('#include <map_fragment>',`
 vec2 p=earth.xz;
@@ -538,7 +673,7 @@ vec3 mulch=texture2D(map,p.yx*.067).rgb;
 vec3 grit=textureGrad(map,alt,mx,my).rgb;
 relief+=.34*(textureGrad(soilNormal,alt,mx,my).gr*2.-1.);
 float path=1.-smoothstep(.61,1.85,min(abs(p.x+.35*sin(p.y*1.29)),abs(p.x+p.y-1.8)*.72+max(0.,1.9-p.y)));
-float south=smoothstep(8.8,11.,p.y);
+float south=smoothstep(7.,16.,p.y);
 float wear=abs(p.x-centerX+.11*sin(p.y*2.3)+.09*sin(p.x*4.1)+.36*(detail.x-.5));
 path=mix(path,1.-smoothstep(.54,1.45,wear),south);
 float shade=smoothstep(1.81,2.72,max(abs(p.x),abs(p.y)));
@@ -551,15 +686,16 @@ float cover=max(smoothstep(.001,.037,rise*(.63+detail.x+grit.g)),
   (1.-path)*smoothstep(.16,.34,mulch.g+grit.r*.45+.07*depth));
 pool*=1.-smoothstep(.0,.009,rise);
 cover=max(cover,south*(1.-path)*smoothstep(.13,.48,detail.x+mulch.g+.07*depth));
-pool*=1.-south;
+pool*=1.-smoothstep(8.8,11.,p.y);
 vec2 mossUV=scan(st,1.);
 moss=mix(moss,textureGrad(map,mossUV,dx,dy).rgb*vec3(1.22,1.18,.98),cover);
 relief=mix(relief,textureGrad(soilNormal,mossUV,dx,dy).rg*2.-1.,cover);
 float loam=dot(moss,vec3(.32,.53,.15));
 diffuseColor.rgb=mix(moss,loam*vec3(.85,.87,.98),(.43+.13*path)*(1.-.52*cover))*(.74+mulch*2.1)*(.86+grit*2.);
 diffuseColor.rgb*=mix(.09,1.27,shade)*(1.-.23*rain-.6*pool);
-diffuseColor.rgb*=mix(vec3(1.),vec3(1.44,1.40,1.14),cover);
-diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.16,.21,.22),vec3(.59,.49,.41),path),south);
+float dryDay=(1.-rain)*uDaylight;
+diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.44,1.40,1.14),vec3(.75,.85,.91),dryDay),cover);
+diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.30,.37,.34),vec3(.71,.63,.56),path),south);
 relief*=1.+.63*cover;
 float bump=loam+grit.g*.52+mulch.y*.32;
 `).replace('#include <metalnessmap_fragment>',`
@@ -572,6 +708,14 @@ vec3 slope=vec3(dFdx(bump),dFdy(bump),0.);
 normal=normalize(normal+(mat3(viewMatrix)*vec3(relief.x,0.,-relief.y)*1.06-slope)*(1.-pool));
  `).replace('#include <lights_fragment_end>',`
 #include <lights_fragment_end>
+float outdoor=max(uClear,uDaylight);
+float treeLight=mix(1.,access,max(outdoor,south));
+float sunLight=treeLight;
+if(uClear*uDaylight>0.)sunLight*=1.-.91*cabinShade(earth)*smoothstep(.0,.22,uDaylight);
+reflectedLight.directDiffuse*=sunLight;
+reflectedLight.directSpecular*=sunLight;
+reflectedLight.indirectDiffuse*=treeLight;
+reflectedLight.indirectSpecular*=treeLight;
 ${porchDirect('earth')}
 `).replace('#include <opaque_fragment>',`
 float glaze=smoothstep(.41,.8,detail.y+.89*relief.x+mulch.r*1.22);
@@ -586,8 +730,7 @@ outgoingLight+=rain*shade*vec3(.014,.024,.04)*(.12+.88*smoothstep(-.06,.23,sky))
 outgoingLight*=mix(vec3(1.),vec3(1.08,1.02,.84),cover);
 outgoingLight+=vec3(1.,.43,.15)*doorSpill(earth)*(.09+loam*1.5);
 outgoingLight*=mix(.09,1.,ao)*mix(.36,1.,shade);
-float canopy=.62+.13*sin(p.y*1.56+p.x*.72)+.10*cos(p.x*2.4-p.y*.93);
-outgoingLight*=mix(1.,canopy*(1.-.62*smoothstep(22.,26.,p.y)),south);
+outgoingLight*=1.-.62*smoothstep(22.,26.,p.y);
 if(mirrorOn>.5 && pool>.001){
   vec4 projected=reflection*vec4(earth,1.);
   vec2 uv=.5+.5*projected.xy/projected.w;
@@ -643,7 +786,7 @@ diffuseColor.a*=mix(1.,.49,thread);
 `);
   };
   scene.add(streaks);
-  const bank=buildDock(scene,dock,env,uniforms,obstacles);
+  const bank=buildDock(scene,dock,env,uniforms,obstacles,haloMap);
   // Bake broad contact shade into the existing terrain attribute.
   for(const [cx,cz,r] of obstacles){
     if(cz>28)continue;
@@ -659,8 +802,17 @@ diffuseColor.a*=mix(1.,.49,thread);
       }
     }
   }
+  // Register remaining yard tree trunks, rim trees, stumps, and full-length fallen
+  // logs for solid collision after terrain contact AO baking so ground shading stays invariant.
+  for(const {x,z,h} of trees.stands)if(z<=9&&Math.hypot(x,z)<29&&Math.hypot(x,z)>3.2)obstacles.push([x,z,.16+h*.009]);
+  for(const [x,z] of rimTrees)obstacles.push([x,z,.32]);
+  for(let i=0;i<Math.min(4,contacts.length);i++){
+    const [cx,cz,r]=contacts[i];
+    obstacles.push([cx,cz,Math.max(.30,r*1.4)]);
+  }
+  for(const o of logObstacles)obstacles.push(o);
   const bankBounds=new T.Box3().setFromObject(bank);
-  const water=lake(scene,uniforms);
+  const water=lake(scene,uniforms,rainMist);
   const lakeMirror=mirror(scene,water.material.uniforms,floor,streaks,trees,water);
   const extent=new T.Box3(new T.Vector3(-54,waterY-.01,24),new T.Vector3(54,waterY+.01,85));
   const yardNodes=scene.children.slice(first);
@@ -686,15 +838,14 @@ diffuseColor.a*=mix(1.,.49,thread);
     bank.visible=!inside&&limit>=bankBounds.min.z&&frustum.intersectsBox(bankBounds);
     water.visible=!inside&&limit>=extent.min.z&&frustum.intersectsBox(extent);
     plane.setDrawRange(0,limit<trailStart?152*176*6:Infinity);
-    if(!visible){uniforms.mirrorOn.value=0;return}
+    if(!visible){uniforms.mirrorOn.value=water.material.uniforms.mirrorOn.value=0;return}
     drawMirror(renderer,camera);
-    if(water.visible&&p.z>10)lakeMirror(renderer,camera);
+    if(water.visible&&p.z>=mirrorBoundary)lakeMirror(renderer,camera);
     else water.material.uniforms.mirrorOn.value=0;
   }
-  return {obstacles,mirrorOn:uniforms.mirrorOn,reflect,update(t,wet,ibl,color,u,daylight,clear){
+  return {obstacles,mirrorOn:uniforms.mirrorOn,reflect,update(t,wet,ibl,color,daylight){
     uniforms.time.value=t;
     uniforms.rain.value=wet;
-    uniforms.clearSky.value=+clear;
 
     uniforms.horizon.value.copy(color);
     trees.light(ibl);

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {seeded} from './spruce-mesh.js';
-import {waterY,deckY,shore,terrainHeight,trail} from './gi-shore.js';
+import {waterY,deckY,shore,farBank,terrainHeight,trail} from './gi-shore.js';
 
 const lamp=new T.Vector3(3.48,deckY+1.76,37.6);
 const ground=(x,z)=>terrainHeight(x,z)+.098;
@@ -12,7 +12,7 @@ function surface(maps,env,u,kind){
   const mat=new T.MeshStandardMaterial({map,normalMap,roughnessMap,envMap:env,side:T.DoubleSide});
   mat.customProgramCacheKey=()=>'lakeside';
   mat.onBeforeCompile=s=>{
-    Object.assign(s.uniforms,{kind:{value:kind},rain:u.rain,lantern:{value:lamp},power:u.glow,horizon:u.horizon});
+    Object.assign(s.uniforms,{kind:{value:kind},rain:u.rain,lantern:{value:lamp},power:u.glow,horizon:u.horizon,uDaylight:u.uDaylight});
     s.vertexShader='attribute vec4 strip; varying vec3 wp,local;\n'+s.vertexShader.replace('#include <uv_vertex>',`
 #include <uv_vertex>
 vec2 st=uv;
@@ -21,7 +21,7 @@ vMapUv=vNormalMapUv=vRoughnessMapUv=st*abs(strip.xy)+strip.zw;
 local=position;
 wp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
 `);
-    s.fragmentShader='varying vec3 wp,local; uniform float kind,rain,power; uniform vec3 lantern,horizon;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+    s.fragmentShader='varying vec3 wp,local; uniform float kind,rain,power,uDaylight; uniform vec3 lantern,horizon;\n'+s.fragmentShader.replace('#include <map_fragment>',`
 float wet=1.-smoothstep(-1.07,-.77,wp.y);
 vec3 texel=texture2D(map,vMapUv).rgb;
 if(kind<1.5){
@@ -48,13 +48,22 @@ vec3 lampColor=vec3(1.,.48,.14)*power;
 if(kind<1.5){
   vec3 R=reflect(-normalize(vViewPosition),normal);
   float sky=smoothstep(.02,.54,inverseTransformDirection(R,viewMatrix).y);
-  float grazing=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),4.);
+  float grazing=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),4.);
   outgoingLight+=horizon*sky*(.022+.15*grazing)*(.19+.81*rain)*smoothstep(-.94,-.47,wp.y);
+  if(kind<.5){
+    float top=smoothstep(.2,.94,inverseTransformDirection(normal,viewMatrix).y);
+    float damp=rain*(1.-uDaylight);
+    float grain=clamp(.48+diffuseColor.g*4.8+.36*(1.-roughnessFactor),.48,1.5);
+    outgoingLight+=horizon*damp*grain*(.103+.36*grazing)*(.36+.64*sky)*(.34+.66*top);
+  }
 }
-if(kind>2.5)outgoingLight=lampColor*7.;
-else if(d2<15.&&wp.y>-.55){
+if(kind>2.5)outgoingLight=mix(diffuseColor.rgb*.32,lampColor*7.,smoothstep(.02,.14,power));
+else if(d2<36.&&wp.y>-.55){
   vec3 N=inverseTransformDirection(normal,viewMatrix);
-  outgoingLight+=lampColor*diffuseColor.rgb*max(0.,dot(N,normalize(L)))*3.2/(.2+d2);
+  float roof=2.17-.218*(wp.x-2.53);
+  float shade=1.-smoothstep(roof-.05,roof+.01,wp.y);
+  float falloff=(1.-smoothstep(10.,36.,d2))/(.2+d2);
+  outgoingLight+=lampColor*diffuseColor.rgb*max(0.,dot(N,normalize(L)))*3.65*shade*falloff;
 }
 #include <opaque_fragment>
 `);
@@ -100,15 +109,22 @@ function tuft(rand){
   return g;
 }
 
-export function buildDock(scene,maps,env,u,obstacles){
+export function buildDock(scene,maps,env,u,obstacles,haloMap){
   const group=new T.Group(),rand=seeded(2479),obj=new T.Object3D();
   group.name='Lakeside';
   scene.add(group);
   u.glow={value:1};
+  const halo=new T.Sprite(new T.SpriteMaterial({map:haloMap,color:0xffac56,transparent:true,
+    blending:T.AdditiveBlending,depthTest:true,depthWrite:false}));
+  halo.position.copy(lamp);
+  group.add(halo);
   const mats=[0,1,2,3].map(k=>surface(k===1?maps.slice(3):maps,env,u,k));
   group.userData.light=(ibl,day)=>{
     for(const m of mats)m.envMapIntensity=ibl*.28;
-    u.glow.value=1.3-.85*day;
+    u.glow.value=Math.max(.02,1.35*(1-T.MathUtils.smoothstep(day,.35,.85)));
+    halo.scale.setScalar(.94+.58*u.rain.value);
+    halo.material.opacity=.36*(u.glow.value-.02);
+    halo.visible=halo.material.opacity>0;
   };
   function batch(name,g,k,max){
     const mesh=new T.InstancedMesh(g,mats[k],max),strip=new T.InstancedBufferAttribute(new Float32Array(4*max),4);
@@ -209,6 +225,34 @@ export function buildDock(scene,maps,env,u,obstacles){
     grass(x,ground(x,z)-.046,z,h*1.6,h,h*1.6,rand()<.6?0x56602e:0x848044,rand()*6.28);
     if(i%6===0&&Math.abs(x-trail(z))>1.6)stone(x,z,.07+rand()**2*.44);
   }
+  // Keep yard perimeter tufts outside the Lakeside group so bankBounds stays in
+  // z >= 10 and S3 frustum-culls the entire lakeside dock/shoreline cleanly.
+  const yardTuftGeo=tuft(rand), yardTuftMax=160;
+  const yardStrip=new T.InstancedBufferAttribute(new Float32Array(4*yardTuftMax),4);
+  yardTuftGeo.setAttribute('strip',yardStrip);
+  const yardTufts=new T.InstancedMesh(yardTuftGeo,mats[2],yardTuftMax);
+  yardTufts.name='Yard sedges';
+  yardTufts.count=0;
+  const yardAnchors=[[-4.55,1.35],[2.22,4.63],[-7.85,5.2],[4.6,-3],[3.3,2.61],[2.35,-2.35],[-2.45,-2.3],[2.55,.4],[-2.6,-.6]];
+  for(const [ax,az] of yardAnchors){
+    for(let j=0;j<16;j++){
+      const ang=rand()*6.28,rad=.34+rand()*1.45;
+      const x=ax+Math.cos(ang)*rad,z=az+Math.sin(ang)*rad;
+      if(Math.abs(x)<2.28&&Math.abs(z)<2.28)continue;
+      if(z>1.3&&z<9.4&&x>-6.8&&x<2.45)continue;
+      const i=yardTufts.count++;
+      if(i>=yardTuftMax)break;
+      const h=.10+rand()**1.7*.28;
+      obj.position.set(x,ground(x,z)-.04,z);
+      obj.rotation.set(0,rand()*6.28,0,'YXZ');
+      obj.scale.set(h*1.45,h,h*1.45);
+      obj.updateMatrix();
+      yardTufts.setMatrixAt(i,obj.matrix);
+      yardTufts.setColorAt(i,new T.Color(rand()<.65?0x4c582a:0x6d6e3a));
+      yardStrip.setXYZW(i,1,1,rand(),Math.floor(rand()*8)/8+.009);
+    }
+  }
+  scene.add(yardTufts);
   for(const [x,z,len,yaw] of [[-1.34,12,3.2,.2],[3.72,16,2.7,-.46],[-1.15,19,3.64,-.25],[4.74,21,2.1,.4]]){
     const dx=.5*len*Math.sin(yaw),dz=.5*len*Math.cos(yaw);
     const a=ground(x-dx,z-dz),b=ground(x+dx,z+dz);
@@ -222,19 +266,29 @@ export function buildDock(scene,maps,env,u,obstacles){
       [-.37,28.85,.36,.53],[4.8,29.44,.51,.64],[5.4,29.37,.44,.55]]){
     rocks[Math.floor(rand()*4)](x,waterY-.44*h,z,r,h,.73*r,0xaba59e,rand()*6.28,.12,.25,1.3,.9);
   }
+  // Add real parallax just across the waterline, outside the walking lane.
+  for(const side of [-1,1])for(let i=0;i<34;i++){
+    const x=2+side*(1.46+rand()*3.7),z=shore(x)+rand()*.84-.23;
+    const r=.054+.15*rand()**2;
+    rocks[i%4](x,ground(x,z)+.01,z,r,.64*r,.79*r,0x979590,rand()*6.28,.16,.08,.42,.32);
+  }
   return group;
 }
 
-export function lake(scene,u){
+export function lake(scene,u,rainMist){
   const g=new T.PlaneGeometry(110,64,440,1).rotateX(-Math.PI/2).translate(0,waterY,56);
-  const p=g.attributes.position,depth=new Float32Array(p.count);
-  for(let i=0;i<p.count;i++)depth[i]=shore(p.getX(i));
-  g.setAttribute('coast',new T.BufferAttribute(depth,1));
+  const p=g.attributes.position,depth=new Float32Array(2*p.count);
+  for(let i=0;i<p.count;i++){
+    depth[i*2]=shore(p.getX(i));
+    depth[i*2+1]=farBank(p.getX(i));
+  }
+  g.setAttribute('coast',new T.BufferAttribute(depth,2));
   const mat=new T.ShaderMaterial({
-    uniforms:{...u,mirrorMap:{value:null},reflection:{value:new T.Matrix4()},mirrorOn:{value:0},lantern:{value:lamp}},
+    uniforms:{...u,mirrorMap:{value:null},reflection:{value:new T.Matrix4()},mirrorOn:{value:0},lantern:{value:lamp},
+      fogNear:{value:scene.fog.near},fogFar:{value:scene.fog.far},fogTint:{value:scene.fog.color}},
     vertexShader:`
-attribute float coast;
-varying float bank;
+attribute vec2 coast;
+varying vec2 bank;
 varying vec3 wp;
 void main(){
   wp=position;
@@ -242,12 +296,14 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
 }`,
     fragmentShader:`
-varying float bank;
+varying vec2 bank;
 varying vec3 wp;
 uniform sampler2D mirrorMap,cloudNoise;
 uniform mat4 reflection;
 uniform float time,rain,mirrorOn,glow;
-uniform vec3 horizon,lantern;
+uniform vec3 horizon,lantern,fogTint;
+uniform float fogNear,fogFar;
+${rainMist}
 float noiseAt(vec2 p){
   vec2 f=fract(p);
   return texture2D(cloudNoise,(floor(p)+f*f*(3.-2.*f)+.5)/256.).r;
@@ -259,6 +315,15 @@ float waves(vec2 p){
         +.029*noiseAt(b*vec2(1.11,2.68)-time*.27)
         +.012*noiseAt(a*vec2(3.1,6.9)+time*vec2(-.4,.32))
         +.005*noiseAt(b*vec2(6.3,12.7)-time*.63);
+}
+vec2 rainRing(vec2 p){
+  vec2 id=floor(p);
+  vec2 seed=vec2(noiseAt(id),noiseAt(id+31.));
+  vec2 delta=fract(p)-.5-.26*(seed-.5);
+  float age=fract(time*(1.1+.65*seed.x)+seed.y);
+  float r=length(delta),edge=r-.36*age;
+  float envelope=smoothstep(.0,.12,age)*(1.-age)*exp(-42.*abs(edge));
+  return delta/max(.001,r)*cos(96.*edge)*envelope;
 }
 float pebble(vec2 p){
   vec2 i=floor(p),f=fract(p);
@@ -275,13 +340,14 @@ float pebble(vec2 p){
 }
 void main(){
   vec3 ray=cameraPosition-wp,V=normalize(ray);
-  float dist=length(ray),d=max(0.,wp.z-bank);
+  float dist=length(ray),d=max(0.,min(wp.z-bank.x,bank.y-wp.z));
   vec2 p=wp.xz;
   float pixel=max(length(dFdx(p)),length(dFdy(p)));
   float h=waves(p);
   vec2 slope=(vec2(waves(p+vec2(.058,0)),waves(p+vec2(0,.058)))-h)/.058;
   slope*=mix(.31,.64,noiseAt(p*.112))*(1.-.83*smoothstep(.04,.54,pixel));
   slope+=(vec2(noiseAt(p*17.+time),noiseAt(p.yx*21.-time))-.5)*(.034+.066*rain)*(1.-smoothstep(.02,.09,pixel));
+  if(rain>0.&&pixel<.045)slope+=.085*rainRing(2.4*p)*(1.-smoothstep(.009,.045,pixel));
   vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
   float fr=.027+.91*pow(1.-clamp(dot(V,N),0.,1.),4.6);
   vec3 sky=horizon;
@@ -289,9 +355,11 @@ void main(){
     vec4 proj=reflection*vec4(wp,1.);
     vec2 st=.5+.5*proj.xy/proj.w;
     vec2 side=normalize(vec2(V.z,-V.x)+.00001);
-    vec2 uv=st+vec2(dot(slope,side),dot(slope,side.yx*vec2(-1.,1.)))*vec2(.055,.104);
-    vec2 edge=min(uv,1.-uv);
-    sky=mix(sky,texture2D(mirrorMap,clamp(uv,.001,.999)).rgb,smoothstep(0.,.028,min(edge.x,edge.y)));
+    // Taper distortion at the frame edge, keeping the reflected trees intact.
+    vec2 edge=min(st,1.-st);
+    vec2 offset=vec2(dot(slope,side),dot(slope,side.yx*vec2(-1.,1.)))*vec2(.055,.104);
+    vec2 uv=st+offset*smoothstep(vec2(0.),vec2(.023),edge);
+    sky=texture2D(mirrorMap,clamp(uv,.001,.999)).rgb;
   }
   float light=horizon.b/.77;
   vec3 body=vec3(.003,.017,.021)*light;
@@ -309,10 +377,17 @@ void main(){
   vec3 H=normalize(normalize(L)+V);
   float glint=pow(max(0.,dot(N,H)),610.);
   col+=glow*vec3(1.,.48,.14)*glint*5.5/(1.+dot(L,L))*(1.-pier);
-  gl_FragColor=vec4(mix(col,horizon,smoothstep(8.,48.,dist)),1.);
+  float haze=smoothstep(fogNear,fogFar,dist);
+  vec3 air=mix(col,fogTint,haze);
+  if(rain>.5)air=mix(air,stormAir(col,wp,dist,fogTint*vec3(.73,.77,.79)),mix(.46,1.,smoothstep(18.,fogFar,dist)));
+  gl_FragColor=vec4(air,1.);
 }`
   });
   const mesh=new T.Mesh(g,mat);
+  mesh.onBeforeRender=()=>{
+    mat.uniforms.fogNear.value=scene.fog.near;
+    mat.uniforms.fogFar.value=scene.fog.far;
+  };
   mesh.name='Nordic lake';
   scene.add(mesh);
   return mesh;

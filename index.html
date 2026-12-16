@@ -2,36 +2,51 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>The Surveyor’s Cabin</title>
+<title>The Surveyor’s Cabin — Blender GI</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#101615;color:#f7f4ea;font:14px/1.5 system-ui;user-select:none}
+body{margin:0;background:#101615;color:#f7f4ea;font:14px/1.5 system-ui,-apple-system,sans-serif;user-select:none}
 canvas{display:block;touch-action:none}
-#start{position:fixed;inset:0;display:grid;place-content:center;background:#101615;text-align:center;gap:10px}
-progress{width:180px;height:4px;border:none;accent-color:#edcd95}
-progress::-webkit-progress-bar{background:#343c39}
-progress::-webkit-progress-value{background:#edcd95}
+#start{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;background:radial-gradient(circle at 50% 42%,#1a2321,#0c1110 72%);text-align:center;gap:12px}
+#start h1{margin:0;font:500 22px/1.2 Georgia,serif;letter-spacing:.04em;color:#f2e7d2}
+#start p{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#a8b3ae}
+progress{width:190px;height:3px;border:none;border-radius:2px;accent-color:#edcd95}
+progress::-webkit-progress-bar{background:#343c39;border-radius:2px}
+progress::-webkit-progress-value{background:#edcd95;border-radius:2px}
 button,select,summary{font:inherit;color:inherit;cursor:pointer}
-button,select{background:#29302e;border:1px solid #ffffff30;border-radius:6px;padding:6px 12px}
-#enter{padding:10px 44px}
-details{position:fixed;top:18px;right:18px;background:#101615d9;border:1px solid #ffffff26;border-radius:10px;padding:10px 15px;backdrop-filter:blur(12px)}
-summary{font-weight:500}
-label{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-top:10px}
+button,select{background:#232b29;border:1px solid #ffffff2b;border-radius:6px;padding:5px 10px}
+button:hover,select:hover{background:#2f3936;border-color:#ffffff47}
+#enter{padding:10px 44px;margin-top:4px;letter-spacing:.06em;border-color:#edcd9566;color:#f7ebd4}
+details{position:fixed;top:16px;right:16px;min-width:228px;background:#0e1413d9;border:1px solid #ffffff22;border-radius:10px;padding:10px 14px;backdrop-filter:blur(12px)}
+summary{font-weight:500;letter-spacing:.02em}
+label{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:9px;font-size:13px;color:#e6e2d8}
 input{accent-color:#e6bd82}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;padding-bottom:8px;border-bottom:1px solid #ffffff1a}
+.presets button{font-size:12px;padding:4px 8px}
 #aim{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:#fff9;width:4px;height:4px;box-shadow:0 0 3px #000;pointer-events:none}
-#hint{position:absolute;top:17px;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 4px black}
+#hint{position:absolute;top:17px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;letter-spacing:.02em;text-shadow:0 1px 5px #000}
+#keys{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:#0e1413b8;border:1px solid #ffffff1a;font-size:12px;letter-spacing:.03em;color:#d6d3ca;backdrop-filter:blur(8px);pointer-events:none;transition:opacity 1.2s ease;white-space:nowrap}
+#keys.dim{opacity:.28}
 [hidden]{display:none!important}
 </style>
-<div id="start"><progress max="100" value="0"></progress><output>0%</output><button id="enter" hidden>Enter</button></div>
+<div id="start"><h1>The Surveyor’s Cabin</h1><p>Blender GI Walkthrough</p><progress max="100" value="0"></progress><output>0%</output><button id="enter" hidden>Enter</button></div>
 <div id="hud" hidden>
 <div id="aim"><span id="hint"></span></div>
+<div id="keys">WASD Move · Shift Run · C Crouch · L Loft · E Interact · Esc Menu</div>
 <details><summary>Environment</summary>
+<div class="presets">
+<button type="button" data-preset="rainyNight">Rainy Night</button>
+<button type="button" data-preset="mistyDusk">Misty Dusk</button>
+<button type="button" data-preset="clearDay">Clear Day</button>
+<button type="button" data-preset="starryNight">Starry Night</button>
+</div>
 <label>Time<select id="hour"><option value="15">Day</option><option value="18">Dusk</option><option value="22">Night</option></select></label>
 <label>Weather<select id="weather"><option>Overcast</option><option>Rain</option><option>Clear</option></select></label>
 <label>Fire<input type="checkbox" id="fire"></label>
 <label>Ground lamps<input type="checkbox" id="ground"></label>
 <label>Loft &amp; porch lamps<input type="checkbox" id="upper"></label>
+<label>Sound<input type="checkbox" id="sound" checked></label>
 <label>View<select id="view"><option value="">Jump to…</option></select></label>
 </details>
 </div>
