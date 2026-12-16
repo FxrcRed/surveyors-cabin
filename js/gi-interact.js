@@ -18,7 +18,18 @@ const angles={
   'k * Math.PI * 0.75':k=>Math.PI*.75*k
 };
 const slides={desk_drawer:[.3,0,0],bedside_drawer:[0,0,.2],loft_ladder:[0,0,.6],
-  entry_toilet_lid:[0,.022,0],slop_pail_lid:[0,.12,0]};
+  entry_toilet_lid:[0,.008,0],slop_pail_lid:[0,.12,0]};
+const angleLimits={
+  dry_sink_door_1:k=>-.90*k,
+  entry_washstand_tank_lid:k=>.98*k,
+  stove_reservoir_lid:k=>-Math.PI*.49*k,
+  living_cabinet_door_3:k=>1.50*k,
+  loft_cabinet_door_1:k=>-1.46*k,
+  loft_cabinet_door_2:k=>1.46*k,
+  loft_cabinet_door_3:k=>-1.46*k,
+  loft_cabinet_door_4:k=>1.46*k,
+  entry_washstand_tap:k=>Math.PI*.5*k
+};
 export const views={
   Kitchen:[[-.53,1.64,.52],[1.14,1.06,-.65],73],
   Desk:[[-.42,1.46,-.35],[-1.22,1.15,-1.1],54],
@@ -47,7 +58,7 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt,on
     const base=o.position.clone();
     if(d.angle||slide)actions.push(()=>{
       const k=smooth(toggles.get(key).k);
-      if(d.angle)o.setRotationFromAxisAngle(axis,angles[d.angle](k));
+      if(d.angle)o.setRotationFromAxisAngle(axis,(angleLimits[name]||angles[d.angle])(k));
       if(slide)o.position.copy(base).addScaledVector(slide,k);
       if(name==='dining_leaf')nodes.get('dining_table_rope').visible=k<.05;
     });

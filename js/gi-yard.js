@@ -595,7 +595,7 @@ if(woodType<1.5&&day>0.){
 }
 diffuseColor.rgb=mix(diffuseColor.rgb,aged,day);
 }
-diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(.43,.74,1.05),rain*.9);
+diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(.58,.60,.62),rain*.85);
 diffuseColor.rgb*=mix(smoothstep(-.56,.47,localP.y)*.65+.35,1.21,day);
 `);
   };
@@ -783,14 +783,14 @@ function mirror(scene,uniforms,floor,rain,trees,water){
     target.scissor.set(0,0,768,end);
     const surface=isLake?water:floor,wet=rain.visible;
     surface.visible=rain.visible=false;
-    if(isLake)trees.cull(eye);
+    trees.cull(eye);
     try{
       renderer.setRenderTarget(target);
       renderer.render(scene,eye);
     }finally{
       surface.visible=true;
       rain.visible=wet;
-      if(isLake)trees.cull(camera);
+      trees.cull(camera);
       renderer.setRenderTarget(prev);
     }
   };
@@ -1078,38 +1078,64 @@ if(mirrorOn>.5 && pool>.001){
 #endif
 `);
   };
-  const drops=[],speed=[];
+  const drops=[],speed=[],corner=[],idx=[];
   for(let i=0;i<7578;i++){
     const eave=i>=7560;
     const x=eave?(i%2?2.61:-2.61):rand()*56-28;
     const z=eave?rand()*5.16-2.58:rand()*56-28;
     const y=rand()*(eave?2.14:12);
-    drops.push(x,y,z,x,y,z);
-    speed.push(+eave,+eave);
+    const base=i*4;
+    for(const [sx,sy] of [[-1,0],[1,0],[-1,1],[1,1]]){
+      drops.push(x,y,z);
+      speed.push(+eave);
+      corner.push(sx,sy);
+    }
+    idx.push(base,base+1,base+2,base+2,base+1,base+3);
   }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(drops,3));
   g.setAttribute('eave',new T.Float32BufferAttribute(speed,1));
-  const streaks=new T.LineSegments(g,new T.LineBasicMaterial({transparent:true,opacity:.41,depthWrite:false}));
-  streaks.material.onBeforeCompile=s=>{
-    s.uniforms.time=uniforms.time;
-    s.vertexShader='uniform float time; attribute float eave; varying float thread;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-#include <begin_vertex>
-thread=eave;
-float tail=float(gl_VertexID%2);
-float offset=mod(position.y-time*mix(6.1,3.7,eave),mix(12.,2.14,eave));
-float x=position.x-offset*.065*(1.-eave);
-transformed.x=x+tail*.011*(1.-eave);
-transformed.y=offset-tail*mix(.17,.29,eave);
-transformed.z-=eave*modelMatrix[3].z;
-if(max(abs(x),abs(transformed.z+modelMatrix[3].z))<2.57)transformed.y-=15.;
-`);
-    s.fragmentShader='varying float thread;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
-diffuseColor.rgb*=mix(1.,.25,thread);
-diffuseColor.a*=mix(1.,.49,thread);
-#include <opaque_fragment>
-`);
-  };
+  g.setAttribute('corner',new T.Float32BufferAttribute(corner,2));
+  g.setIndex(idx);
+  const streaks=new T.Mesh(g,new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,
+    uniforms:{time:uniforms.time,uColor:{value:new T.Color(1,1,1)}},
+    vertexShader:`uniform float time;
+    attribute float eave;
+    attribute vec2 corner;
+    varying vec2 vUv;
+    varying float thread;
+    void main(){
+      thread=eave;
+      vUv=corner;
+      float offset=mod(position.y-time*mix(6.1,3.7,eave),mix(12.,2.14,eave));
+      float x=position.x-offset*.065*(1.-eave);
+      float z=position.z-eave*modelMatrix[3].z;
+      float dropLen=mix(.19,.29,eave);
+      vec3 head=vec3(x,offset,z);
+      if(max(abs(x),abs(z+modelMatrix[3].z))<2.57)head.y-=15.;
+      vec3 dir=normalize(vec3(.011*(1.-eave),-dropLen,0.));
+      vec3 worldPos=(modelMatrix*vec4(head+dir*(corner.y*dropLen),1.)).xyz;
+      vec3 viewDir=normalize(cameraPosition-worldPos);
+      vec3 right=cross(viewDir,dir);
+      float rLen=length(right);
+      right=rLen>.0001?right/rLen:vec3(1.,0.,0.);
+      float dist=length(cameraPosition-worldPos);
+      float halfW=max(.0024,dist*.00145);
+      worldPos+=right*(corner.x*halfW);
+      gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.);
+    }`,
+    fragmentShader:`uniform vec3 uColor;
+    varying vec2 vUv;
+    varying float thread;
+    void main(){
+      float across=exp(-vUv.x*vUv.x*3.6);
+      float along=smoothstep(0.,.18,vUv.y)*(1.-smoothstep(.18,1.,vUv.y));
+      float alpha=across*along*.44*mix(1.,.55,thread);
+      if(alpha<.004)discard;
+      gl_FragColor=vec4(uColor*mix(1.,.32,thread),alpha);
+    }`
+  }));
   scene.add(streaks);
   const bank=buildDock(scene,dock,env,uniforms,obstacles,haloMap,casters,stones);
   // Bake broad contact shade into the existing terrain attribute.
@@ -1178,7 +1204,7 @@ diffuseColor.a*=mix(1.,.49,thread);
     const dryDay=(1-wet)*T.MathUtils.smoothstep(daylight,.45,.85);
     trees.light(ibl,dryDay);
     bank.userData.light(ibl,daylight);
-    streaks.material.color.copy(color).multiplyScalar(1.76);
+    streaks.material.uniforms.uColor.value.copy(color).multiplyScalar(1.76);
     soil.envMapIntensity=ibl*(1.+.46*wet);
   }};
 }

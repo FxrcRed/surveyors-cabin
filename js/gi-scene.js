@@ -11,7 +11,7 @@ function probes(renderer){
     const scene=new T.Scene();
     const dome=new T.Mesh(new T.SphereGeometry(10,32,16),new T.ShaderMaterial({
       side:T.BackSide,
-      uniforms:{low:{value:new T.Color(indoor?0x211c18:0x242c2c)},high:{value:new T.Color(indoor?0x685243:0xf1f7ff)}},
+      uniforms:{low:{value:new T.Color(indoor?0x211c18:0x272826)},high:{value:new T.Color(indoor?0x685243:0xe6ebf0)}},
       vertexShader:`varying float elevation;
       void main(){elevation=position.y*.1;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader:`uniform vec3 low,high;varying float elevation;
@@ -271,7 +271,7 @@ export async function load(renderer,mark,progress){
     u.uWall.value=k('wall_lamp');
     u.uPorch.value=k('entry_porch_lamp');
     mist(wet,k);
-    u.uSkyTint.value.setRGB( .41+.53*daylight,.68+.30*daylight,1);
+    u.uSkyTint.value.setRGB(.66+.28*daylight,.77+.21*daylight,.94+.06*daylight);
     u.uW_sky.value=level*2.35;
     u.uW_fire.value=heat*.49;
     // Factor the group peak out of per-lamp ratios to avoid applying fades twice.
@@ -387,7 +387,17 @@ export async function load(renderer,mark,progress){
 function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrade,uploads){
   const target=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer});
   const hdr=target(true), horizontal=target(), vertical=target();
-  hdr.samples=0;
+  let hdrSamples=0;
+  const gl=renderer.getContext();
+  if(renderer.capabilities.isWebGL2&&gl.getInternalformatParameter){
+    try{
+      const colorS=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)||[]);
+      const depthS=new Set(Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES)||[]));
+      const shared=colorS.filter(s=>s<=4&&depthS.has(s));
+      if(shared.length)hdrSamples=Math.max(...shared);
+    }catch{}
+  }
+  hdr.samples=hdrSamples;
   const quad=new T.BufferGeometry();
   quad.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
   const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
@@ -438,7 +448,7 @@ function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrad
       float slope=length(tangent);
       vec2 delta=h*tangent/max(slope,.001);
       vec3 filtered=.5*(texture2D(source,st+delta).rgb+texture2D(source,st-delta).rgb);
-      c=mix(c,filtered,.66*smoothstep(.038,.14,slope));
+      c=mix(c,filtered,.24*smoothstep(.05,.18,slope));
       vec3 bloom=.21*texture2D(glow,st).rgb;
       gl_FragColor=vec4(c+.0011+bloom,1.);
       if(uOutGrade>0.){
@@ -520,10 +530,10 @@ function lampMist(scene,lamps,map){
   });
   return (wet,k)=>{
     for(const {mist,porch,o} of halos){
-      const power=k(o.name), mistiness=porch?1.68+wet*1.54:1;
+      const power=k(o.name), mistiness=porch?1.18+wet*.58:1;
       mist.visible=power>.001;
       mist.scale.setScalar((.22+.13*o.userData.power)*mistiness);
-      mist.material.opacity=.26*power*mistiness;
+      mist.material.opacity=.21*power*mistiness;
     }
   };
 }

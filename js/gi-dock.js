@@ -96,7 +96,11 @@ if(kind>1.5&&kind<2.5){
   outgoingLight+=dockDay*diffuseColor.rgb*(.055+.135*tip);
 }
 if(kind>.5&&kind<1.5)outgoingLight+=dockDay*diffuseColor.rgb*.105;
-if(kind>2.5)outgoingLight=mix(diffuseColor.rgb*.32,lampColor*7.,smoothstep(.02,.14,power));
+if(kind>2.5){
+  float core=smoothstep(.0,.85,1.-abs(local.y));
+  vec3 glassGlow=mix(vec3(1.,.50,.15),vec3(1.,.86,.58),core)*power*2.8;
+  outgoingLight=mix(diffuseColor.rgb*.32,glassGlow,smoothstep(.02,.14,power));
+}
 else if(d2<36.&&wp.y>-.55){
   vec3 N=inverseTransformDirection(normal,viewMatrix);
   float roof=2.17-.218*(wp.x-2.53);
@@ -181,8 +185,8 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap,casters,stones){
   group.userData.light=(ibl,day)=>{
     for(const m of mats)m.envMapIntensity=ibl*.28;
     u.glow.value=Math.max(.02,1.35*(1-T.MathUtils.smoothstep(day,.35,.85)));
-    halo.scale.setScalar(.94+.58*u.rain.value);
-    halo.material.opacity=.36*(u.glow.value-.02);
+    halo.scale.setScalar(.74+.36*u.rain.value);
+    halo.material.opacity=.26*(u.glow.value-.02);
     halo.visible=halo.material.opacity>0;
   };
   function batch(name,g,k,max){
@@ -192,7 +196,7 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap,casters,stones){
     g.setAttribute('strip',strip);
     group.add(mesh);
     if(k<1.5)casters.push({src:mesh});
-    return (x,y,z,w,h,d,color,yaw=0,rx=0,rz=0,s=1,t=1)=>{
+    return (x,y,z,w,h,d,color,yaw=0,rx=0,rz=0,s=1,t=1,rng=rand)=>{
       const i=mesh.count++;
       if(i>=max)throw Error(name+' capacity');
       obj.position.set(x,y,z);
@@ -201,7 +205,7 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap,casters,stones){
       obj.updateMatrix();
       mesh.setMatrixAt(i,obj.matrix);
       mesh.setColorAt(i,new T.Color(color));
-      strip.setXYZW(i,s,t,rand(),Math.floor(rand()*8)/8+.009);
+      strip.setXYZW(i,s,t,rng(),Math.floor(rng()*8)/8+.009);
     };
   }
   const board=batch('Timber',new T.BoxGeometry(),0,210);
@@ -228,32 +232,44 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap,casters,stones){
     plank(2,deckY-.34,z,wide?5.76:2.48,.15,.2);
     for(const side of [-1,1]){
       const x=2+side*(wide?2.84:1.18),h=1.55+rand()*.39;
-      pole(x,deckY+h-2.35,z,.124,2.35,.124,0x978678,0,0,0,-.93,.33);
+      const topY=deckY+h-1.175,botY=Math.min(topY-2.35,ground(x,z)-.45),len=topY-botY;
+      pole(x,(topY+botY)/2,z,.124,len,.124,0x978678,0,0,0,-.93,.33);
       if(rand()<.54)for(let j=0;j<5;j++)ring(x,deckY+h-1.31-j*.027,z,.13,.13,.13,0xffdda2,0,1.57+.022*j);
     }
   }
   // Open-sided lean-to, pitched roof, braces and a suspended storm lamp.
+  const roofPitch=-.212, roofSlope=-Math.tan(roofPitch), cosPitch=Math.cos(roofPitch);
+  const roofMidY=rx=>deckY+2.65-(rx-2.53)*roofSlope;
+  const roofUnderY=rx=>roofMidY(rx)-.032/cosPitch;
+  const rafterMidY=rx=>roofUnderY(rx)-.065/cosPitch+.004;
   for(const z of [35.54,38.43]){
     for(const x of [2.82,4.47]){
       obstacles.push([x,z,.23]);
-      const h=2.48-(x-2.82)*.22;
+      const topY=rafterMidY(x)-.055;
+      const h=topY-deckY;
       plank(x,deckY+h/2,z,.13,h,.13);
-      plank(x,deckY+h-.41,z+(z<36?.26:-.26),.086,.76,.086,wood,z<36?.78:-.78);
+      plank(x,topY-.40,z+(z<36?.26:-.26),.086,.76,.086,wood,z<36?.78:-.78);
     }
-    plank(3.65,deckY+2.3,z,2.17,.13,.15,wood,0,-.212);
+    plank(3.65,rafterMidY(3.65),z,2.17,.13,.15,wood,0,roofPitch);
   }
-  for(const x of [2.82,4.47])plank(x,deckY+2.39-(x-2.82)*.22,37,.12,.14,3.48);
+  for(const x of [2.82,4.47])plank(x,rafterMidY(x)-.125,37,.12,.14,3.48);
   for(let i=0;i<11;i++){
     const x=2.53+i*.22;
-    plank(x,deckY+2.65-i*.048,37,.233,.064,3.63,0x958775,0,-.212);
+    plank(x,roofMidY(x),37,.223,.064,3.63,0x958775,0,roofPitch);
   }
   const {x,y,z}=lamp;
-  pole(x,y+.44,z,.012,.66,.012,iron);
+  const lampRand=seeded(4109);
+  const rodTop=roofUnderY(x)+.006, rodBot=y+.14, rodLen=rodTop-rodBot;
+  pole(x,(rodTop+rodBot)/2,z,.011,rodLen,.011,iron);
   for(const sign of [-1,1]){
-    pole(x,y+sign*.126,z,.114,.055,.114,iron);
-    pole(x+.085*sign,y,z,.009,.25,.009,iron);
+    pole(x,y+sign*.126,z,.108,.044,.108,iron);
+    pole(x+.082*sign,y,z,.008,.25,.008,iron);
   }
-  batch('Lantern',new T.SphereGeometry(1,20,12),3,1)(x,y,z,.084,.13,.084,0xffffff);
+  // Extra lantern hardware uses an independent stream so downstream granite/sedge/obstacle layout stays invariant.
+  pole(x,roofUnderY(x)-.014,z,.052,.028,.052,iron,0,0,0,1,1,lampRand);
+  pole(x,y+.158,z,.074,.034,.074,iron,0,0,0,1,1,lampRand);
+  for(const sign of [-1,1])pole(x,y,z+.082*sign,.008,.25,.008,iron,0,0,0,1,1,lampRand);
+  batch('Lantern',new T.SphereGeometry(1,24,14),3,1)(x,y,z,.076,.115,.076,0xffffff);
 
   const rocks=[1,5,8,13].map(n=>batch('Granite',granite(n),1,220));
   function stone(x,z,r){
