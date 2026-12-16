@@ -19,6 +19,7 @@ async function start(){
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.42;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
   document.body.append(renderer.domElement);
   renderer.setSize(innerWidth,innerHeight);
   const world=await load(renderer,mark,progress);
@@ -61,6 +62,7 @@ async function start(){
   for(const key of Object.keys(views))$('view').add(new Option(key,key));
   $('view').onchange=e=>{if(e.target.value)jump(e.target.value);e.target.value='';e.target.blur()};
   addEventListener('resize',()=>{
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
     renderer.setSize(innerWidth,innerHeight);
     pipeline.resize();
     camera.aspect=innerWidth/innerHeight;
