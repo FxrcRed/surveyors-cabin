@@ -7,7 +7,9 @@
 
 三天 · 约 20 分钟 · 四个结局 · 中英双语，有配音
 
-[**▶ 在浏览器里打开**](https://fxrcred.github.io/surveyors-cabin/) · [English](README.md) · three.js · 无需构建 · 代码 MIT
+[**▶ 打开游戏版（三日剧情）**](https://fxrcred.github.io/surveyors-cabin/) · [**▶ 打开简化版（Blender GI 漫游）**](https://fxrcred.github.io/surveyors-cabin/gi.html)
+
+[English](README.md) · three.js · 无需构建 · 代码 MIT
 
 <a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="雪夜针叶林里的原木小屋，窗里和门廊亮着灯，上方是标题《无名测绘员的遗稿》"></a>
 
@@ -40,6 +42,19 @@
 
 电脑和手机都能看（手机上单指转视角，粒子和树会少一些）。页面不请求任何外网：three.js、解码器、字体都在仓库里，国内网络也能正常打开。
 
+## Blender GI 简化漫游版
+
+[**▶ 打开 Blender GI 简化版**](https://fxrcred.github.io/surveyors-cabin/gi.html)（`gi.html`）——去掉三日剧情、人物和配音的轻量自由漫游版。以 **Blender** 为源重新搭建并用 Cycles 烘焙全局光照（按炉火、室内灯与天光状态实时混合多通道光照贴图），保留门灯实时阴影、炉门遮光与雨夜水洼反射，并打通从门前铺石、林间小路到湖边老木码头的自由行走路线。
+
+**怎么操作。** WASD 行走，`Shift` 加速，按住 `C` 蹲下，`L` 往返一层与阁楼，`E` 或点击操作门、灯与炉火，`Esc` 释放鼠标调节右上角环境面板。推荐在桌面浏览器打开。
+
+<table>
+<tr>
+<td><img src="docs/gi-interior.jpg" alt="Blender GI 简化版：炉火与吊灯照亮的小屋室内"></td>
+<td><img src="docs/gi-dock.jpg" alt="Blender GI 简化版：雾中的林间湖面与老木码头"></td>
+</tr>
+</table>
+
 ## 本地运行
 
 任何静态文件服务器都行，用 Python：
@@ -50,7 +65,7 @@ cd surveyors-cabin
 python -m http.server 8765
 ```
 
-然后打开 http://127.0.0.1:8765/ 。直接双击 `index.html` 打不开：浏览器不允许从 `file://` 加载 `.glb` 模型。
+然后打开 http://127.0.0.1:8765/（**游戏版**）或 http://127.0.0.1:8765/gi.html（**Blender GI 简化版**）。直接双击 HTML 打不开：浏览器不允许从 `file://` 加载 `.glb` 模型。
 
 ## 怎么做的
 
@@ -59,6 +74,7 @@ python -m http.server 8765
 - **女书记员**穿的是 Quaternius 的服装。看书、写字、爬梯子的姿势是在 Blender 里用脚本按真实家具和梯子尺寸用 IK 摆的，导出成 `characters/woman.glb`。
 - **其余全是代码**，都在一个 `index.html` 里（three.js r169，ES 模块，不打包）：天空和太阳、雨雪粒子、积雪和水洼着色器、烟、水、火、镜头飞行和第一人称操控。碰撞和点选用 [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh)。
 - **故事**先用中文写成，再译成老式英文，每件能点的东西都有一段。
+- **Blender GI 简化版**（`gi.html`、`js/gi-*.js`）由 Blender 主场景导出 `cabin_gi.glb` 并烘焙 Cycles 光照贴图（`textures/gi/`），运行时按开关状态动态混合，搭配实时门灯阴影、共享 3D 云杉几何（`js/spruce-mesh.js`）以及林间小路与湖边码头。
 
 和 Claude 一起 vibe coding 做的。
 

@@ -7,7 +7,9 @@ Thirty years of spring reports from the Surveyor, then this year none. You are t
 
 Three days · about 20 minutes · four endings · English and Chinese, with voice-over
 
-[**▶ Open it in your browser**](https://fxrcred.github.io/surveyors-cabin/) · [中文说明](README.zh.md) · three.js · no build step · code MIT
+[**▶ Play the Story Edition**](https://fxrcred.github.io/surveyors-cabin/) · [**▶ Explore the Blender GI Edition**](https://fxrcred.github.io/surveyors-cabin/gi.html)
+
+[中文说明](README.zh.md) · three.js · no build step · code MIT
 
 <a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="A log cabin in a snowy pine forest at night, one lit window and a porch lamp, the title The Surveyor's Cabin above"></a>
 
@@ -40,6 +42,19 @@ The cabin is a small simulated place that goes on whether or not you are looking
 
 Works on desktop and phones (touch to orbit, fewer particles and trees on mobile). The page makes no requests to outside servers: three.js, decoders and fonts are all in the repo, so it also loads on networks where CDNs are blocked.
 
+## Blender GI edition (simplified walkthrough)
+
+[**▶ Open the Blender GI edition**](https://fxrcred.github.io/surveyors-cabin/gi.html) (`gi.html`) — a lighter, free-roam version with no story, NPCs or voice-over. Rebuilt from a **Blender** master scene with Cycles-baked global illumination (blending fire, interior lamp and sky lightmaps in real time), real-time porch lamp shadows, stove-door fire occlusion, rain puddles, and a walkable forest trail down to the lakeside dock.
+
+**Controls.** WASD to walk, `Shift` to move faster, hold `C` to crouch, `L` to move between the ground floor and the loft, `E` or click to toggle doors, lamps and the stove, `Esc` to open the Environment panel. Recommended on desktop browsers.
+
+<table>
+<tr>
+<td><img src="docs/gi-interior.jpg" alt="Blender GI edition: cabin interior lit by the wood stove and overhead lamps"></td>
+<td><img src="docs/gi-dock.jpg" alt="Blender GI edition: wooden dock on a misty northern lake"></td>
+</tr>
+</table>
+
 ## Run it locally
 
 Any static file server works. With Python:
@@ -50,7 +65,7 @@ cd surveyors-cabin
 python -m http.server 8765
 ```
 
-Then open http://127.0.0.1:8765/. Opening `index.html` directly from disk won't work, since browsers block loading `.glb` models over `file://`.
+Then open http://127.0.0.1:8765/ for the **Story Edition**, or http://127.0.0.1:8765/gi.html for the **Blender GI Edition**. Opening `index.html` or `gi.html` directly from disk won't work, since browsers block loading `.glb` models over `file://`.
 
 ## How it's made
 
@@ -59,6 +74,7 @@ Then open http://127.0.0.1:8765/. Opening `index.html` directly from disk won't 
 - **The clerk** wears a Quaternius outfit. Her reading, writing and ladder-climbing poses were set by script in Blender with IK, measured against the real furniture and ladder, and exported to `characters/woman.glb`.
 - **Everything else is code** in a single `index.html` (three.js r169, ES modules, no bundler): the sky and sun, weather particles, the snow and puddle shaders, smoke, water, fire, the camera flights and the first-person controls. Collision and picking use [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh).
 - **The story** was written in Chinese and translated into period English. Every clickable object has its own entry.
+- **The Blender GI edition** (`gi.html`, `js/gi-*.js`) uses a rebuilt Blender scene (`cabin_gi.glb`) with Cycles-baked lightmaps (`textures/gi/`) blended dynamically by light state, real-time porch distance-map shadows, shared 3D spruce geometry (`js/spruce-mesh.js`), and a walkable lakeside trail and dock.
 
 Built by vibe coding with Claude.
 
