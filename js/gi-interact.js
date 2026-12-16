@@ -29,14 +29,14 @@ export const views={
   'Free Walk':[[.12,1.64,.38],[.4,1.32,-1.1],75]
 };
 
-export function controls({nodes,model,camera,obstacles},surface,nolock,prompt){
+export function controls({nodes,model,camera,obstacles},surface,nolock,prompt,onToggle){
   const toggles=new Map(), actions=[];
   for(const [name,o] of nodes){
     const d=o.userData;
     if(d.giStatic||name==='dining_table_rope')continue;
     const key=d.parent||d.follow||(name==='stove_firebox'?'stove_fire':name);
     if(!toggles.has(key)){
-      const k=+(!!nodes.get(key).userData.closeOnLoad||['loft_gate','stove_fire','hall_pendant_north','hall_pendant_south'].includes(key));
+      const k=+(!!nodes.get(key).userData.closeOnLoad||['loft_gate','stove_fire','hall_pendant_north','hall_pendant_south','entry_porch_lamp'].includes(key));
       toggles.set(key,{k,on:!!k,target:k});
     }
     o.traverse(m=>{if(m.isMesh)m.userData.action=key});
@@ -54,15 +54,20 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt){
   }
   function toggle(key,value,instant=false){
     const t=toggles.get(key);
-    t.target=value===undefined?+!t.on:+value;
+    const next=value===undefined?+!t.on:+value;
+    const changed=next!==t.target;
+    t.target=next;
     t.on=t.target>0;
     if(instant){t.k=t.target;dirty=true}
+    else if(changed&&onToggle)onToggle(key,t.on,!!nodes.get(key)?.userData?.closeOnLoad);
   }
   const keys=new Set(),ray=new T.Raycaster(),center=new T.Vector2();
   ray.far=3.3;
   let changingHeight=false,loft=false,dirty=true,hover='',active=false,drag=null;
+  let bobPhase=0,bobAmount=0;
   function setPose({pos,tgt,fov=73}){
     velocity.set(0,0,0);
+    bobPhase=0;bobAmount=0;
     camera.position.fromArray(pos);
     camera.lookAt(...tgt);
     camera.fov=fov;
@@ -75,29 +80,44 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt){
     const [pos,tgt,fov]=views[name];
     setPose({pos,tgt,fov});
   }
+  function actionVerb(key){
+    const t=toggles.get(key),d=nodes.get(key)?.userData||{};
+    if(!t)return '';
+    if(key==='stove_fire')return t.on?'Extinguish':'Light';
+    if(d.power||/tap$/.test(key))return t.on?'Turn off':'Turn on';
+    if(key==='loft_gate')return t.on?'Raise':'Lower';
+    if(key==='loft_ladder')return t.on?'Slide back':'Pull out';
+    if(key==='dining_leaf')return t.on?'Fold':'Extend';
+    if(d.closeOnLoad||key==='door_wood'||key==='stove_door'||key==='toilet_door_A')return t.on?'Open':'Close';
+    return t.on?'Close':'Open';
+  }
   function aim(){
     camera.updateMatrixWorld();
     ray.setFromCamera(center,camera);
     const hit=ray.intersectObject(model).find(h=>h.object.visible&&h.object.parent.visible);
     hover=hit?.object.userData.action||'';
     const title=({door_wood:'front door',stove_fire:'stove fire',dining_leaf:'folding table'})[hover]||hover.replace(/_[AB]$/,'').replaceAll('_',' ');
-    prompt.textContent=hover?'E · '+title.charAt(0).toUpperCase()+title.slice(1):'';
+    const verb=hover?actionVerb(hover):'';
+    prompt.textContent=hover?`E · ${verb} ${title}`:'';
     dirty=false;
   }
   function enter(){
     active=true;
+    document.activeElement?.blur?.();
     if(!nolock)surface.requestPointerLock()?.catch(()=>{});
   }
+  const uiFocused=()=>!!document.activeElement?.closest?.('details,select,input,button');
   addEventListener('blur',()=>{keys.clear();drag=null});
   addEventListener('keydown',e=>{
-    if(!active||e.repeat)return;
+    if(!active||e.repeat||uiFocused())return;
     keys.add(e.code);
-    if(e.code==='KeyE'&&hover)toggle(hover);
+    if(e.code==='KeyE'&&hover){toggle(hover);dirty=true}
     if(e.code==='KeyL')jump(loft?'Free Walk':'Loft');
   });
   addEventListener('keyup',e=>keys.delete(e.code));
   surface.onpointerdown=e=>{
     if(!active)return;
+    document.activeElement?.blur?.();
     if(!nolock&&!document.pointerLockElement){enter();return}
     drag=[e.clientX,e.clientY];
     if(!document.pointerLockElement)surface.setPointerCapture(e.pointerId);
@@ -160,7 +180,7 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt){
   function allowed(x,z){
     const p=camera.position;
     if(loft)return x> -1.27&&x<.52&&Math.abs(z)<1.61;
-    if(z>8)for(const [cx,cz,r] of obstacles){
+    if(Math.max(Math.abs(x),Math.abs(z))>2.35)for(const [cx,cz,r] of obstacles){
       if(Math.abs(cz-z)>r)continue;
       const d=(x-cx)**2+(z-cz)**2;
       if(d<r*r&&d<=(p.x-cx)**2+(p.z-cz)**2)return false;
@@ -220,23 +240,37 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt){
     }
     const p=camera.position;
     const crouch=keys.has('KeyC');
+    const running=!crouch&&(keys.has('ShiftLeft')||keys.has('ShiftRight'));
     dir.set(+keys.has('KeyD')-keys.has('KeyA'),0,+keys.has('KeyS')-keys.has('KeyW')).normalize()
-      .applyAxisAngle(camera.up,camera.rotation.y).multiplyScalar(crouch?.85:keys.has('ShiftLeft')||keys.has('ShiftRight')?3.8:1.65);
+      .applyAxisAngle(camera.up,camera.rotation.y).multiplyScalar(crouch?.85:running?3.8:1.65);
     velocity.lerp(dir,1-Math.exp(-dt*18));
-    if(crouch!==update.crouched||velocity.lengthSq()>.00001)changingHeight=true;
+    const speed=Math.hypot(velocity.x,velocity.z);
+    const walking=speed>.15&&dir.lengthSq()>.01;
+    if(crouch!==update.crouched||velocity.lengthSq()>.00001||bobAmount>.0004)changingHeight=true;
     if(changingHeight){
+      const oldX=p.x,oldZ=p.z;
       if(allowed(p.x+dt*velocity.x,p.z))p.x+=dt*velocity.x;
       if(allowed(p.x,p.z+dt*velocity.z))p.z+=dt*velocity.z;
+      const moved=Math.hypot(p.x-oldX,p.z-oldZ);
+      if(walking&&moved>.0005){
+        bobPhase+=moved*(running?3.2:crouch?4.4:3.8);
+        bobAmount=T.MathUtils.damp(bobAmount,crouch?.007:running?.019:.013,10,dt);
+      }else{
+        bobAmount=T.MathUtils.damp(bobAmount,0,12,dt);
+      }
       const hill=walkHeight(p.x,p.z);
-      const height=loft?(crouch?2.88:3.17):(crouch?1.02:1.64)+hill;
-      p.y=T.MathUtils.damp(p.y,height,14,dt);
-      changingHeight=Math.abs(p.y-height)>.001||velocity.lengthSq()>.00001;
+      const baseH=(loft?(crouch?2.88:3.17):(crouch?1.02:1.64))+hill;
+      const targetH=baseH+Math.sin(bobPhase)*bobAmount;
+      p.y=T.MathUtils.damp(p.y,targetH,14,dt);
+      changingHeight=Math.abs(p.y-baseH)>.001||velocity.lengthSq()>.00001||bobAmount>.0004;
       dirty=true;
     }
     update.crouched=crouch;
+    update.state={walking,running,crouching:crouch};
     if(dirty)aim();
   }
   jump('Kitchen');
   update.crouched=false;
+  update.state={walking:false,running:false,crouching:false};
   return {toggles,toggle,jump,setPose,enter,update};
 }

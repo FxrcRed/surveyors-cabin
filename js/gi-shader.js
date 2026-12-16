@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {receiveSun} from './gi-sun.js';
 
 // One omnidirectional cache for the bare lantern. Only render the shared
 // shell and hinged leaf, independently of the viewer and mirror frusta.
@@ -101,6 +102,18 @@ export function lightingUniforms(lamps) {
   for (const key of ['sky','fire','ground','upper']) u['uW_'+key] = {value:0};
   u.uSkyTint = {value:new T.Color()};
   u.uWet = {value:0};
+  u.uClear = {value:0};
+  u.uDaylight = {value:0};
+  u.uOutGrade = {value:0};
+  u.uSunShadow={value:null};
+  u.uSunMatrix={value:new T.Matrix4()};
+  u.uSunEnabled={value:0};
+  u.uSunGain={value:1};
+  u.uSunFade={value:0};
+  u.sunDir = {value:new T.Vector3()};
+  u.sunColor = {value:new T.Color()};
+  u.dusk = {value:0};
+  u.nightClear = {value:0};
   u.uEntry = {value:0};
   u.uWall = {value:0};
   u.uPorch = {value:0};
@@ -114,6 +127,8 @@ const common = porchGLSL+`
 varying vec3 vGiWorld;
 varying vec2 vUv1;
 uniform float uW_sky, uW_fire, uW_ground, uW_upper, uWet;
+uniform float uClear,uDaylight,nightClear;
+uniform vec3 sunDir;
 uniform vec3 uSkyTint;
 uniform vec4 uLamps[10];
 uniform float uDeck,uEnamel,uCloth,uRoof,uShell,uDoor,uWall,uIron,uStone,uQuilt;
@@ -173,10 +188,16 @@ if(uShell>.5){${porchDirect('vGiWorld')}}
 vec2 nearby;
 vec2 weights=localWeights(vGiWorld,nearby)*vec2(uW_ground,uW_upper);
 vec3 sky=uSkyTint*uW_sky*mix(uOpen,1.,uShell);
-// Keep dry daytime shell logs and flagstones anchored to the moody overcast palette
-// without affecting rain or indoor sky bounce.
-float dryDayShell=uShell*(1.-uWet)*smoothstep(.35,1.5,uW_sky);
-sky*=mix(1.,.38,dryDayShell);
+// Keep dry daytime and dusk shell logs anchored to the moody northern palette
+// without affecting rain, night Overcast porch diff (uW_sky~0.223), or indoor bounce.
+sky*=mix(1.,.27-.07*uClear,dryDayShell);
+sky*=skyAO*mix(1.,mix(.62,.27,uClear),exteriorDay);
+if(uShell>.5){
+  sky*=mix(vec3(1.),vec3(.54,.64,.8),nightClear);
+  // Cool the sky-lit side of the timbers without tinting local lamp spill.
+  float lee=1.-smoothstep(.18,.76,dot(worldN,sunDir));
+  sky*=mix(vec3(1.),vec3(.52,.70,.94),key*lee*max(uLog,uRoof));
+}
 #ifdef GI_STATIC
   // The inner log/deck draw also contains exposed tails beyond the cabin.
   float tails=(1.-uShell)*smoothstep(1.78,1.9,max(abs(vGiWorld.x),abs(vGiWorld.z)));
@@ -236,6 +257,9 @@ if(uEnamel>.5){
 
 export function bindGI(mesh,atlas,uniforms,maps,exterior,door) {
   const mat = mesh.material = mesh.material.clone();
+  // GLTFLoader defaults metallicFactor to 1. Preserve the shared ORM blue channel.
+  const packedORM = !!(mat.metalnessMap && mat.metalnessMap === mat.roughnessMap);
+  if(packedORM)mat.metalnessMap=null;
   if(mat.map){
     mat.map.colorSpace=T.SRGBColorSpace;
     mat.map.anisotropy=8;
@@ -285,9 +309,16 @@ export function bindGI(mesh,atlas,uniforms,maps,exterior,door) {
     g.setAttribute('color',new T.BufferAttribute(rgb,3));
     mat.vertexColors=true;
   }
-  mat.customProgramCacheKey=()=>atlas?'cycles-static':'cycles-live';
+  mat.customProgramCacheKey=()=>(atlas?'cycles-static':'cycles-live')+(packedORM?'-orm':'');
   mat.onBeforeCompile=s=>{
     Object.assign(s.uniforms,values);
+    if(packedORM)s.fragmentShader=s.fragmentShader.replace('#include <metalnessmap_fragment>',`
+float metalnessFactor = metalness;
+#ifdef USE_ROUGHNESSMAP
+  metalnessFactor *= texelRoughness.b;
+#endif
+`);
+    receiveSun(s,'vGiWorld','uShell>.5');
     s.vertexShader=`attribute vec2 uv1;
 varying vec2 vUv1;
 varying vec3 vGiWorld;
@@ -299,6 +330,18 @@ vGiWorld=(modelMatrix*vec4(position,1.)).xyz;
     s.fragmentShader=(atlas?'#define GI_STATIC\n':'')+common+s.fragmentShader
       .replace('#include <roughnessmap_fragment>',`
 #include <roughnessmap_fragment>
+float dryDayShell=uShell*(1.-uWet)*smoothstep(.30,1.15,uW_sky);
+float exteriorDay = dryDayShell * smoothstep(.45, .85, uDaylight);
+float skyAO=1.;
+if(exteriorDay>0.){
+  float roofY=max(2.24,4.35-.80*abs(vGiWorld.x));
+  float gap=max(0.,roofY-vGiWorld.y);
+  float inset=min(2.65-abs(vGiWorld.x),2.60-abs(vGiWorld.z));
+  float under=smoothstep(0.,.59,inset)*(1.-smoothstep(.03,1.34,gap));
+  float eaveAO=1.-.89*under*(1.-uRoof);
+  float foundationAO=mix(.34,1.,smoothstep(.10,.55,vGiWorld.y));
+  skyAO=mix(1.,eaveAO*foundationAO,exteriorDay);
+}
 float weatherSide=mix(1.,smoothstep(-.3,.4,dot(inverseTransformDirection(normalize(vNormal),viewMatrix),uDoorNormal)),uDoor);
 float wet=uWet*uShell*weatherSide;
 float barrel=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
@@ -316,6 +359,8 @@ if(uStone>.5 && vGiWorld.z>2.){
 #endif
   float grit=texture2D(uWoodScan,uv.yx*4.6).g;
   diffuseColor.rgb=vec3(.19,.156,.128)*clamp(.23+fleck*3.+grit*4.,.28,1.75)*smoothstep(.093,.115,vGiWorld.y);
+  float growth=smoothstep(.24,.56,fleck+grit*2.);
+  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.70,1.79,1.86),vec3(1.21,1.34,1.08),growth),exteriorDay);
   roughnessFactor=.64-wet*.38+grit*.43;
 }
 if(uIron>.5){
@@ -343,7 +388,14 @@ vec2 woodUV=vec2(-vGiWorld.y,vGiWorld.x+vGiWorld.z);
     film=wet*smoothstep(.09,.48,barrel)*(1.-.69*peel);
     float shoulder=smoothstep(-.74,.19,barrel);
     float fibre=clamp(.05+grain*4.2+broad*2.77,.19,1.78);
-    diffuseColor.rgb*=vec3(1.21,1.03,.84)*mix(.14,1.14,shoulder)*fibre;
+    float barrelTone=mix(mix(.14,1.14,shoulder),mix(.62,.84,shoulder),exteriorDay);
+    diffuseColor.rgb*=vec3(1.21,1.03,.84)*barrelTone*fibre;
+    float grey=dot(diffuseColor.rgb,vec3(.32,.56,.12));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(grey),.37*exteriorDay);
+    float course=floor((vGiWorld.y-.10)*4.8);
+    float age=.066*sin(course*17.13)+.038*sin(woodUV.y*2.3+course*9.4);
+    vec3 timber=mix(vec3(.44,.52,.66),vec3(.59,.635,.69),uClear);
+    diffuseColor.rgb*=mix(vec3(1.),timber*(1.+age)/(1.+.21*max(0.,fibre-1.)),exteriorDay);
     roughnessFactor=mix(roughnessFactor,.39,film);
   }
   if(uEnd>.5){
@@ -351,6 +403,7 @@ vec2 woodUV=vec2(-vGiWorld.y,vGiWorld.x+vGiWorld.z);
     float bevel=1.-.86*smoothstep(.83,.99,radius);
     float rings=texture2D(map,vMapUv).r;
     diffuseColor.rgb*=vec3(1.54,1.39,1.23)*clamp(.36+4.4*rings,.46,1.55)*bevel;
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.296,.33,.382)*(.81+.26*(1.-rings))*(.697+.303*smoothstep(.07,.56,radius))*(.72+.28*uClear),dryDayShell);
   }
   if(uDeck>.5 && inverseTransformDirection(normalize(vNormal),viewMatrix).y<-.55){
     // Follow the actual 26 board joints, with a narrow bevel shadow.
@@ -370,10 +423,12 @@ vec2 woodUV=vec2(-vGiWorld.y,vGiWorld.x+vGiWorld.z);
     diffuseColor.rgb*=clamp(.49+fiber*3.9,.27,1.63)*(.94+.19*sin(board*4.));
     float seam=abs(fract(plank/.196+.5)-.5);
     diffuseColor.rgb*=mix(.24,1.,smoothstep(.008,.038,seam))*(1.-wet*.48*(1.-smoothstep(.14,.82,vGiWorld.y)));
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.49,.48,.46)*(1.-.53*uClear),exteriorDay);
   }
   if(uRoof>.5){
     float streak=texture2D(map,vMapUv*vec2(2.,.6)).r;
     diffuseColor.rgb*=vec3(.54,.61,.75)*(.55+streak*4.);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.49,.51,.58),exteriorDay);
     roughnessFactor*=.62+streak*1.9;
   }
 #endif
@@ -401,7 +456,10 @@ if(uLog>.5){
 #endif
 `).replace('#include <lights_fragment_end>',`
 #include <lights_fragment_end>
-reflectedLight.directDiffuse*=.09*uShell;
+// Apply the clear-weather key before the independent, occluded porch light.
+float key=uClear*uDaylight*uShell;
+reflectedLight.directDiffuse*=.09*uShell+key*(.34+.16*uLog+.22*uRoof);
+reflectedLight.directDiffuse*=1.+.82*exteriorDay*uClear;
 reflectedLight.directSpecular*=1.-wet*.47;
 reflectedLight.indirectSpecular*=1.-wet*.58;
 vec3 worldN=inverseTransformDirection(normal,viewMatrix);
@@ -409,12 +467,15 @@ float skyFacing=max(0.,worldN.y);
 float skySheen=pow(skyFacing,5.)*.53;
 if(uRoof>.5){
   float facets=pow(max(0.,dot(worldN,normalize(vec3(sign(vGiWorld.x)*.59,.81,.12)))),32.);
+  reflectedLight.indirectSpecular+=exteriorDay*(1.-uClear)*facets*vec3(.047,.054,.063);
   skySheen+=facets*(.39+1.88*max(0.,1.-roughnessFactor*2.));
 }
 reflectedLight.indirectSpecular+=wet*vec3(.016,.023,.034)*skySheen;
 // Exclude unrestricted outdoor direct specular in a closed room.
 reflectedLight.directSpecular*=max(uShell,uOpen);
 reflectedLight.indirectDiffuse*=.09*uShell;
+reflectedLight.indirectDiffuse*=mix(skyAO,1.2,exteriorDay*uStone);
+reflectedLight.indirectSpecular*=skyAO*mix(1.,mix(.46,.90,uRoof),exteriorDay);
 `+bounce+`
 if(uLog>.5){
   bool wallCore=abs(vGiWorld.x)<1.84&&abs(vGiWorld.z)<1.84&&abs(barrel)>.92;
