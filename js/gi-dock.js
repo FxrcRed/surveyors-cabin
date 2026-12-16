@@ -1,8 +1,11 @@
 import * as T from 'three';
 import {seeded} from './spruce-mesh.js';
+import {porchGLSL,porchDirect} from './gi-shader.js';
+import {receiveSun,sunShadowGLSL} from './gi-sun.js';
 import {waterY,deckY,shore,farBank,terrainHeight,trail} from './gi-shore.js';
 
 const lamp=new T.Vector3(3.48,deckY+1.76,37.6);
+const sedgeTones=[0x5e6943,0x757d50,0x85835c,0x968f6a].map(hex=>new T.Color(hex));
 const ground=(x,z)=>terrainHeight(x,z)+.098;
 
 // All solid batches use the same BRDF. UV strips follow the long grain on
@@ -12,16 +15,22 @@ function surface(maps,env,u,kind){
   const mat=new T.MeshStandardMaterial({map,normalMap,roughnessMap,envMap:env,side:T.DoubleSide});
   mat.customProgramCacheKey=()=>'lakeside';
   mat.onBeforeCompile=s=>{
+    s.uniforms.sedgeTones={value:sedgeTones};
+    receiveSun(s,'wp','kind<2.5');
+    Object.assign(s.uniforms,{uSunShadow:u.uSunShadow,uSunMatrix:u.uSunMatrix,uSunEnabled:u.uSunEnabled,
+      uSunGain:u.uSunGain,uSunFade:u.uSunFade,uDistance:u.uDistance,uLantern:u.uLantern,uPorch:u.uPorch,uEntry:u.uEntry,uOpen:u.uOpen});
     Object.assign(s.uniforms,{kind:{value:kind},rain:u.rain,lantern:{value:lamp},power:u.glow,horizon:u.horizon,uDaylight:u.uDaylight});
-    s.vertexShader='attribute vec4 strip; varying vec3 wp,local;\n'+s.vertexShader.replace('#include <uv_vertex>',`
+    s.vertexShader='uniform vec3 sedgeTones[4]; attribute vec4 strip; varying vec3 wp,local,vSedge;\n'+s.vertexShader.replace('#include <uv_vertex>',`
 #include <uv_vertex>
+vSedge=sedgeTones[min(3,int(strip.z*4.))];
 vec2 st=uv;
 if(strip.x<0.)st=st.yx;
 vMapUv=vNormalMapUv=vRoughnessMapUv=st*abs(strip.xy)+strip.zw;
 local=position;
 wp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
 `);
-    s.fragmentShader='varying vec3 wp,local; uniform float kind,rain,power,uDaylight; uniform vec3 lantern,horizon;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+    s.fragmentShader=porchGLSL+'varying vec3 wp,local,vSedge; uniform float kind,rain,power,uDaylight; uniform vec3 lantern,horizon;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+float dockDay=(1.-rain)*smoothstep(.45,.85,uDaylight);
 float wet=1.-smoothstep(-1.07,-.77,wp.y);
 vec3 texel=texture2D(map,vMapUv).rgb;
 if(kind<1.5){
@@ -31,16 +40,39 @@ if(kind<1.5){
     float cap=smoothstep(.27,.71,local.y+lichen*1.7-.27+.19*sin(12.*local.x+5.*local.z));
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.086,.106,.045)*(.21+lichen*4.),cap*.82);
     diffuseColor.rgb*=.68+.76*smoothstep(-.24,.58,local.y);
+    float up=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+    float mossCap=smoothstep(.75,1.01,up+lichen*1.95-.49+.25*sin(wp.x*11.+wp.z*18.));
+    vec3 granite=diffuseColor.rgb*vec3(1.53,1.54,1.56);
+    vec3 moss=vec3(.074,.088,.056)*(.42+lichen*3.7);
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(granite,moss,.77*mossCap),dockDay);
   }else{
     diffuseColor.rgb*=.42+.58*smoothstep(-.95,-.43,wp.y);
     diffuseColor.rgb*=1.+.72*rain;
+    diffuseColor.rgb*=mix(vec3(1.),vec3(1.49,1.505,1.535),dockDay);
+    if(wp.z>35.&&abs(wp.y+.48)<.054){
+      float edge=smoothstep(.442,.5,abs(local.z));
+      float board=dot(vColor.rgb,vec3(.3,.59,.11))-.61;
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.90,.877,.84)*(1.+.32*board-.43*edge),dockDay);
+    }
   }
 }else if(kind<2.5){
+  if(wp.z>23.)diffuseColor.rgb=mix(diffuseColor.rgb,vSedge,dockDay);
   diffuseColor.rgb*=.22+.78*smoothstep(.0,.45,local.y);
+}
+`).replace('#include <color_fragment>',`
+#include <color_fragment>
+// Instance colors also drive rain and night. Mute the combined reed and blade only in dry daylight.
+if(kind>1.5&&kind<2.5){
+  float sage=dot(diffuseColor.rgb,vec3(.28,.61,.11));
+  vec3 muted=mix(vec3(sage),diffuseColor.rgb,.62)*vec3(.95,.925,1.06);
+  diffuseColor.rgb=mix(diffuseColor.rgb,muted,dockDay);
 }
 `).replace('#include <roughnessmap_fragment>',`
 #include <roughnessmap_fragment>
 roughnessFactor=kind>1.5?.85:clamp(roughnessFactor+.12-.23*wet-.13*rain,.29,.96);
+`).replace('#include <lights_fragment_end>',`
+#include <lights_fragment_end>
+if(kind>.5&&kind<2.5){${porchDirect('wp')}}
 `).replace('#include <opaque_fragment>',`
 vec3 L=lantern-wp;
 float d2=dot(L,L);
@@ -52,11 +84,18 @@ if(kind<1.5){
   outgoingLight+=horizon*sky*(.022+.15*grazing)*(.19+.81*rain)*smoothstep(-.94,-.47,wp.y);
   if(kind<.5){
     float top=smoothstep(.2,.94,inverseTransformDirection(normal,viewMatrix).y);
+    float bounce=(1.08-.96*top)*smoothstep(-1.,-.56,wp.y);
+    outgoingLight+=dockDay*diffuseColor.rgb*vec3(1.03,1.00,.94)*bounce;
     float damp=rain*(1.-uDaylight);
     float grain=clamp(.48+diffuseColor.g*4.8+.36*(1.-roughnessFactor),.48,1.5);
     outgoingLight+=horizon*damp*grain*(.103+.36*grazing)*(.36+.64*sky)*(.34+.66*top);
   }
 }
+if(kind>1.5&&kind<2.5){
+  float tip=smoothstep(.15,.75,local.y);
+  outgoingLight+=dockDay*diffuseColor.rgb*(.055+.135*tip);
+}
+if(kind>.5&&kind<1.5)outgoingLight+=dockDay*diffuseColor.rgb*.105;
 if(kind>2.5)outgoingLight=mix(diffuseColor.rgb*.32,lampColor*7.,smoothstep(.02,.14,power));
 else if(d2<36.&&wp.y>-.55){
   vec3 N=inverseTransformDirection(normal,viewMatrix);
@@ -72,8 +111,8 @@ else if(d2<36.&&wp.y>-.55){
   return mat;
 }
 
-function granite(seed){
-  const g=new T.SphereGeometry(1,36,23),p=g.attributes.position;
+function granite(seed,slices=36,rings=23){
+  const g=new T.SphereGeometry(1,slices,rings),p=g.attributes.position;
   const rounded=x=>Math.sign(x)*Math.abs(x)**.68;
   for(let i=0;i<p.count;i++){
     const x=rounded(p.getX(i)),y=rounded(p.getY(i)),z=rounded(p.getZ(i));
@@ -85,14 +124,33 @@ function granite(seed){
   return g;
 }
 
-function tuft(rand){
+function yardGranite(scene,material,stones,casters){
+  const random=seeded(781);
+  for(const large of [false,true]){
+    const items=stones.filter(o=>o.large===large);
+    const g=large?granite(8,18,12):granite(5,10,7);
+    const batch=new T.InstancedMesh(g,material,items.length);
+    const strip=new T.InstancedBufferAttribute(new Float32Array(items.length*4),4);
+    g.setAttribute('strip',strip);
+    batch.name=large?'Yard granite':'Yard gravel';
+    items.forEach(({matrix},i)=>{
+      batch.setMatrixAt(i,matrix);
+      batch.setColorAt(i,new T.Color(i%3?0xc6c3b4:0x929081));
+      strip.setXYZW(i,large?1.27:.58,large?.76:.35,random(),random());
+    });
+    scene.add(batch);
+    casters.push({src:batch});
+  }
+}
+
+function tuft(rand,blades=13,segments=5){
   const p=[],idx=[],uv=[];
-  for(let i=0;i<13;i++){
+  for(let i=0;i<blades;i++){
     const a=rand()*6.28,x=Math.cos(a),z=Math.sin(a),stem=i<3;
     const h=stem?.84+rand()*.45:.32+rand()*.55,lean=stem?.12:.21+rand()*.32;
-    for(let j=0;j<=5;j++){
-      const t=j/5,b=p.length/3,r=.08+lean*t*t;
-      const w=stem?(j===4?.014:.004):.019*(1-t*.96);
+    for(let j=0;j<=segments;j++){
+      const t=j/segments,b=p.length/3,r=.08+lean*t*t;
+      const w=stem?(j===segments-1?.016:.007):.025*(1-t*.91);
       for(const k of [-1,0,1]){
         const d=r+(k===0?w*.55:0);
         p.push(x*d-z*w*k,h*t-(stem?0:.21*t**4),z*d+x*w*k);
@@ -109,7 +167,7 @@ function tuft(rand){
   return g;
 }
 
-export function buildDock(scene,maps,env,u,obstacles,haloMap){
+export function buildDock(scene,maps,env,u,obstacles,haloMap,casters,stones){
   const group=new T.Group(),rand=seeded(2479),obj=new T.Object3D();
   group.name='Lakeside';
   scene.add(group);
@@ -119,6 +177,7 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap){
   halo.position.copy(lamp);
   group.add(halo);
   const mats=[0,1,2,3].map(k=>surface(k===1?maps.slice(3):maps,env,u,k));
+  yardGranite(scene,mats[1],stones,casters);
   group.userData.light=(ibl,day)=>{
     for(const m of mats)m.envMapIntensity=ibl*.28;
     u.glow.value=Math.max(.02,1.35*(1-T.MathUtils.smoothstep(day,.35,.85)));
@@ -132,6 +191,7 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap){
     mesh.count=0;
     g.setAttribute('strip',strip);
     group.add(mesh);
+    if(k<1.5)casters.push({src:mesh});
     return (x,y,z,w,h,d,color,yaw=0,rx=0,rz=0,s=1,t=1)=>{
       const i=mesh.count++;
       if(i>=max)throw Error(name+' capacity');
@@ -225,6 +285,33 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap){
     grass(x,ground(x,z)-.046,z,h*1.6,h,h*1.6,rand()<.6?0x56602e:0x848044,rand()*6.28);
     if(i%6===0&&Math.abs(x-trail(z))>1.6)stone(x,z,.07+rand()**2*.44);
   }
+  // Fringe grass above the water line, on a separate stream from the dock hardware.
+  const grassRand=seeded(861);
+  function fringe(x,z,h){
+    if(Math.abs(x-2)<2.1||z>shore(x)+.3)return;
+    const i=shoreGrass.count++;
+    obj.position.set(x,ground(x,z)-.023,z);
+    obj.rotation.set(0,grassRand()*6.28,0);
+    obj.scale.set(h*1.28,h,h*1.28);
+    obj.updateMatrix();
+    shoreGrass.setMatrixAt(i,obj.matrix);
+    shoreGrass.setColorAt(i,new T.Color(0x73763f));
+    shoreStrip.setXYZW(i,1,1,grassRand(),0);
+  }
+  const shoreGeo=tuft(grassRand,7,3),shoreStrip=new T.InstancedBufferAttribute(new Float32Array(4*1570),4);
+  shoreGeo.setAttribute('strip',shoreStrip);
+  const shoreGrass=new T.InstancedMesh(shoreGeo,mats[2],1570);
+  shoreGrass.count=0;
+  shoreGrass.name='Bank meadow';
+  group.add(shoreGrass);
+  for(let i=0;i<125;i++){
+    const x=grassRand()*42-17,z=shore(x)-grassRand()*3.8;
+    for(let j=0;j<10;j++)fringe(x+1.9*grassRand()-1,z+grassRand()-.45,.18+.45*grassRand());
+  }
+  for(let i=0;i<32;i++){
+    const x=9+grassRand()*19,z=shore(x)-.36-grassRand()*1.76;
+    for(let j=0;j<10;j++)fringe(x+1.6*grassRand()-.8,z+grassRand()-.47,.21+.33*grassRand());
+  }
   // Keep yard perimeter tufts outside the Lakeside group so bankBounds stays in
   // z >= 10 and S3 frustum-culls the entire lakeside dock/shoreline cleanly.
   const yardTuftGeo=tuft(rand), yardTuftMax=160;
@@ -272,14 +359,19 @@ export function buildDock(scene,maps,env,u,obstacles,haloMap){
     const r=.054+.15*rand()**2;
     rocks[i%4](x,ground(x,z)+.01,z,r,.64*r,.79*r,0x979590,rand()*6.28,.16,.08,.42,.32);
   }
+  // Append after all seeded batches so existing hardware and plants stay put.
+  for(let i=0;i<23;i++){
+    const x=10+grassRand()*15;
+    stone(x,shore(x)-grassRand()*2.25,.18+.54*grassRand());
+  }
   return group;
 }
 
 export function lake(scene,u,rainMist){
-  const g=new T.PlaneGeometry(110,64,440,1).rotateX(-Math.PI/2).translate(0,waterY,56);
+  const g=new T.PlaneGeometry(143,64,572,1).rotateX(-Math.PI/2).translate(16.5,waterY,56);
   const p=g.attributes.position,depth=new Float32Array(2*p.count);
   for(let i=0;i<p.count;i++){
-    depth[i*2]=shore(p.getX(i));
+    depth[i*2]=shore(Math.min(p.getX(i),30));
     depth[i*2+1]=farBank(p.getX(i));
   }
   g.setAttribute('coast',new T.BufferAttribute(depth,2));
@@ -298,11 +390,13 @@ void main(){
     fragmentShader:`
 varying vec2 bank;
 varying vec3 wp;
-uniform sampler2D mirrorMap,cloudNoise;
+uniform sampler2D mirrorMap,cloudNoise,uRiverbed;
+uniform float uDaylight;
 uniform mat4 reflection;
 uniform float time,rain,mirrorOn,glow;
 uniform vec3 horizon,lantern,fogTint;
 uniform float fogNear,fogFar;
+${sunShadowGLSL}
 ${rainMist}
 float noiseAt(vec2 p){
   vec2 f=fract(p);
@@ -351,6 +445,9 @@ void main(){
   vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
   float fr=.027+.91*pow(1.-clamp(dot(V,N),0.,1.),4.6);
   vec3 sky=horizon;
+  // Beyond the mirror budget on the trail, the opposite forest occupies
+  // the grazing angles. Keep this fallback darker than the open sky.
+  if(mirrorOn<.5)sky*=mix(vec3(1.),vec3(.15,.22,.26),uSunFade*(1.-smoothstep(.02,.13,V.y)));
   if(mirrorOn>.5){
     vec4 proj=reflection*vec4(wp,1.);
     vec2 st=.5+.5*proj.xy/proj.w;
@@ -358,27 +455,72 @@ void main(){
     // Taper distortion at the frame edge, keeping the reflected trees intact.
     vec2 edge=min(st,1.-st);
     vec2 offset=vec2(dot(slope,side),dot(slope,side.yx*vec2(-1.,1.)))*vec2(.055,.104);
+    offset*=mix(1.,(1.08+.47*smoothstep(9.,30.,dist))*smoothstep(.04,1.9,d),uSunFade);
     vec2 uv=st+offset*smoothstep(vec2(0.),vec2(.023),edge);
+    // At grazing angles sample just inside the reflected bank, away from the clip edge.
+    uv.y-=uSunFade*.009*smoothstep(20.,44.,dist)*(1.-smoothstep(.1,2.4,d));
     sky=texture2D(mirrorMap,clamp(uv,.001,.999)).rgb;
+    // Suppress sky leakage across the shallow, obliquely clipped bank.
+    float edgeShade=uSunFade*smoothstep(30.,42.,dist)*(1.-smoothstep(.1,1.8,d));
+    sky=mix(sky,vec3(.014,.022,.016),edgeShade);
   }
   float light=horizon.b/.77;
   vec3 body=vec3(.003,.017,.021)*light;
-  if(d<10.){
+  // Retain the existing low-light riverbed response for dusk and storms.
+  float lakeDay=(1.-rain)*smoothstep(.45,.85,uDaylight);
+  if(d<10.&&lakeDay<1.){
     vec2 q=p-.12*d*V.xz+.31*slope;
     q+=.12*vec2(noiseAt(q*2.8),noiseAt(q*3.4+5.));
     float rock=.62*pebble(q*3.6)+.38*pebble(q.yx*8.3+.4);
     vec3 gravel=mix(vec3(.004,.008,.007),vec3(.127,.113,.081),rock*rock*(.29+1.28*noiseAt(q*.81)));
     body=mix(body,gravel*light,1.-smoothstep(1.6,10.,d));
   }
+  if(lakeDay>0.){
+    vec3 transmitted=vec3(.006,.018,.029)*light;
+    if(d<13.){
+      vec3 R=refract(-V,normalize(mix(vec3(0.,1.,0.),N,.55)),1./1.333);
+      float waterDepth=.185*d;
+      vec3 bedP=wp+R*(waterDepth/max(.36,-R.y));
+      vec2 q=bedP.xz+.085*slope;
+      q+=.24*vec2(noiseAt(q*.84),noiseAt(q*.75+8.));
+      vec2 rot=mat2(.8,.6,-.6,.8)*q;
+      float lod=max(0.,log2(max(.0001,pixel)*630.));
+      vec3 coarse=textureLod(uRiverbed,q*.77,lod).rgb;
+      vec3 fine=textureLod(uRiverbed,rot*1.67+.36,lod+1.).rgb;
+      float relief=dot(coarse,vec3(.3,.59,.11));
+      float cracks=1.-smoothstep(.016,.11,relief);
+      float cluster=smoothstep(.32,.67,noiseAt(q*.94+.58));
+      vec3 gravel=mix(coarse,fine,max(.64*cracks,cluster))*(.21+.69*smoothstep(.02,.21,relief));
+      gravel*=.52+.64*noiseAt(rot*1.33);
+      float sunVis=sunVisibility(bedP,vec3(0.,1.,0.));
+      float caustic=0.;
+      if(uSunEnabled>.5&&sunVis>.25){
+        float bend=noiseAt(rot*2.4+.22*time)+noiseAt(q*4.6-.16*time);
+        caustic=.108*exp(-17.*abs(bend-1.))*smoothstep(.25,.8,sunVis);
+      }
+      vec3 extinction=mix(vec3(.68,.64,.65),vec3(.39,.79,1.83),uSunFade);
+      vec3 T=exp(-waterDepth*extinction);
+      vec3 direct=(1.+caustic)*sunVis*uSunFade*vec3(.674,.693,.555);
+      vec3 bedLight=gravel*(vec3(.046,.058,.07)*light+direct);
+      transmitted=mix(transmitted,bedLight*T+transmitted*(1.-T),(1.-smoothstep(2.6,10.,d))*(1.-smoothstep(12.,34.,dist)));
+    }
+    body=mix(body,transmitted,lakeDay);
+    float openWater=smoothstep(8.,28.,dist);
+    float reflectionWeight=.043+.14*smoothstep(3.,13.,d)+.56*openWater;
+    fr=mix(fr,max(fr,reflectionWeight),lakeDay);
+    sky*=mix(vec3(1.),vec3(.57,.63,.73),lakeDay*(1.-openWater));
+  }
   float pier=(1.-smoothstep(1.,1.68,abs(p.x-2.)))*(1.-smoothstep(35.,36.,p.y));
   pier=max(pier,(1.-smoothstep(2.7,3.35,abs(p.x-2.)))*(1.-smoothstep(1.95,2.62,abs(p.y-37.))));
-  vec3 col=mix(body*(1.-.58*pier),sky*mix(.54,.94,smoothstep(5.,32.,dist)),fr);
+  vec3 col=mix(body*(1.-mix(.58,.18,uSunFade)*pier),sky*mix(.54,.94,smoothstep(5.,32.,dist)),fr);
   vec3 L=lantern-wp;
   vec3 H=normalize(normalize(L)+V);
   float glint=pow(max(0.,dot(N,H)),610.);
   col+=glow*vec3(1.,.48,.14)*glint*5.5/(1.+dot(L,L))*(1.-pier);
   float haze=smoothstep(fogNear,fogFar,dist);
   vec3 air=mix(col,fogTint,haze);
+  // The reflected camera already integrated fog up to the reflected object.
+  if(mirrorOn>.5)air+=lakeDay*fr*haze*(sky*mix(.54,.94,smoothstep(5.,32.,dist))-fogTint);
   if(rain>.5)air=mix(air,stormAir(col,wp,dist,fogTint*vec3(.73,.77,.79)),mix(.46,1.,smoothstep(18.,fogFar,dist)));
   gl_FragColor=vec4(air,1.);
 }`

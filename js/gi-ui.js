@@ -47,7 +47,7 @@ async function start(){
   }
   $('hour').onchange=e=>{setEnv({hour:+e.target.value});e.target.blur()};
   $('weather').onchange=e=>{setEnv({weather:e.target.value});e.target.blur()};
-  for(const [id,names] of Object.entries(groups))$(id).onchange=e=>names.forEach(n=>toggle(n,e.target.checked));
+  for(const [id,names] of Object.entries(groups))$(id).onchange=e=>{names.forEach(n=>toggle(n,e.target.checked));e.target.blur()};
   if($('sound'))$('sound').onchange=e=>{
     if(allowAudio&&e.target.checked)audio.unlock();
     audio.setMuted(!e.target.checked);
@@ -81,7 +81,7 @@ async function start(){
       glError:gl.getError(),contextLost:gl.isContextLost(),prewarmMs:Object.fromEntries(times).prewarm};
   }
   // Include the rain pass and back-facing props in the initial upload.
-  const saved=env.weather;
+  const saved={...env};
   setEnv({weather:'Rain'});
   await pipeline.prepare();
   // Exercise the oblique reflection and upload the shoreline batches before
@@ -89,13 +89,17 @@ async function start(){
   jump('Dock');
   world.update(performance.now()/1000,toggles);
   pipeline.draw();
+  jump('Porch');
+  setEnv({weather:'Clear',hour:15});
+  pipeline.draw();
+  // The rain pass already populated the dock mirror and all its batches.
+  jump('Dock');
+  pipeline.sunShadow.draw(renderer,camera);
   jump('Kitchen');
-  world.update(performance.now()/1000,toggles);
-  world.model.traverse(o=>{o.frustumCulled=false});
-  pipeline.draw();
-  world.model.traverse(o=>{o.frustumCulled=true});
-  setEnv({weather:saved});
-  pipeline.draw();
+  setEnv(saved);
+  const culled=[];
+  world.model.traverse(o=>{if(o.frustumCulled){culled.push(o);o.frustumCulled=false}});
+  try{pipeline.draw()}finally{for(const o of culled)o.frustumCulled=true}
   const gl=renderer.getContext(), fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   gl.flush();
   while(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)await new Promise(requestAnimationFrame);

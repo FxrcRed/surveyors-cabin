@@ -103,6 +103,7 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt,on
   }
   function enter(){
     active=true;
+    document.activeElement?.blur?.();
     if(!nolock)surface.requestPointerLock()?.catch(()=>{});
   }
   const uiFocused=()=>!!document.activeElement?.closest?.('details,select,input,button');
@@ -116,6 +117,7 @@ export function controls({nodes,model,camera,obstacles},surface,nolock,prompt,on
   addEventListener('keyup',e=>keys.delete(e.code));
   surface.onpointerdown=e=>{
     if(!active)return;
+    document.activeElement?.blur?.();
     if(!nolock&&!document.pointerLockElement){enter();return}
     drag=[e.clientX,e.clientY];
     if(!document.pointerLockElement)surface.setPointerCapture(e.pointerId);
