@@ -7,25 +7,167 @@ import {sunCache} from './gi-sun.js';
 
 function probes(renderer){
   const generator=new T.PMREMGenerator(renderer);
+  // Capture both environments with one temporary program in linear HDR.
+  const material=new T.ShaderMaterial({
+    side:T.BackSide,toneMapped:false,uniforms:{inside:{value:true}},
+    vertexShader:`varying vec3 point;
+      void main(){
+        point=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+      }`,
+    fragmentShader:`uniform bool inside; varying vec3 point;
+      float pool(vec2 p){
+        float r2=dot(p,p);
+        return 2.55*exp(-r2*74.)+.31*exp(-r2*3.);
+      }
+      vec3 room(vec3 p){
+        vec3 warm=vec3(1.,.735,.46);
+        if(p.y>1.14){
+          float beam=smoothstep(.04,.09,abs(fract(p.x*3.2)-.5));
+          vec3 roof=vec3(.057,.030,.016)*(.42+.58*beam);
+          return roof+warm*(pool(p.xz-vec2(.42,-.68))+pool(p.xz+vec2(.52,-.91)));
+        }
+        if(p.y< -1.14){
+          float board=floor(p.z*5.);
+          return vec3(.044,.026,.016)*(.92+.11*sin(board*42.))+
+                 vec3(.14,.043,.007)*exp(-3.*length(p.xz-vec2(1.35,-1.18)));
+        }
+        float along=abs(p.x)>abs(p.z)?p.z:p.x;
+        float course=fract(p.y*4.+.1);
+        float crest=sqrt(max(0.,4.*course*(1.-course)));
+        vec3 logColor=vec3(.132,.071,.034)*(.31+.69*crest)*(.89+.11*sin(along*5.+course));
+        vec3 color=logColor*(.54+.48*smoothstep(-.8,.81,p.y));
+        vec2 hearth=(p.xy-vec2(1.23,-.54))/vec2(.28,.20);
+        if(p.z< -1.79){
+          float d=max(abs(hearth.x),abs(hearth.y));
+          color*=.24+.76*smoothstep(1.2,1.8,d);
+          color+=vec3(2.65,.64,.08)*(1.-smoothstep(.62,1.,d))+
+                 vec3(.32,.083,.017)*exp(-dot(hearth,hearth)*.21);
+        }
+        return color+warm*.21*pool(vec2(along-.58,p.y-.78));
+      }
+      float forest(float a,float y,float count){
+        float k=floor(a*count);
+        float seed=fract(sin(k*78.21)*4631.2);
+        float dist=abs(fract(a*count)-.5);
+        float top=(.13+.21*seed)*(1.-1.45*dist)+.014*sin(y*142.+seed*37.);
+        return 1.-smoothstep(top-.009,top+.009,y);
+      }
+      vec3 nordic(vec3 d){
+        float a=atan(d.z,d.x)/6.2831853+.5;
+        vec3 sky=mix(vec3(.57,.61,.62),vec3(.80,.87,.98),smoothstep(.02,.73,d.y));
+        float haze=1.-smoothstep(.0,.28,abs(d.y));
+        sky+=vec3(.15,.16,.16)*haze;
+        sky=mix(sky,vec3(.15,.21,.21),forest(a+.021,d.y-.08,79.));
+        sky=mix(sky,vec3(.031,.057,.048),forest(a,d.y,58.));
+        return mix(vec3(.034,.031,.023),sky,smoothstep(-.22,-.03,d.y));
+      }
+      void main(){gl_FragColor=vec4(inside?room(point):nordic(normalize(point)),1.);}`
+  });
   function bake(indoor){
     const scene=new T.Scene();
-    const dome=new T.Mesh(new T.SphereGeometry(10,32,16),new T.ShaderMaterial({
-      side:T.BackSide,
-      uniforms:{low:{value:new T.Color(indoor?0x211c18:0x272826)},high:{value:new T.Color(indoor?0x685243:0xe6ebf0)}},
-      vertexShader:`varying float elevation;
-      void main(){elevation=position.y*.1;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader:`uniform vec3 low,high;varying float elevation;
-      void main(){gl_FragColor=vec4(mix(low,high,smoothstep(-.55,.82,elevation)),1.);}`
-    }));
-    scene.add(dome);
+    material.uniforms.inside.value=indoor;
+    const geo=indoor?new T.BoxGeometry(3.6,2.3,3.6):new T.SphereGeometry(10,20,12);
+    scene.add(new T.Mesh(geo,material));
     const result=generator.fromScene(scene,0,.1,25).texture;
-    dome.geometry.dispose();
-    dome.material.dispose();
+    geo.dispose();
     return result;
   }
   const pair=[bake(true),bake(false)];
+  material.dispose();
   generator.dispose();
   return pair;
+}
+
+// Local fire pivot is (1.4, .62, -1.30). The ember tray ends at z=.075
+// and the front of the firebox is z=.093. Keep even swaying tips inside.
+function charcoalBed(){
+  // One draw. Broken, overlapping lumps rise out of a shallow trough.
+  // The first UV coordinate measures burial, the second varies ash by lump.
+  let seed=931;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const xyz=[],uv=[],idx=[];
+  const base=(x,z)=>-.140+.006*Math.cos(x*11)*Math.cos((z+.10)*8);
+  function point(x,y,z,depth,ash){
+    xyz.push(x,y,z);
+    uv.push(depth,ash);
+    return xyz.length/3-1;
+  }
+  for(let j=0;j<=12;j++)for(let i=0;i<=10;i++){
+    const x=(i-5)*.027,z=-.28+.355*j/12;
+    const v=point(x,base(x,z)-rand()*.003,z,1,.25);
+    if(i&&j)idx.push(v-12,v-1,v,v-12,v,v-11);
+  }
+  // Best-candidate scattering breaks up rows while leaving narrow pockets.
+  const centers=[];
+  for(let i=0;i<122;i++){
+    let x,z,best=-1;
+    for(let k=0;k<9;k++){
+      const a=(rand()-.5)*.244,b=.063-rand()*.329;
+      let d=1;
+      for(const [px,pz] of centers)d=Math.min(d,(a-px)**2+(b-pz)**2);
+      if(d>best){best=d;x=a;z=b}
+    }
+    centers.push([x,z]);
+    const y=base(x,z),r=.012+.010*rand(),t=.008+.014*rand();
+    const ash=rand(),sides=5+i%3,rot=rand()*6.28;
+    const apex=point(x+r*(rand()-.5),y+t,z+r*(rand()-.5),0,ash);
+    for(let j=0;j<sides;j++){
+      const a=rot+(j+.38*rand())*6.283/sides;
+      const dx=r*Math.cos(a),dz=r*Math.sin(a)*(.64+.52*rand());
+      const scale=.50+.43*rand();
+      point(x+dx,y-.005,z+dz,1,ash);
+      point(x+dx*scale,y+t*(.34+.53*rand()),z+dz*scale,.04,ash);
+      const l=apex+1+2*j,m=apex+1+2*((j+1)%sides);
+      idx.push(l,l+1,m,m,l+1,m+1,l+1,apex,m+1);
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);
+  return g;
+}
+
+function flameTongues(){
+  const xyz=[],uv=[],phase=[],indices=[];
+  // Root X/Z, base Y, length, half width, yaw and bend.
+  const tongues=[
+    [-.067,-.118,-.12,.175,.043,.56,.039],
+    [ .040,-.145,-.12,.254,.059,-.18,-.045],
+    [-.012,-.086,-.067,.202,.038,1.16,.032],
+    [ .073,-.055,-.117,.148,.041,.22,-.017],
+    [-.072,-.018,-.118,.222,.049,-1.64,.041],
+    [ .004,-.006,-.115,.122,.052,-.29,-.026]
+  ];
+  const rows=14,cols=4;
+  tongues.forEach(([x,z,y,height,width,yaw,bend],i)=>{
+    const seed=i*2.39996;
+    for(let j=0;j<=rows;j++){
+      const h=j/rows,angle=yaw+.31*h*Math.sin(seed+2.3*h);
+      const ca=Math.cos(angle),sa=Math.sin(angle);
+      for(let k=0;k<=cols;k++){
+        const u=k*2/cols-1;
+        const span=width*(1-.94*h**(1.1+.55*Math.cos(seed)))*(.91+.15*Math.sin(8*h+seed));
+        const radial=span*u,curve=span*(.32*u*u-.14);
+        const drift=bend*h+.018*Math.sin(seed+6*h)*h;
+        const idx=phase.length;
+        xyz.push(x+drift+ca*radial-sa*curve,y+height*h,
+                 z+sa*radial+ca*curve+.013*Math.sin(seed+4*h)*h);
+        uv.push(u,h);
+        phase.push(seed);
+        if(j&&k)indices.push(idx-cols-2,idx-cols-1,idx,idx-cols-2,idx,idx-1);
+      }
+    }
+  });
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setAttribute('phase',new T.Float32BufferAttribute(phase,1));
+  g.setIndex(indices);
+  g.computeBoundingSphere();
+  g.boundingSphere.radius+=.043;
+  return g;
 }
 
 // The voxel-remeshed fold has two material IDs. Match the shared edge
@@ -42,7 +184,7 @@ function softenFold(interior){
   const seam=new Set(keys[0].filter(key=>lining.has(key)));
   for(const [side,g] of fabrics.entries()){
     const color=new Float32Array(keys[side].length*3).fill(1);
-    const tint=side?[.47,.60,.52]:[1.87,1.49,1.74];
+    const tint=side?[.42,.45,.33]:[2.14,2.02,2.76];
     keys[side].forEach((key,i)=>{if(seam.has(key))color.set(tint,3*i)});
     g.setAttribute('color',new T.BufferAttribute(color,3));
   }
@@ -72,7 +214,7 @@ export async function load(renderer,mark,progress){
     }
     return texture;
   }));
-  const dockMaps=Promise.all(['planks','boulder'].flatMap(name=>['diff','nor','rough'].map(async channel=>{
+  const dockMaps=Promise.all(['planks','boulder','boat'].flatMap(name=>['diff','nor','rough'].map(async channel=>{
     const t=await new T.TextureLoader().loadAsync('./textures/dock/'+name+'_'+channel+'.jpg');
     if(channel==='diff')t.colorSpace=T.SRGBColorSpace;
     t.wrapS=t.wrapT=T.RepeatWrapping;
@@ -155,24 +297,26 @@ export async function load(renderer,mark,progress){
       }
       if(node.name.startsWith('stove_fire')&&mesh.material.name==='GI_flame'){
         const tongue=node.name==='stove_fire';
-        if(tongue){
-          // Three depth-separated curtains above the coals. Alpha falls
-          // continuously to zero at each boundary and at the moving tips.
-          const vertices=[];
-          for(const z of [-.14,-.069,.003]){
-            for(const [x,y] of [[-1,0],[1,0],[1,1],[-1,0],[1,1],[-1,1]])
-              vertices.push(x*.13,-.129+.272*y,z);
-          }
-          mesh.geometry.dispose();
-          mesh.geometry=new T.BufferGeometry();
-          mesh.geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-        }
+        mesh.geometry.dispose();
+        mesh.geometry=tongue?flameTongues():charcoalBed();
         mesh.material=new T.ShaderMaterial({
           uniforms:{time:clock,burn},transparent:tongue,depthWrite:!tongue,
           side:T.DoubleSide,forceSinglePass:true,
-          vertexShader:`varying vec3 p;
-          void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+          vertexShader:`uniform float time;
+          varying vec3 p;
+          ${tongue?'attribute float phase;':'varying vec2 coal;'}
+          void main(){
+            vec3 q=position;
+            ${tongue?`
+              float h=uv.y;
+              float wave=phase+7.8*h-time*(6.3+1.8*sin(phase));
+              q.xz+=h*vec2(.014*sin(wave)+.006*sin(1.73*wave),.009*cos(wave*.81));
+              q.y+=h*h*(.018*sin(phase*1.37+time*7.7)+.011*cos(wave*.68));
+              p=vec3(uv,phase);`:'p=position;coal=uv;'}
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
+          }`,
           fragmentShader:`uniform float time,burn;varying vec3 p;
+          ${tongue?'':'varying vec2 coal;'}
           float hash(vec2 v){return fract(sin(dot(v,vec2(41.27,73.54)))*12457.71);}
           float noise(vec2 v){
             vec2 i=floor(v),f=fract(v); f=f*f*(3.-2.*f);
@@ -180,19 +324,36 @@ export async function load(renderer,mark,progress){
           }
           void main(){
             ${tongue?`
-            float h=clamp((p.y+.129)/.272,0.,1.);
-            vec2 uv=vec2(p.x*24.+p.z*16.,h*1.65-time*1.88);
-            uv.x+=h*(noise(uv*1.3)-.5)*1.36;
-            float plume=noise(uv)+.33*noise(uv*2.4)+.13*noise(uv*5.2);
-            plume*=.78+.22*sin(uv.x*6.+noise(uv*1.7)*3.);
-            float density=smoothstep(.10,.57,plume-h*.87+.08);
-            density*=(1.-smoothstep(.075,.128,abs(p.x)))*(1.-smoothstep(.57,.99,h))*smoothstep(0.,.08,h);
-            gl_FragColor=vec4(mix(vec3(.67,.043,.002),vec3(2.07,.54,.078),density*(1.-h*.42))*burn,density*.64);
+            float h=p.y;
+            vec2 flow=vec2(p.x*1.2+p.z,4.6*h-time*(1.96+.43*sin(p.z)));
+            float swirl=noise(flow)+.39*noise(flow*2.4+2.2)-.695;
+            float axis=abs(p.x+(.29+.71*h)*swirl);
+            float tip=.78+.19*noise(vec2(p.z,time*2.1))+.11*swirl;
+            float fade=(1.-smoothstep(.62,.99,abs(p.x)))*(1.-smoothstep(tip-.27,tip,h));
+            float outer=(1.-smoothstep(.12,.91,axis))*fade*smoothstep(0.,.15,h);
+            float core=(1.-smoothstep(.03,.43,axis))*(1.-smoothstep(.22,.62,h-.14*swirl));
+            vec3 fire=mix(vec3(.56,.026,.001),vec3(1.62,.25,.006),outer);
+            fire=mix(fire,vec3(2.25,.86,.038),core);
+            float alpha=outer*(.49+.12*cos(p.z)+.18*core+.11*swirl);
+            gl_FragColor=vec4(fire*burn,alpha);
             `:`
-            vec2 uv=p.xz*58.+p.y*17.;
-            float coal=noise(uv)+.42*noise(uv*3.);
-            float heat=smoothstep(.42,1.11,coal+.09*sin(time*3.+uv.y));
-            gl_FragColor=vec4(vec3(.008)+vec3(1.85,.16,.008)*heat*heat*burn,1.);
+            vec2 q=p.xz+vec2(.33,-.51)*p.y;
+            float grit=noise(q*460.);
+            float dust=noise(q*116.)+.29*grit;
+            vec3 face=normalize(cross(dFdx(p),dFdy(p)));
+            float ash=smoothstep(.61,1.29,dust+.33*coal.y)*max(0.,face.y);
+            vec3 charred=mix(vec3(.004,.003,.0025),vec3(.039,.034,.03),ash)*(.48+.92*grit);
+            // No light on the crest or lip. Isolated hot seams die out in cool ash.
+            float rim=min(min(.135-abs(p.x),.075-p.z),p.z+.28);
+            float buried=smoothstep(.215,.78,coal.x)*smoothstep(.009,.029,rim);
+            float draft=smoothstep(-.09,.021,p.z);
+            float heat=noise(q*39.)+.23*dust+.12*draft+.045*sin(time*2.6+q.x*87.);
+            float seam=abs(noise(q*vec2(83.,153.))+.13*grit-.54);
+            float crack=(1.-smoothstep(.012,.068,seam))*smoothstep(.41,.62,heat);
+            float pocket=smoothstep(.43,.99,heat)*(.42+.49*dust);
+            float live=buried*min(1.,max(crack,pocket));
+            vec3 glow=mix(vec3(.28,.002,.0005),vec3(1.47,.148,.005),live*live*live);
+            gl_FragColor=vec4(charred+burn*live*glow,1.);
             `}
           }`
         });
@@ -200,14 +361,10 @@ export async function load(renderer,mark,progress){
       }
       const mat=bindGI(mesh,giAtlas,u,maps,ext,node===door);
       if(node.name==='interior'&&/^GI_(quilt_olive|linen_cream)$/.test(mat.name))mat.vertexColors=true;
-      if(node.name==='stove_firebox'&&mat.name==='GI_log'){
-        mat.color.multiplyScalar(.16);
-        mat.emissive.setRGB(.12,.022,.006);
-        glows.push([mat,'stove_fire',.62]);
-      }
       if(node.name==='loft_ladder'&&mat.name==='GI_oak')mat.color.multiplyScalar(.62);
       mat.envMap=ext?cool:warm;
-      materials.push([mat,ext]);
+      const steelBoost=mat.name==='GI_steel_bright'?2.0:mat.name==='GI_steel'?.9:0;
+      materials.push([mat,ext,steelBoost]);
       if(lamps.includes(node)&&/glass|bulb|flame/.test(mat.name)){
         mat.emissive.setRGB(...(node.name==='entry_porch_lamp'?[1,.53,.19]:[1,.86,.68]));
         if(node.name==='wall_lamp'){
@@ -222,6 +379,7 @@ export async function load(renderer,mark,progress){
   }
   const mist=lampMist(scene,lamps,haloMap);
   const smoke=chimneySmoke(scene);
+  const bathroomMirror=bathMirror(scene);
   const point=(hex,x,y,z,r)=>{
     const light=new T.PointLight(hex,0,r);
     light.position.set(x,y,z);
@@ -286,10 +444,8 @@ export async function load(renderer,mark,progress){
     u.uW_upper.value=2.86*b;
     for(const [mat,name,strength] of glows)mat.emissiveIntensity=strength*k(name);
     flame.visible=heat>.001;
-    flame.scale.y=flicker;
-    flame.position.y=.62+.10*(flicker-1);
-    flame.rotation.z=.025*Math.sin(11*t);
-    burn.value=heat;
+    // Roots stay planted while the six tips flutter independently.
+    burn.value=k('stove_fire')*(1+.42*(flicker-1));
     u.uStoveOpen.value=.5+nodes.get('stove_door').rotation.y/(Math.PI/2);
     u.uFirePower.value=fire.intensity=.074*heat;
     fill.intensity=ground*.14;
@@ -333,7 +489,11 @@ export async function load(renderer,mark,progress){
     sky.intensity*=1-dryDay*(clear?.60:.28);
     u.uSunGain.value=1+dryDay*(clear?.69:-.76);
     const ibl=level*.56*(1-.35*nightClear);
-    for(const [mat,ext] of materials)mat.envMapIntensity=ext?ibl:.095*level+.057*(ground+loft);
+    // A static highlight must go dark in an unlit, sealed room.
+    const steelLift=Math.min(1,ground+loft);
+    const indoorIbl=.095*level*Math.max(u.uOpen.value,steelLift)+.057*(ground+loft);
+    for(const [mat,ext,steelBoost] of materials)mat.envMapIntensity=ext?ibl:indoorIbl*(1+steelBoost*steelLift);
+    bathroomMirror.light(k('ceiling_light_toilet')+.45*k('ceiling_light_entry')+.18*level);
     const twilight=1-Math.abs(2*daylight-1);
     scene.background.setRGB(.47+.34*twilight,.64-.05*twilight,.83-.27*twilight).multiplyScalar(level);
     if(clear)scene.background.setRGB(.43,.62,.84).multiplyScalar(level).lerp(eveningHaze,dusk).lerp(nightHaze,nightClear);
@@ -375,7 +535,7 @@ export async function load(renderer,mark,progress){
     if(o.geometry.boundingBox.min.y>=2.26&&!/deck|log|iron/.test(o.material.name))upstairs.push(o);
   });
   for(const [id,o] of nodes)if(/^(loft_cabinet|bedside_drawer|ceiling_light_loft)/.test(id))upstairs.push(o);
-  const pipeline=optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,u.uOutGrade,[...ground,...dock,...atlases]);
+  const pipeline=optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sunShadow,u.uOutGrade,[...ground,...dock,...atlases]);
   pipeline.foldVertices=foldVertices;
   mark('materials');
   progress(91);
@@ -384,7 +544,7 @@ export async function load(renderer,mark,progress){
 
 // Linear scene and separable half-size highlight blur. Only the final pass
 // runs the display transform, so intensity above white survives extraction.
-function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrade,uploads){
+function optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sunShadow,uOutGrade,uploads){
   const target=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer});
   const hdr=target(true), horizontal=target(), vertical=target();
   let hdrSamples=0;
@@ -401,10 +561,10 @@ function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrad
   const quad=new T.BufferGeometry();
   quad.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
   const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const step={value:new T.Vector2()};
-  function pass(source,body){
+  const step={value:new T.Vector2()}, stepX={value:new T.Vector2()}, stepY={value:new T.Vector2()};
+  function pass(source,body,extra={}){
     const mat=new T.ShaderMaterial({
-      uniforms:{source:{value:source.texture},glow:{value:vertical.texture},pixel:step},
+      uniforms:{source:{value:source.texture},glow:{value:vertical.texture},pixel:step,...extra},
       vertexShader:`varying vec2 st;
       void main(){st=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`,
       fragmentShader:`varying vec2 st;
@@ -418,20 +578,22 @@ function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrad
     return mesh;
   }
   const blur=`
+    uniform vec2 axis;
+    uniform float extract;
     vec3 tap(float offset){
       vec3 c=texture2D(source,st+axis*offset).rgb;
-#ifdef EXTRACT
-      float peak=max(c.r,max(c.g,c.b));
-      c*=max(0.,peak-1.35)/max(.001,peak);
-#endif
+      if(extract>.5){
+        float peak=max(c.r,max(c.g,c.b));
+        c*=max(0.,peak-1.35)/max(.001,peak);
+      }
       return c;
     }
     void main(){
       vec3 b=.227027*tap(0.)+.316216*(tap(1.385)+tap(-1.385))+.07027*(tap(3.231)+tap(-3.231));
       gl_FragColor=vec4(b,1.);
     }`;
-  const x=pass(hdr,'#define EXTRACT\n#define axis vec2(pixel.x,0.)\n'+blur);
-  const y=pass(horizontal,'#define axis vec2(0.,pixel.y)\n'+blur);
+  const x=pass(hdr,blur,{axis:stepX,extract:{value:1}});
+  const y=pass(horizontal,blur,{axis:stepY,extract:{value:0}});
   const final=pass(hdr,`
     uniform float uOutGrade;
     void main(){
@@ -472,6 +634,8 @@ function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrad
     horizontal.setSize(Math.ceil(w/2),Math.ceil(h/2));
     vertical.setSize(horizontal.width,horizontal.height);
     step.value.set(2.7/w,2.7/h);
+    stepX.value.set(2.7/w,0);
+    stepY.value.set(0,2.7/h);
   }
   resize();
   renderer.info.autoReset=false;
@@ -498,6 +662,7 @@ function optics(renderer,scene,camera,outside,upstairs,shadow,sunShadow,uOutGrad
     shadow.draw(renderer);
     sunShadow.draw(renderer,camera);
     outside.reflect(renderer,camera);
+    bathroomMirror.reflect(renderer,camera,!outdoors);
     renderer.setRenderTarget(hdr);
     renderer.render(scene,camera);
     this.post();
@@ -573,6 +738,132 @@ function chimneySmoke(scene){
       const envAlpha=Math.sin(Math.min(1,age*5.5)*Math.PI*.5)*Math.pow(1-age,1.35);
       p.mat.color.copy(tint);
       p.mat.opacity=Math.min(1,heat)*.22*envAlpha*(wet?.78:1);
+    }
+  };
+}
+
+function bathMirror(scene){
+  // Exact wash_mirror_glass front plane z=1.60501, center (-0.850, 1.7725), rx=0.128, ry=0.2005;
+  // placed 1.4 mm proud toward -Z inside the wooden frame rebate (front z=1.60001, inner rx=0.126, ry=0.1985).
+  const mx=-.850, my=1.7725, mz=1.6036, rx=.1270, ry=.1995, segs=64;
+  const pos=[0,0,0], oval=[0,0], idx=[];
+  for(let i=0;i<=segs;i++){
+    const a=i*Math.PI*2/segs, c=Math.cos(a), s=Math.sin(a);
+    pos.push(rx*c,ry*s,0);
+    oval.push(c,s);
+    // Reversed winding so front face normal points -Z into the bathroom.
+    if(i>0)idx.push(0,i+1,i);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(oval,2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  const target=new T.WebGLRenderTarget(512,768,{
+    type:T.HalfFloatType,minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false
+  });
+  const mirrorVP=new T.Matrix4();
+  const mirrorOn={value:0}, mirrorLight={value:0};
+  const mat=new T.ShaderMaterial({
+    side:T.FrontSide,toneMapped:false,
+    uniforms:{
+      tMirror:{value:target.texture},
+      uMirrorVP:{value:mirrorVP},
+      uMirrorOn:mirrorOn,
+      uMirrorLight:mirrorLight,
+      uLampPos:{value:new T.Vector3(-1.155,2.05,1.236)}
+    },
+    vertexShader:`varying vec3 vWorldPos;
+    varying vec2 vOval;
+    void main(){
+      vOval=uv;
+      vec4 wp=modelMatrix*vec4(position,1.);
+      vWorldPos=wp.xyz;
+      gl_Position=projectionMatrix*viewMatrix*wp;
+    }`,
+    fragmentShader:`uniform sampler2D tMirror;
+    uniform mat4 uMirrorVP;
+    uniform float uMirrorOn,uMirrorLight;
+    uniform vec3 uLampPos;
+    varying vec3 vWorldPos;
+    varying vec2 vOval;
+    void main(){
+      vec3 N=vec3(0.,0.,-1.);
+      vec3 V=normalize(cameraPosition-vWorldPos);
+      float ndv=clamp(dot(N,V),0.,1.);
+      float fres=pow(1.-ndv,5.);
+      vec4 clip=uMirrorVP*vec4(vWorldPos,1.);
+      vec2 st=clamp(clip.xy/max(clip.w,.0001)*.5+.5,vec2(.002),vec2(.998));
+      vec3 refl=mix(vec3(.028,.026,.024)*(.35+uMirrorLight),texture2D(tMirror,st).rgb,uMirrorOn);
+      float r=length(vOval);
+      // Antique silvered mirror glass: cool-green soda-lime tint, Fresnel reflectivity,
+      // soft rebate vignette inside the oval wooden frame, and subtle ceiling-lamp sheen.
+      float edgeAO=1.-.24*smoothstep(.88,.995,r);
+      float patina=smoothstep(.88,.995,r);
+      vec3 silver=mix(vec3(.98,1.,.995),vec3(.81,.86,.83),patina*.45);
+      vec3 col=refl*silver*mix(.98,1.,fres)*edgeAO;
+      vec3 L=normalize(uLampPos-vWorldPos);
+      vec3 H=normalize(L+V);
+      float spec=pow(max(0.,dot(N,H)),64.)*.09*uMirrorLight;
+      float bevel=smoothstep(.954,.978,r)*(1.-smoothstep(.978,.999,r));
+      col+=vec3(.042,.047,.051)*bevel*uMirrorLight*(.56+.44*vOval.y);
+      col+=vec3(1.,.90,.76)*spec*(.45+.55*fres);
+      col+=vec3(.0045,.0042,.0038)*(.35+uMirrorLight)*(.35+fres)*edgeAO;
+      gl_FragColor=vec4(col,1.);
+    }`
+  });
+  const mesh=new T.Mesh(geo,mat);
+  mesh.name='bath_mirror_planar';
+  mesh.position.set(mx,my,mz);
+  scene.add(mesh);
+  const eye=new T.PerspectiveCamera(), direction=new T.Vector3(), up=new T.Vector3();
+  const clip=new T.Plane(), plane=new T.Vector4(), q=new T.Vector4();
+  const frustum=new T.Frustum(), vp=new T.Matrix4();
+  const sphere=new T.Sphere(new T.Vector3(mx,my,mz),.24);
+  return {
+    light(v){mirrorLight.value=v},
+    reflect(renderer,camera,indoors){
+      camera.updateMatrixWorld();
+      const p=camera.position;
+      let active=indoors&&p.z<mz-.02&&Math.hypot(p.x-mx,p.z-mz)<2.8&&p.y<2.35;
+      if(active){
+        frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        active=frustum.intersectsSphere(sphere);
+      }
+      mirrorOn.value=+active;
+      if(!active)return;
+      eye.copy(camera);
+      eye.position.set(p.x,p.y,2*mz-p.z);
+      camera.getWorldDirection(direction);
+      direction.z*=-1;
+      up.set(0,1,0).applyQuaternion(camera.quaternion);
+      up.z*=-1;
+      eye.up.copy(up);
+      eye.lookAt(direction.add(eye.position));
+      eye.updateMatrixWorld();
+      // Oblique near plane at z <= mz - 0.001 clips backing glass, tank, and wall logs behind the mirror.
+      clip.normal.set(0,0,-1);
+      clip.constant=mz-.001;
+      clip.applyMatrix4(eye.matrixWorldInverse);
+      plane.set(clip.normal.x,clip.normal.y,clip.normal.z,clip.constant);
+      const m=eye.projectionMatrix.elements;
+      q.set((Math.sign(plane.x)+m[8])/m[0],(Math.sign(plane.y)+m[9])/m[5],-1,(1+m[10])/m[14]);
+      const d=plane.dot(q);
+      if(Math.abs(d)>1e-6){
+        plane.multiplyScalar(2/d);
+        m[2]=plane.x;m[6]=plane.y;m[10]=plane.z+1;m[14]=plane.w;
+      }
+      eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+      mirrorVP.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
+      const prev=renderer.getRenderTarget();
+      mesh.visible=false;
+      try{
+        renderer.setRenderTarget(target);
+        renderer.render(scene,eye);
+      }finally{
+        mesh.visible=true;
+        renderer.setRenderTarget(prev);
+      }
     }
   };
 }

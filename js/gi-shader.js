@@ -45,7 +45,7 @@ uniform float uPorch,uEntry,uOpen;
 uniform vec3 uLantern;
 uniform samplerCube uDistance;
 float visibleTap(vec3 ray,float r){
-  return smoothstep(r-.018,r-.003,textureCube(uDistance,ray).r*9.);
+  return smoothstep(r-.029,r-.003,textureCube(uDistance,ray).r*9.);
 }
 float visibility(vec3 p,vec3 n){
   vec3 ray=p-uLantern;
@@ -54,7 +54,7 @@ float visibility(vec3 p,vec3 n){
   r=length(ray);
   vec3 a=normalize(cross(ray,abs(ray.y)<.9*r?vec3(0,1,0):vec3(1,0,0)));
   vec3 b=cross(ray/r,a);
-  a*=.006*r;b*=.006*r;
+  a*=.011*r;b*=.011*r;
   return .2*(visibleTap(ray,r)+visibleTap(ray+a,r)+visibleTap(ray-a,r)+visibleTap(ray+b,r)+visibleTap(ray-b,r));
 }
 // Intersect the segment from source to receiver with a rotating vertical leaf.
@@ -85,10 +85,11 @@ export function porchDirect(p){
   if(uPorch>0.){
     vec3 ray=uLantern-${p};
     float r2=dot(ray,ray);
+    float exposure=visibility(${p},inverseTransformDirection(normalize(vNormal),viewMatrix));
     if(r2<49.){
       IncidentLight lamp;
       lamp.direction=mat3(viewMatrix)*normalize(ray);
-      lamp.color=vec3(1.,.48,.19)*uPorch*visibility(${p},inverseTransformDirection(normalize(vNormal),viewMatrix))
+      lamp.color=vec3(1.,.48,.19)*uPorch*exposure
         *7.6*(1.-smoothstep(16.,49.,r2))/(.24+r2);
       lamp.visible=true;
       RE_Direct(lamp,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
@@ -131,10 +132,18 @@ uniform float uClear,uDaylight,nightClear;
 uniform vec3 sunDir;
 uniform vec3 uSkyTint;
 uniform vec4 uLamps[10];
-uniform float uDeck,uEnamel,uCloth,uRoof,uShell,uDoor,uWall,uIron,uStone,uQuilt,uSteel;
+uniform float uEnamel,uCloth,uRoof,uShell,uDoor,uWall,uIron,uStone,uQuilt,uSteel,uTowel,uMatte,uWood;
 uniform vec3 uDoorNormal;
-uniform float uLog,uEnd;
-uniform sampler2D uWoodScan;
+uniform float uLog,uEnd,uFuel,uNavy,uTail;
+float grainNoise(vec3 p){
+  vec3 q=fract(p*vec3(.1031,.1030,.0973));
+  q+=dot(q,q.yxz+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+float mottle3(vec3 p){
+  vec3 q=p+sin(p.yzx*1.17+vec3(1.3,2.7,4.1))*.62;
+  return clamp(.5+.36*sin(q.x)*cos(q.y)*cos(q.z*.83)+.18*sin(q.x*1.9-q.y*1.4+q.z*1.7),0.,1.);
+}
 uniform vec3 uFirePos,uFireColor;
 uniform float uFireRange;
 uniform float uStoveOpen,uFirePower;
@@ -188,10 +197,10 @@ if(uShell>.5){${porchDirect('vGiWorld')}}
 vec2 nearby;
 vec2 weights=localWeights(vGiWorld,nearby)*vec2(uW_ground,uW_upper);
 vec3 sky=uSkyTint*uW_sky*mix(uOpen,1.,uShell);
-// Keep dry daytime and dusk shell logs anchored to the moody northern palette
-// without affecting rain, night Overcast porch diff (uW_sky~0.223), or indoor bounce.
-sky*=mix(1.,.27-.07*uClear,dryDayShell);
-sky*=skyAO*mix(1.,mix(.62,.27,uClear),exteriorDay);
+// Keep a single daylight exposure for the log shell. Contact shadow
+// already lives in COLOR_0 and the baked irradiance.
+float shellExposure=mix(1.,.27-.07*uClear,dryDayShell)*mix(1.,mix(.62,.27,uClear),exteriorDay);
+sky*=skyAO*mix(shellExposure,mix(1.,.245-.075*uClear,dryDayShell),uLog);
 if(uShell>.5){
   sky*=mix(vec3(1.),vec3(.54,.64,.8),nightClear);
   // Cool the sky-lit side of the timbers without tinting local lamp spill.
@@ -201,11 +210,13 @@ if(uShell>.5){
 #ifdef GI_STATIC
   // The inner log/deck draw also contains exposed tails beyond the cabin.
   float tails=(1.-uShell)*smoothstep(1.78,1.9,max(abs(vGiWorld.x),abs(vGiWorld.z)));
+  vec3 giUpper=weights.y*decodeGI(uLmUpper,uRanges.w);
   vec3 gi=sky*mix(6.,1.,uShell)*decodeGI(uLmSky,uRanges.x)
     +fireGate*uW_fire*(1.-.48*smoothstep(.64,1.48,vGiWorld.y))*decodeGI(uLmFire,uRanges.y)
     +weights.x*decodeGI(uLmGround,uRanges.z)
-    +weights.y*decodeGI(uLmUpper,uRanges.w);
+    +giUpper;
   gi*=1.-tails*.92;
+  giUpper*=1.-tails*.92;
   // Preserve some bounced light in narrow recesses below the atlas resolution.
   float story=smoothstep(2.23,2.38,vGiWorld.y);
   float spill=mix(nearby.x*uW_ground,nearby.y*uW_upper,story);
@@ -218,10 +229,12 @@ if(uShell>.5){
   float heightAO=.50+.50*smoothstep(.25,1.85,vGiWorld.y);
   float cornerAO=1.-.46*smoothstep(1.0,1.65,max(abs(vGiWorld.x),abs(vGiWorld.z)));
   float liveAO=mix(heightAO*cornerAO,1.,outside);
+  float liveScale=liveAO*(.72+.28*max(0.,inverseTransformDirection(normal,viewMatrix).y));
   vec3 gi=mix(sky*vec3(1.,.92,.84)*(.012+.12/(1.+entry*entry*3.)),uSkyTint*uW_sky*.46,outside);
+  vec3 giUpper=vec3(1.,.9,.78)*weights.y*.095*loft*(1.-uShell)*liveScale;
   gi+=vec3(1.,.9,.78)*mix(weights.x*.075,weights.y*.095,max(loft,outside));
   gi+=vec3(1.,.27,.055)*fireGate*uW_fire*.041/(.16+hearth*hearth)*(1.-loft);
-  gi*=liveAO*(.72+.28*max(0.,inverseTransformDirection(normal,viewMatrix).y));
+  gi*=liveScale;
 #endif
 vec3 wn=inverseTransformDirection(normal,viewMatrix);
 if(uDoor>.5)gi=gi*.58+uWet*vec3(.061,.048,.04)*(.6-.38*wn.x);
@@ -233,6 +246,10 @@ gi+=vec3(1.,.83,.69)*.00125*(1.-uShell)*step(max(abs(vGiWorld.x),abs(vGiWorld.z)
 gi*=1.+uWall*(1.-uShell)*.56/(1.+dot(vGiWorld-vec3(-1.38,1.7,-.60),vGiWorld-vec3(-1.38,1.7,-.60))*3.);
 float lum=dot(gi,vec3(.3,.59,.11));
 vec3 adapted=mix(gi,vec3(lum),.32*(1.-uShell))*( .95+.65/(.098+sqrt(lum)));
+// Preserve warm Edison tungsten color temperature on indoor loft lamps instead of
+// encoding orange-brown multipliers into linen albedo.
+float upperShare=(1.-uShell)*clamp(dot(giUpper,vec3(.3,.59,.11))/max(.0001,lum),0.,1.);
+adapted*=mix(vec3(1.),vec3(1.14,.86,.45),upperShare);
 if(uCloth>.5){
   // Thin cloth transmits broad doorway light, avoiding noisy per-texel leaks.
   vec3 fabricLight=sky*vec3(.12,.11,.10)+vec3(1.,.88,.73)*(nearby.x*uW_ground)*.04;
@@ -255,6 +272,72 @@ if(uEnamel>.5){
     float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
     reflectedLight.indirectSpecular+=adapted*vec3(.061,.056,.05)*(.61+rim);
   }
+  if(uSteel>.5||uNavy>.5){
+    float bright=step(1.5,uSteel);
+    vec3 V=normalize(cameraPosition-vGiWorld);
+    vec3 N=normalize(wn);
+    float NdotV=clamp(dot(N,V),.001,1.);
+    vec3 F0=min(vec3(.86),mix(vec3(.34,.35,.37)*steelPatina,vec3(.76,.78,.80),bright));
+    if(uNavy>.5){
+      F0=vec3(.045);
+      float rim=pow(1.-NdotV,3.);
+      reflectedLight.indirectSpecular+=adapted*vec3(.095,.136,.19)*rim;
+    }
+    vec3 F=F0+(vec3(1.)-F0)*pow(1.-NdotV,5.);
+    // The PMREM carries directional reflections. Keep only the local
+    // GI-gated lamp glints for highlights that switch with each fixture.
+    if(uShell<.5 && lum>.0005){
+      float rough=max(.11,roughnessFactor);
+      vec3 T=normalize(cross(abs(N.y)<.92?vec3(0.,1.,0.):vec3(1.,0.,0.),N));
+      vec3 B=cross(N,T);
+      float ax=rough*mix(1.45,.78,uNavy), ay=rough*mix(.72,.78,uNavy);
+      float loftMask=smoothstep(2.15,2.40,vGiWorld.y);
+      bool inToilet=vGiWorld.y<2.25&&vGiWorld.x<-.56&&vGiWorld.z>.78;
+      vec3 lampSpec=vec3(0.);
+      for(int i=0;i<10;i++){
+        if(uLamps[i].z>2.)continue;
+        bool lampInToilet=uLamps[i].y<2.25&&uLamps[i].x<-.56&&uLamps[i].z>.78;
+        if(inToilet!=lampInToilet)continue;
+        float pw=uLamps[i].w*(i<7?uW_ground:uW_upper);
+        float sameStory=i<7?(1.-loftMask):loftMask;
+        if(pw*sameStory<=.001)continue;
+        vec3 Lvec=uLamps[i].xyz-vGiWorld;
+        float d2=dot(Lvec,Lvec);
+        if(d2>14.)continue;
+        vec3 L=Lvec*inversesqrt(d2);
+        float NdotL=max(0.,dot(N,L));
+        if(NdotL<=0.)continue;
+        vec3 H=normalize(L+V);
+        float NdotH=max(0.,dot(N,H));
+        float ht=dot(H,T), hb=dot(H,B);
+        float denom=(ht*ht)/(ax*ax)+(hb*hb)/(ay*ay)+NdotH*NdotH;
+        float D=min(14.,1./max(.04,3.14159*ax*ay*denom*denom));
+        lampSpec+=vec3(1.,.86,.70)*D*NdotL*pw*sameStory/(.35+d2*1.6);
+      }
+      // Gate directional lamp glint by actual local GI so shadowed/closed surfaces never leak glare.
+      float vis=smoothstep(.001,.035,lum);
+      reflectedLight.directSpecular+=lampSpec*F*vis*mix(mix(.14,.18,bright),.53,uNavy);
+    }
+  }
+  if(uTowel>.5){
+    // Soft grazing cotton/linen fiber scatter along folded towel silhouettes.
+    float ndvT=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+    float fuzz=pow(max(0.,1.-ndvT),3.2);
+    vec3 sheenCol=mix(material.diffuseColor,vec3(1.,.96,.90),.42);
+    reflectedLight.indirectDiffuse+=adapted*sheenCol*fuzz*.26;
+    reflectedLight.indirectSpecular*=.32;
+  }
+  if(uMatte>.5){
+    // Keep straw, wool fringes, toilet paper, and soap strictly natural matte with no plastic gloss.
+    reflectedLight.indirectSpecular*=.22;
+    reflectedLight.directSpecular*=.28;
+  }
+  if(uWood>.5){
+    // Subtle color-neutral oiled-timber edge catch on interior furniture and boards.
+    float ndvW=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+    float edgeSheen=pow(max(0.,1.-ndvW),4.)*max(0.,1.-roughnessFactor);
+    reflectedLight.indirectSpecular+=adapted*vec3(.055,.052,.048)*edgeSheen;
+  }
   reflectedLight.indirectDiffuse+=adapted*material.diffuseColor;
 `;
 
@@ -268,7 +351,11 @@ export function bindGI(mesh,atlas,uniforms,maps,exterior,door) {
     mat.map.anisotropy=8;
   }
   if(mat.normalMap){
-    const strength=({GI_oak:.48,GI_end:.50,GI_deck:.62,GI_boards:.70,GI_floor:.70,GI_log:.84,GI_roof:.76,GI_stone:.78,GI_iron:.55})[mat.name]
+    const strength=({
+      GI_oak:.58,GI_end:.58,GI_stump_top:.60,GI_deck:.62,GI_boards:.76,GI_floor:.70,
+      GI_log:.84,GI_stump_bark:.86,GI_bark:.86,GI_roof:.76,GI_stone:.86,GI_iron:.55,
+      GI_steel:.42,GI_steel_bright:.25,GI_straw:.68,GI_paper_soap:.28
+    })[mat.name]
       ??(/left|right|towel|rug|fabric|pillow|quilt|linen|blanket|sheet/.test(mat.name)?.48:.82);
     mat.normalScale.set(strength,Math.sign(mat.normalScale.y||1)*strength);
     mat.normalMap.anisotropy=4;
@@ -276,20 +363,27 @@ export function bindGI(mesh,atlas,uniforms,maps,exterior,door) {
   if(mat.name==='GI_door')mat.color.multiply(new T.Color(1.49,1.39,1.28));
   if(/^GI_(left|right)$/.test(mat.name))mat.color.multiply(new T.Color(.63,.75,.88));
   const reflectance={
-    GI_linen_cream:[.91,.68,.46],GI_towel_cream:[.98,.84,.71],
-    GI_enamel_white:[1.04,.93,.82],GI_map:[1.46,1.05,.86],
-    GI_deck:[1.77,1.12,.695],GI_boards:[1.19,1.05,.96],
-    GI_oak:[1.22,1.09,.95],GI_log:[1.06,.98,1.04]
+    GI_linen_cream:[1.,.95,.865],GI_towel_cream:[.98,.92,.85],
+    GI_enamel_white:[1.065,.93,.79],GI_map:[1.46,1.05,.86],
+    GI_deck:[1.58,1.26,1.30],GI_boards:[1.19,1.05,.96],
+    GI_oak:[1.22,1.09,.95],GI_log:[1.06,.98,1.04],
+    GI_straw:[.84,.89,1.06],GI_paper_soap:[.94,.95,.96]
   }[mat.name];
   if(!exterior&&reflectance)mat.color.multiply(new T.Color(...reflectance));
-  if(mat.name==='GI_enamel_white')mat.roughness=.19;
+  if(mat.name==='GI_enamel_white')mat.roughness=1.0;
   if (mat.transparent) mat.depthWrite=false;
-  const values = {...uniforms,uDeck:{value:+(mat.name==='GI_deck')},uEnamel:{value:+(mat.name==='GI_enamel_white')},uCloth:{value:+/^GI_(left|right)$/.test(mat.name)},uRoof:{value:+(mat.name==='GI_roof')},uShell:{value:+exterior},uDoor:{value:+door}};
+  const values = {...uniforms,uEnamel:{value:+(mat.name==='GI_enamel_white')},uCloth:{value:+/^GI_(left|right)$/.test(mat.name)},uRoof:{value:+(mat.name==='GI_roof')},uShell:{value:+exterior},uDoor:{value:+door}};
   values.uIron={value:+(mat.name==='GI_iron')};
-  values.uSteel={value:+(mat.name==='GI_steel')};
+  values.uNavy={value:+(mat.name==='GI_enamel_navy')};
+  values.uSteel={value:mat.name==='GI_steel_bright'?2:+(mat.name==='GI_steel')};
   values.uStone={value:+(mat.name==='GI_stone'&&exterior)};
   values.uQuilt={value:+(mat.name==='GI_quilt_olive')};
+  values.uTowel={value:+/^GI_towel_(red|cream)$/.test(mat.name)};
+  values.uMatte={value:mat.name==='GI_straw'?1:mat.name==='GI_paper_soap'?2:0};
+  values.uWood={value:+(!exterior&&/^GI_(oak|boards)$/.test(mat.name))};
   values.uLog={value:+(atlas==='shell'&&mat.name==='GI_log')};
+  values.uTail={value:+(atlas==='interior'&&mat.name==='GI_log')};
+  values.uFuel={value:+(mesh.parent?.name==='stove_firebox'&&/^GI_(stump_bark|log)$/.test(mat.name))};
   values.uEnd={value:+(atlas==='shell'&&mat.name==='GI_end')};
   if (atlas) {
     const ranges=[];
@@ -333,6 +427,17 @@ vUv1=uv1;
 vGiWorld=(modelMatrix*vec4(position,1.)).xyz;
 `);
     s.fragmentShader=(atlas?'#define GI_STATIC\n':'')+common+s.fragmentShader
+      .replace('#include <emissivemap_fragment>',`
+#include <emissivemap_fragment>
+if(uFuel>.5){
+  vec3 fuelN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+  // The two lower billets rest at 480 mm. The third sits on top of them.
+  float underside=smoothstep(.04,.64,-fuelN.y)*(1.-smoothstep(.490,.513,vGiWorld.y));
+  float pockets=smoothstep(.31,.71,mottle3(vGiWorld*64.));
+  float live=underside*pockets*fuelSplit;
+  totalEmissiveRadiance+=uW_fire*live*mix(vec3(.65,.016,.001),vec3(2.6,.33,.008),live);
+}
+`)
       .replace('#include <roughnessmap_fragment>',`
 #include <roughnessmap_fragment>
 float dryDayShell=uShell*(1.-uWet)*smoothstep(.30,1.15,uW_sky);
@@ -345,6 +450,7 @@ if(exteriorDay>0.){
   float under=smoothstep(0.,.59,inset)*(1.-smoothstep(.03,1.34,gap));
   float eaveAO=1.-.89*under*(1.-uRoof);
   float foundationAO=mix(.34,1.,smoothstep(.10,.55,vGiWorld.y));
+  if(uStone>.5)foundationAO=mix(.54,1.,smoothstep(1.98,2.85,vGiWorld.z));
   skyAO=mix(1.,eaveAO*foundationAO,exteriorDay);
 }
 float weatherSide=mix(1.,smoothstep(-.3,.4,dot(inverseTransformDirection(normalize(vNormal),viewMatrix),uDoorNormal)),uDoor);
@@ -356,81 +462,112 @@ float cavity=1.;
   cavity=vColor.r;
 #endif
 float film=0.;
-if(uStone>.5 && vGiWorld.z>2.){
-  vec2 uv=vGiWorld.xz;
-  float fleck=.35;
-  float grit=.35;
-#ifdef USE_MAP
-  fleck=texture2D(map,uv*1.35).r;
-  grit=texture2D(map,uv.yx*3.2+.37).g;
-#endif
-  diffuseColor.rgb=vec3(.24,.225,.208)*clamp(.34+fleck*1.9+grit*1.4,.36,1.45)*smoothstep(.093,.115,vGiWorld.y);
-  float growth=smoothstep(.42,.74,fleck+grit);
-  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.52,1.49,1.44),vec3(1.16,1.24,1.04),growth),exteriorDay);
-  roughnessFactor=.72-wet*.30+grit*.26;
+float steelPatina=1.;
+float fuelSplit=0.;
+if(uFuel>.5){
+  // Longitudinal checks broken by short cross-grain fractures and ash.
+  vec3 b=vGiWorld*vec3(24.,194.,188.);
+  float tooth=mottle3(vGiWorld*340.);
+  float line=abs(mottle3(b+.33*tooth)+.15*tooth-.57);
+  float crossCut=abs(mottle3(vGiWorld*vec3(114.,36.,41.))-.51);
+  fuelSplit=1.-smoothstep(.012,.084,min(line,1.85*crossCut));
+  float ash=smoothstep(.45,.88,.64*tooth+.36*mottle3(b*.38));
+  diffuseColor.rgb=(diffuseColor.rgb*.14+vec3(.012,.011,.010)*(.5+ash))*(1.-.83*fuelSplit);
+  roughnessFactor=.93;
+}
+if(uNavy>.5){
+  diffuseColor.rgb*=vec3(1.08,1.21,1.32);
+  roughnessFactor=clamp(roughnessFactor,.17,.235);
+}
+if(uStone>.5){
+  // The GLB already provides a registered granite base, normal and ORM.
+  float sediment=mottle3(vGiWorld*27.)+.38*mottle3(vGiWorld*94.);
+  float h=vGiWorld.y+.012*(sediment-.69);
+  float clean=smoothstep(.095,.116,h);
+  vec3 mud=vec3(.049,.034,.021)*(.66+.56*sediment);
+  diffuseColor.rgb=mix(mud,diffuseColor.rgb,clean)*mix(.64,1.,smoothstep(.094,.113,h));
+  roughnessFactor=mix(roughnessFactor,.32+.085*(1.-clean)+.06*sediment,wet);
 }
 if(uIron>.5){
-  float patina=texture2D(uWoodScan,vec2(vGiWorld.x+vGiWorld.z,vGiWorld.y)*3.7).g;
+  float patina=.08+.26*mottle3(vGiWorld*28.);
   diffuseColor.rgb+=vec3(.022,.020,.018)*(.48+2.1*patina);
   roughnessFactor=clamp(.42+patina*.85,.40,.72);
 }
-if(uSteel>.5 && abs(vGiWorld.x+.85)<.14 && vGiWorld.y>1.56 && vGiWorld.y<1.975 && vGiWorld.z>1.59){
-  diffuseColor.rgb=vec3(.82,.85,.86);
-  roughnessFactor=.05;
+if(uSteel>.5){
+  float bright=step(1.5,uSteel);
+  float brush=clamp(.5+(roughnessFactor-mix(.28,.14,bright))*8.,0.,1.);
+  float mottle=mottle3(vGiWorld*21.);
+  steelPatina=mix(.70+.42*mottle+.18*(brush-.5),.94+.12*brush,bright);
+  vec3 metalBase=mix(vec3(.34,.35,.37),vec3(.76,.78,.80),bright);
+  metalBase*=mix(mix(vec3(.96,.94,.91),vec3(1.01,1.02,1.04),mottle),vec3(1.),bright);
+  diffuseColor.rgb=mix(diffuseColor.rgb,metalBase,mix(.78,.90,bright))*steelPatina;
+  roughnessFactor=mix(clamp(.22+.14*(1.-mottle)+.07*(brush-.5),.22,.38),clamp(.11+.07*brush,.11,.18),bright);
 }
-if(uQuilt>.5){
-  vec2 f=vec2(vGiWorld.x+vGiWorld.z,vGiWorld.x-vGiWorld.z)*6.7;
-  vec2 stitch=abs(fract(f)-.5);
-  float fw=max(fwidth(f.x),fwidth(f.y));
-  float sLine=smoothstep(.008,.09+fw,min(stitch.x,stitch.y));
-  diffuseColor.rgb*=.94+.11*mix(sLine,1.,smoothstep(.15,.45,fw));
+if(uMatte>.5){
+  if(uMatte<1.5){
+    // Natural straw stalks & aged unbleached wool fringes: fine vertical fiber variation, matte finish.
+    float fiber=mottle3(vGiWorld*vec3(250.,12.,250.));
+    diffuseColor.rgb*=.80+.36*fiber;
+    roughnessFactor=clamp(max(roughnessFactor,.91)+.06*(1.-fiber),.90,.99);
+  }else{
+    // Unbleached toilet paper & handmade matte soap: subtle fine tooth, zero plastic sheen.
+    float tooth=clamp(.5+(roughnessFactor-.86)*15.,0.,1.);
+    diffuseColor.rgb*=.95+.09*tooth;
+    roughnessFactor=clamp(max(roughnessFactor,.90),.90,.98);
+  }
 }
-vec2 woodUV=vec2(-vGiWorld.y,vGiWorld.x+vGiWorld.z);
 #ifdef USE_MAP
+  if(uQuilt>.5){
+    vec2 f=vec2(vMapUv.x+vMapUv.y,vMapUv.x-vMapUv.y)*6.7;
+    vec2 stitch=abs(fract(f)-.5);
+    float fw=max(fwidth(f.x),fwidth(f.y));
+    float sLine=smoothstep(.008,.09+fw,min(stitch.x,stitch.y));
+    diffuseColor.rgb*=.94+.11*mix(sLine,1.,smoothstep(.15,.45,fw));
+  }
   if(uLog>.5){
-    // The wet timber scan runs along V. Follow the horizontal barrel.
-    woodUV+=vec2(.004*sin(4.*woodUV.y+woodUV.x*11.),0.);
-    float broad=texture2D(uWoodScan,woodUV*vec2(.38,.29)+.41).r;
-    float grain=texture2D(uWoodScan,woodUV*vec2(.94,.64)).r;
-    float pore=.7;
-#ifdef USE_ROUGHNESSMAP
-    pore=texture2D(roughnessMap,woodUV*.61).g;
-#endif
-    float peel=smoothstep(.54,.91,pore+.13*sin(39.*woodUV.y+grain*43.+broad*39.+woodUV.x*11.));
-    film=wet*smoothstep(.09,.48,barrel)*(1.-.69*peel);
-    float shoulder=smoothstep(-.74,.19,barrel);
-    float fibre=clamp(.05+grain*4.2+broad*2.77,.19,1.78);
-    float barrelTone=mix(mix(.14,1.14,shoulder),mix(.62,.84,shoulder),exteriorDay);
-    diffuseColor.rgb*=vec3(1.21,1.03,.84)*barrelTone*fibre;
+    float shoulder=smoothstep(-.66,.22,barrel);
+    film=wet*smoothstep(.09,.48,barrel)*smoothstep(.40,.82,roughnessFactor);
+    // Recover bearing height from the cylinder normal, including half courses.
+    float course=floor((vGiWorld.y-.14*barrel-.0375)*8.);
+    float age=grainNoise(vec3(course,sign(vGiWorld.x+vGiWorld.z),.71));
+    float damp=1.-smoothstep(.17,.86,vGiWorld.y+.08*(age-.5));
     float grey=dot(diffuseColor.rgb,vec3(.32,.56,.12));
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(grey),.37*exteriorDay);
-    float course=floor((vGiWorld.y-.10)*4.8);
-    float age=.066*sin(course*17.13)+.038*sin(woodUV.y*2.3+course*9.4);
-    vec3 timber=mix(vec3(.56,.56,.57),vec3(.62,.63,.65),uClear);
-    diffuseColor.rgb*=mix(vec3(1.),timber*(1.+age)/(1.+.21*max(0.,fibre-1.)),exteriorDay);
-    roughnessFactor=mix(roughnessFactor,.39,film);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(grey),.17+.16*age);
+    diffuseColor.rgb*=vec3(.84,.69,.56)*mix(.66,.96,shoulder)*mix(1.,.73,exteriorDay);
+    diffuseColor.rgb*=(.90+.19*age)*(1.-.23*damp);
+    roughnessFactor=mix(max(roughnessFactor,.68),.49,film);
   }
   if(uEnd>.5){
     vec2 tileUv=fract(vMapUv*vec2(3.,2.));
     float radius=length(tileUv-.5)*2.;
     float bevel=1.-.36*smoothstep(.86,.99,radius);
-    float rings=texture2D(map,vMapUv).r;
-    diffuseColor.rgb*=vec3(1.36,1.25,1.12)*clamp(.48+3.2*rings,.54,1.42)*bevel;
-    diffuseColor.rgb*=mix(vec3(1.),vec3(.38,.36,.34)*(.84+.22*(1.-rings))*(.74+.26*smoothstep(.07,.56,radius))*(.74+.26*uClear),dryDayShell);
-  }
-  if(uDeck>.5 && inverseTransformDirection(normalize(vNormal),viewMatrix).y<-.55){
-    // Follow the actual 26 board joints, with a narrow bevel shadow.
-    float board=vGiWorld.z*(26./5.21);
-    float joint=abs(fract(board+.5)-.5);
-    float bfw=fwidth(board);
-    float jShade=smoothstep(.004,.024+bfw,joint);
-    diffuseColor.rgb*=(.94+.082*sin(floor(board)*12.914))*(.28+.72*mix(jShade,1.,smoothstep(.2,.5,bfw)));
+    float tone=dot(diffuseColor.rgb,vec3(.31,.57,.12))/max(.20,cavity);
+    float sap=smoothstep(.54,.89,radius);
+    diffuseColor.rgb*=mix(vec3(1.07,.98,.91),vec3(.96,1.,1.08),sap)*bevel;
+    diffuseColor.rgb*=clamp(.76+tone*1.45,.76,1.25)*mix(1.,.49+.10*uClear,dryDayShell);
   }
   if(uCloth>.5){
     vec2 weave=vMapUv*vec2(370.,945.);
     float cfw=max(fwidth(weave.x),fwidth(weave.y));
     float wPat=sin(weave.x*3.14)*cos(weave.y*3.14);
     diffuseColor.rgb*=.93+.11*wPat*(1.-smoothstep(.2,.6,cfw));
+  }
+  if(uTowel>.5){
+    // Physical-metre UV (1 unit = 1 m): Nyquist-safe Scandinavian linen/terry warp & weft micro-weave.
+    vec2 tw=vMapUv*vec2(230.,250.);
+    float tfw=max(fwidth(tw.x),fwidth(tw.y));
+    float aa=1.-smoothstep(.20,.55,tfw);
+    float warp=cos(tw.x*6.2831853);
+    float weft=cos(tw.y*6.2831853);
+    float checker=sin(tw.x*3.1415926)*sin(tw.y*3.1415926);
+    float wPat=mix(.5*(warp+weft),checker,.55);
+    vec2 slubUv=vMapUv*vec2(52.,60.);
+    float sfw=max(fwidth(slubUv.x),fwidth(slubUv.y));
+    float slub=(sin(slubUv.x*6.2831853+sin(slubUv.y*1.7)*1.4)*.55
+               +cos(slubUv.y*6.2831853+sin(slubUv.x*1.9)*1.3)*.45)
+               *(1.-smoothstep(.22,.58,sfw));
+    diffuseColor.rgb*=1.+.075*wPat*aa+.032*slub;
+    roughnessFactor=clamp(roughnessFactor+.06-.04*wPat*aa,.78,.97);
   }
   if(uDoor>.5){
     float plank=dot(vGiWorld.xz-vec2(-.49,1.9),vec2(uDoorNormal.z,-uDoorNormal.x));
@@ -446,33 +583,50 @@ vec2 woodUV=vec2(-vGiWorld.y,vGiWorld.x+vGiWorld.z);
     diffuseColor.rgb*=mix(vec3(1.),vec3(.49,.48,.46)*(1.-.53*uClear),exteriorDay);
   }
   if(uRoof>.5){
-    float streak=texture2D(map,vMapUv*vec2(2.,.6)).r;
-    diffuseColor.rgb*=vec3(.68,.64,.59)*(.58+streak*3.4);
-    diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.54,.52),exteriorDay);
-    roughnessFactor=clamp(roughnessFactor*(.68+streak*1.65),.38,.95);
+    // Height above the deck follows the taper of each course. The lower
+    // strip under the next butt stays damp longer than the exposed split.
+    float lift=(vGiWorld.y+.8*abs(vGiWorld.x)-4.277)*.78087;
+    float lap=(1.-smoothstep(.028,.041,lift))*smoothstep(.5,.76,barrel);
+    float split=mottle3(vec3(vMapUv*vec2(103.,3.8),1.));
+    float fw=fwidth(vMapUv.x)*103.;
+    split=mix(split,.5,smoothstep(.35,1.1,fw));
+    float streak=diffuseColor.r;
+    diffuseColor.rgb*=mix(vec3(.69,.61,.53),vec3(.75,.73,.69),split)*(.66+streak*2.4);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.54,.52),exteriorDay)*(1.-.16*lap);
+    roughnessFactor=clamp(.55+.26*roughnessFactor+.09*split-.055*lap,.52,.95);
   }
 #endif
 #ifdef USE_ROUGHNESSMAP
-  diffuseColor.rgb*=mix(.66,1.,texture2D(roughnessMap,vRoughnessMapUv).r);
+  diffuseColor.rgb*=mix(mix(.66,.58,uWood),mix(1.,1.03,uWood),texelRoughness.r);
 #endif
-roughnessFactor=mix(roughnessFactor,max(.24,roughnessFactor*.58),wet);
+roughnessFactor=mix(roughnessFactor,max(.24,roughnessFactor*.58),wet*(1.-uStone));
 if(uEnd>.5)roughnessFactor=.66;
-diffuseColor.rgb*=1.-wet*(.64-.60*uDoor-.22*uStone);
+diffuseColor.rgb*=1.-wet*(.64-.60*uDoor-.32*uStone-.26*uLog);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.6,.1))),.035);
 `).replace('#include <normal_fragment_maps>',`
 #include <normal_fragment_maps>
 #ifdef USE_NORMALMAP
-if(uStone>.5&&vGiWorld.z>2.){
-  vec2 grit=texture2D(normalMap,vGiWorld.xz*2.7).rg*2.-1.;
-  normal=normalize(normalize(vNormal)+mat3(viewMatrix)*vec3(grit.x,0.,grit.y)*1.4);
+#ifdef USE_MAP
+if(uTowel>.5){
+  vec2 tw=vMapUv*vec2(230.,250.);
+  float tfw=max(fwidth(tw.x),fwidth(tw.y));
+  vec3 nT=normalize(normal);
+  vec3 wNT=inverseTransformDirection(nT,viewMatrix);
+  float aa=(1.-smoothstep(.20,.55,tfw))*(1.-smoothstep(.75,.96,abs(wNT.y)));
+  if(aa>.001){
+    vec3 upV=mat3(viewMatrix)*vec3(0.,1.,0.);
+    vec3 tV=upV-nT*dot(nT,upV);
+    float tLen=length(tV);
+    if(tLen>.05){
+      tV/=tLen;
+      vec3 tU=cross(nT,tV);
+      float du=-sin(tw.x*6.2831853);
+      float dv=-sin(tw.y*6.2831853);
+      normal=normalize(nT+(.14*aa)*(du*tU+dv*tV));
+    }
+  }
 }
-if(uLog>.5){
-  vec2 grooves=texture2D(normalMap,woodUV*vec2(.54,.42)).rg*2.-1.;
-  vec3 axis=vec3(0.,1.,0.);
-  vec3 n=normalize(vNormal);
-  vec3 across=mat3(viewMatrix)*axis;
-  normal=normalize(mix(n,normal,.29)+1.45*(grooves.x*(across-n*dot(n,across))+grooves.y*cross(n,across)));
-}
+#endif
 #endif
 `).replace('#include <lights_fragment_end>',`
 #include <lights_fragment_end>
@@ -491,13 +645,20 @@ if(uRoof>.5){
   skySheen+=facets*(.32+1.25*max(0.,1.-roughnessFactor*2.));
 }
 reflectedLight.indirectSpecular+=wet*vec3(.011,.0125,.0145)*skySheen*(1.-.42*uStone);
+if(uStone>.5 && wet>0.){
+  vec3 eyeS=normalize(cameraPosition-vGiWorld);
+  float fresS=pow(max(0.,1.-clamp(dot(eyeS,worldN),0.,1.)),4.);
+  float slick=(1.-smoothstep(.26,.48,roughnessFactor))*smoothstep(.15,.85,worldN.y);
+  reflectedLight.indirectSpecular+=wet*vec3(.018,.021,.025)*slick*(.35+1.35*fresS);
+}
 // Exclude unrestricted outdoor direct specular in a closed room.
 reflectedLight.directSpecular*=max(uShell,uOpen);
 reflectedLight.indirectDiffuse*=.09*uShell;
-reflectedLight.indirectDiffuse*=mix(skyAO,1.2,exteriorDay*uStone);
+reflectedLight.indirectDiffuse*=skyAO;
 reflectedLight.indirectSpecular*=skyAO*mix(1.,mix(.46,.90,uRoof),exteriorDay);
 `+bounce+`
 if(uLog>.5){
+  if(!gl_FrontFacing&&max(abs(vGiWorld.x),abs(vGiWorld.z))<1.82)discard;
   bool wallCore=abs(vGiWorld.x)<1.84&&abs(vGiWorld.z)<1.84&&abs(barrel)>.92;
   if(!gl_FrontFacing||wallCore){
     reflectedLight.directDiffuse=vec3(0.);
@@ -514,6 +675,15 @@ if(uLog>.5){
     reflectedLight.indirectSpecular+=film*cavity*crest*(1.-.81*smoothstep(1.76,1.93,vGiWorld.z))*vec3(.024,.028,.033)*(.65+2.*fresnel);
     reflectedLight.indirectDiffuse+=material.diffuseColor*wet*shadow*vec3(.04,.029,.021);
   }
+  reflectedLight.indirectSpecular*=mix(1.,.56,exteriorDay);
+}
+if(uLog+uTail>.5){
+  // Some projecting tails share the inner atlas. Both the fragment and
+  // viewer must be outside the sealed ring to receive this sky bounce.
+  float outsideView=smoothstep(1.90,2.06,max(abs(cameraPosition.x),abs(cameraPosition.z)));
+  float cheek=smoothstep(1.81,1.875,max(abs(vGiWorld.x),abs(vGiWorld.z)));
+  vec3 valley=(vec3(.009,.0068,.0051)+.015*material.diffuseColor)*min(1.,uW_sky*.54);
+  reflectedLight.indirectDiffuse=max(reflectedLight.indirectDiffuse,valley*outsideView*cheek);
 }
 if(uEnd>.5){
   reflectedLight.indirectDiffuse+=material.diffuseColor*wet*vec3(.026,.025,.024);
