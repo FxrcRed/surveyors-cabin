@@ -23,7 +23,41 @@ const CLIPS = [
   ['stepWet', './sfx/step-wet.mp3'],
 ];
 
+// Shared envelope, sampled by the scene and by the audio mixer.
+export function breeze(t,wet,daylight){
+  const gust=.84+.19*Math.sin(t*.48)+.11*Math.sin(t*1.13+.6);
+  return (.41+.09*daylight+.56*wet)*gust;
+}
+
+function windBed(ctx,master){
+  const buf=ctx.createBuffer(2,ctx.sampleRate*9,ctx.sampleRate);
+  for(let channel=0;channel<2;channel++){
+    const data=buf.getChannelData(channel);
+    let brown=0;
+    for(let i=0;i<data.length;i++){
+      brown=.985*brown+.046*(Math.random()*2-1);
+      data[i]=brown*Math.min(1,i/512,(data.length-1-i)/512);
+    }
+  }
+  const source=ctx.createBufferSource(),low=ctx.createBiquadFilter(),high=ctx.createBiquadFilter();
+  const volume=ctx.createGain();
+  source.buffer=buf;
+  source.loop=true;
+  high.type='highpass';
+  high.frequency.value=94;
+  low.type='lowpass';
+  low.frequency.value=800;
+  volume.gain.value=0;
+  source.connect(high).connect(low).connect(volume).connect(master);
+  source.start();
+  return (now,strength,outside)=>{
+    low.frequency.setTargetAtTime(370+outside*(560+strength*1320),now,.34);
+    volume.gain.setTargetAtTime((.036+.105*strength)*(.046+.954*outside),now,.22);
+  };
+}
+
 export function createAudio() {
+  let wind;
   let ctx = null;
   let master = null;
   let muted = false;
@@ -47,6 +81,7 @@ export function createAudio() {
   async function boot() {
     if (started || !ctx) return;
     started = true;
+    wind=windBed(ctx,master);
     await Promise.all([
       ...BEDS.map(async ([id, url]) => {
         const buf = await loadBuffer(url);
@@ -116,6 +151,7 @@ export function createAudio() {
     const now = ctx.currentTime;
     const inside = Math.max(Math.abs(pos.x), Math.abs(pos.z)) < 1.92;
     const outMix = inside ? 0.16 * open : 1;
+    wind(now,breeze(performance.now()/1000,+wet,+clear),outMix);
     const inMix = inside ? 1 - 0.35 * open : 0;
     const lakeNear = Math.max(0, Math.min(1, (pos.z - 14) / 18));
     const stoveDist = Math.hypot(pos.x - 1.45, pos.y - 0.6, pos.z + 1.36);
