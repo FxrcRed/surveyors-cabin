@@ -1,55 +1,393 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preload" href="./cabin_gi.glb" as="fetch" crossorigin>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>The Surveyor’s Cabin — Blender GI</title>
 <link rel="icon" href="data:,">
 <style>
+@font-face{font-family:Fell;src:url(./fonts/fell.woff2) format("woff2");font-display:swap}
 *{box-sizing:border-box}
-body{margin:0;background:#101615;color:#f7f4ea;font:14px/1.5 system-ui,-apple-system,sans-serif;user-select:none}
-canvas{display:block;touch-action:none}
-#start{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;background:radial-gradient(circle at 50% 42%,#1a2321,#0c1110 72%);text-align:center;gap:12px}
-#start h1{margin:0;font:500 22px/1.2 Georgia,serif;letter-spacing:.04em;color:#f2e7d2}
-#start p{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#a8b3ae}
-progress{width:190px;height:3px;border:none;border-radius:2px;accent-color:#edcd95}
-progress::-webkit-progress-bar{background:#343c39;border-radius:2px}
-progress::-webkit-progress-value{background:#edcd95;border-radius:2px}
-button,select,summary{font:inherit;color:inherit;cursor:pointer}
-button,select{background:#232b29;border:1px solid #ffffff2b;border-radius:6px;padding:5px 10px}
-button:hover,select:hover{background:#2f3936;border-color:#ffffff47}
-#enter{padding:10px 44px;margin-top:4px;letter-spacing:.06em;border-color:#edcd9566;color:#f7ebd4}
-details{position:fixed;top:16px;right:16px;min-width:228px;background:#0e1413d9;border:1px solid #ffffff22;border-radius:10px;padding:10px 14px;backdrop-filter:blur(12px)}
-summary{font-weight:500;letter-spacing:.02em}
-label{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:9px;font-size:13px;color:#e6e2d8}
-input{accent-color:#e6bd82}
-.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;padding-bottom:8px;border-bottom:1px solid #ffffff1a}
-.presets button{font-size:12px;padding:4px 8px}
-#aim{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:#fff9;width:4px;height:4px;box-shadow:0 0 3px #000;pointer-events:none}
-#hint{position:absolute;top:17px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;letter-spacing:.02em;text-shadow:0 1px 5px #000}
-#keys{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:#0e1413b8;border:1px solid #ffffff1a;font-size:12px;letter-spacing:.03em;color:#d6d3ca;backdrop-filter:blur(8px);pointer-events:none;transition:opacity 1.2s ease;white-space:nowrap}
-#keys.dim{opacity:.28}
+:root{color-scheme:dark;--brass:#e4bb79;--paper:#f4f0e3;--rule:#e4bb7936;--ink:#0a121bef;--inset:max(20px,env(safe-area-inset-right))}
+body{margin:0;overflow:hidden;background:#080e16;color:var(--paper);font:14px/1.4 system-ui,"Microsoft YaHei",sans-serif;user-select:none;-webkit-user-select:none}
+body>canvas{display:block;width:100%;height:100%;position:fixed;inset:0;z-index:-1;touch-action:none}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+button,select,input,summary{font:inherit;color:inherit;cursor:pointer}
+button,select{background:none;border:0}
+button{padding:0}
+:focus-visible{outline:2px solid var(--brass);outline-offset:3px}
 [hidden]{display:none!important}
+#recovery{color:var(--paper);width:min(380px,90vw);background:#0e1a25;border:1px solid #d6b07361;padding:clamp(18px,5vw,32px)}
+#recovery::backdrop{background:#080e16ef}
+#recovery h2{margin:0 0 14px;font:normal 26px/1.2 Fell,Georgia,"Songti SC",SimSun,serif}
+#recovery p{margin:0 0 22px;color:#ced7db;line-height:1.65}
+#recovery div{display:flex;align-items:center;gap:12px}
+#recovery button{min-height:44px;padding:8px 16px}
+#retry{background:var(--brass);color:#07111b}
+#start{position:fixed;inset:0;display:flex;align-items:center;padding:0 8vw;background:#080e16;isolation:isolate}
+#start::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 69% 52%,#1d3041,transparent 68%),#080e16}
+#start.ready{background:transparent}
+#start.ready::before{background:linear-gradient(90deg,#050b13ea,#07131f88 33%,transparent 68%),linear-gradient(0deg,#060c14a6,transparent 30%,transparent 70%,#060c1444)}
+#survey{pointer-events:none;position:absolute;right:4vw;width:min(45vw,82vh);color:#d6b073;stroke-linecap:butt;opacity:.74;transition:opacity .28s ease}
+#route{transition:stroke-dashoffset .28s ease}
+#start.ready #survey{opacity:0}
+#utilities{position:absolute;right:var(--inset);top:max(20px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
+.language{color:var(--paper);font-size:13px;letter-spacing:.07em;padding:10px 14px;border:1px solid var(--rule);border-radius:2px;background:#09131d88}
+.title{padding-bottom:1vh;text-shadow:0 2px 22px #02081388}
+.bearing{display:flex;align-items:center;gap:17px;font:500 11px/1 system-ui;letter-spacing:.24em;text-transform:uppercase;color:var(--brass)}
+.bearing svg{width:55px;height:55px;stroke-width:1}
+.bearing::after{content:"";height:1px;width:55px;background:currentColor}
+h1{font:normal clamp(43px,min(6vw,12vh),136px)/.97 Fell,Georgia,serif;letter-spacing:-.025em;margin:4vh 0 5vh}
+h1 span{display:block}
+:lang(zh) h1{font:500 clamp(60px,min(7.2vw,12vh),136px)/1.1 "Songti SC",STSong,SimSun,serif;letter-spacing:.09em}
+.bearing:lang(en){font-family:"Songti SC",STSong,SimSun,serif;font-size:15px}
+:lang(zh) h1 span{display:inline}
+.launch{height:50px;display:flex;align-items:center;gap:18px}
+progress{appearance:none;width:min(212px,52vw);height:2px;border:0;background:var(--rule);color:var(--brass)}
+progress::-webkit-progress-bar{background:var(--rule)}
+progress::-webkit-progress-value{background:var(--brass)}
+progress::-moz-progress-bar{background:var(--brass)}
+output{color:var(--brass);font:13px/1.6 ui-monospace,monospace;letter-spacing:.08em;max-width:min(360px,78vw);overflow-wrap:anywhere}
+#enter{display:flex;align-items:center;justify-content:space-between;gap:34px;min-width:187px;padding:14px 20px;color:var(--paper);border:1px solid #e4bb79a6;background:#0b151fcc;border-radius:2px;letter-spacing:.12em;font-size:13px;text-transform:uppercase;font-weight:500}
+#enter svg{width:26px;height:17px;color:var(--brass)}
+#mute{padding:10px;color:#ffedcc;background:#09131d88;border:1px solid var(--rule);border-radius:2px}
+#mute svg{width:21px;height:21px}
+#mute[aria-pressed=false] .silent,#mute[aria-pressed=true] .audible{display:none}
+#hud{--edge:max(var(--inset),env(safe-area-inset-top));text-shadow:0 1px 2px #02080f70}
+details{position:fixed;top:var(--edge);right:var(--inset);background:var(--ink);border:1px solid #f0d19538;border-radius:4px;max-height:calc(100dvh - var(--edge) - max(20px,env(safe-area-inset-bottom)));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;box-shadow:0 12px 48px #03060847}
+summary{font-size:13px;display:flex;align-items:center;gap:11px;list-style:none;font-weight:500;letter-spacing:.04em;padding:12px 15px;outline-offset:-3px!important}
+summary::-webkit-details-marker{display:none}
+summary svg{width:18px;height:18px;color:var(--brass)}
+summary::after{content:"";width:6px;height:6px;margin:-3px 1px 0 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+details[open] summary{padding:16px 20px;border-bottom:1px solid var(--rule)}
+details[open] summary::after{transform:rotate(225deg);margin:3px 1px 0 auto}
+.panel{width:min(290px,calc(100vw - var(--inset) * 2 - 2px));padding:0 20px 16px;font-size:13px}
+.panel label,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px}
+.panel label{cursor:pointer}
+.panel select{width:52%;padding:5px 6px;background:#ffffff08;border:1px solid #ffffff25;border-radius:3px}
+option{background:#101b27}
+.panel [type=checkbox]{appearance:none;width:32px;height:17px;margin:0;display:flex;align-items:center;padding:2px;background:#ffffff17;border:1px solid #ffffff36;border-radius:15px}
+.panel [type=checkbox]::before{content:"";width:11px;height:11px;border-radius:100%;background:#ffffff9c}
+.panel input:checked{background:#deb579;border-color:#deb579}
+.panel input:checked::before{margin-left:auto;background:#0e1c26}
+.panel input:indeterminate{border-color:#e4bb7970}
+.panel input:indeterminate::before{margin:auto;background:var(--brass);border-radius:2px;height:3px}
+.presets{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;padding:16px 0 11px}
+.presets button,.actions button{border-radius:3px;padding:10px 5px;border:1px solid #ffffff25;display:flex;align-items:center;justify-content:center;gap:7px}
+.presets button[aria-pressed=true]{color:var(--brass);background:#e4bb7912;border-color:#e4bb79aa}
+.presets svg{width:18px;height:18px}
+.group,.actions{margin-top:10px;padding-top:10px;border-top:1px solid var(--rule)}
+.actions{padding-top:15px}
+.actions button{padding:8px 14px}
+#dayTime{color:var(--brass);font-variant-numeric:tabular-nums}
+.timeline{display:flex;align-items:center;gap:11px}
+#cycle{display:flex;align-items:center;gap:5px;flex:none;color:var(--brass);font-size:12px;min-height:38px}
+#cycle svg{width:17px;height:17px}
+#cycle[aria-pressed=true] .play,#cycle[aria-pressed=false] .pause{display:none}
+.timeline #sunTime{flex:1;min-width:0;height:36px}
+#sunTime{display:block;margin:0;width:100%;height:27px;appearance:none;touch-action:pan-y;background:linear-gradient(90deg,#6d869e,#6d869e 20%,#e99f6c 25%,#fee0a6 33%,#fff4d7 50%,#fee0a6 66%,#e99f6c 75%,#6d869e 80%,#6d869e) center/100% 3px no-repeat}
+#sunTime::-webkit-slider-thumb{appearance:none;background:#faf3de;border:2px solid #111d28;box-shadow:0 0 0 1px var(--brass);border-radius:50%;width:14px;height:14px}
+#sunTime::-moz-range-thumb{background:#faf3de;border:2px solid #111d28;border-radius:50%;width:11px;height:11px}
+.panel .actions{gap:6px}
+.actions .tool{color:var(--brass);padding:8px}
+.tool svg{width:18px;height:18px}
+.panel .language,#resume{padding-inline:8px}
+#photo{position:fixed;inset:0;touch-action:none;cursor:crosshair;--shade:#0a121bea}
+#photo::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#050a1280,transparent 15%,transparent 77%,#050a12ae)}
+#viewfinder{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#photo.framed::before{display:none}
+#photo.framed #viewfinder{outline:1px solid #f6e7d62b}
+#finder{position:absolute;pointer-events:none;inset:33.3333%;border:solid #fff4;border-width:0 1px}
+#finder::before,#finder::after{content:"";position:absolute;left:-100%;width:300%;height:1px;background:#fff4}
+#finder::after{bottom:0}
+#focusPoint{position:absolute;pointer-events:none;width:32px;height:32px;transform:translate(-50%,-50%);border:1px solid var(--brass);border-radius:50%;box-shadow:0 0 5px #0006,inset 0 0 5px #0005}
+#focusPoint::after{content:"";display:block;width:3px;height:3px;background:var(--brass);margin:13.5px;border-radius:50%}
+#photoTop,#photoBar{cursor:default;position:absolute;display:flex;align-items:center;gap:16px}
+#photoTop{top:max(20px,env(safe-area-inset-top));left:var(--inset);right:var(--inset);font-size:13px;text-shadow:0 1px 7px #000}
+#photoTop svg{width:20px;height:20px}
+#photoTop .spec{margin-left:auto;letter-spacing:.07em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#format{border:1px solid var(--rule);border-radius:4px;color:var(--brass);background:var(--shade);padding:6px 5px;min-height:36px}
+#photoTop button,#photoBar button{width:42px;height:42px;border:1px solid #f6e7d659;background:#08152379;border-radius:50%;display:grid;place-items:center}
+#photoBar{bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--shade);padding:13px 18px;border:1px solid var(--rule);border-radius:5px;font-size:12px;box-shadow:0 7px 25px #0004;font-variant-numeric:tabular-nums}
+#photoBar label{display:flex;flex-wrap:wrap;justify-content:space-between;width:124px;gap:5px}
+#photoBar input{width:100%;accent-color:var(--brass);margin:0}
+#photoBar b{font-weight:500;color:var(--brass)}
+#photoBar #aperture{border-radius:3px;background:none;width:76px;white-space:nowrap}
+#photoBar #aperture[aria-pressed=true]{color:var(--brass);border-color:var(--brass)}
+#photoBar #shutter{border:2px solid var(--paper);background:var(--paper);box-shadow:inset 0 0 0 3px #111c27;width:54px;height:54px}
+#photoBar #shutter:hover{background:var(--brass)}
+#photoBar #shutter.busy{background:conic-gradient(var(--brass) var(--developed),#32404b 0);box-shadow:none}
+#photoBar #shutter.busy:before{content:"";width:16px;height:16px;border-radius:2px;background:var(--paper);box-shadow:0 0 12px #0c1623aa}
+#photoStatus{position:absolute;left:50%;bottom:138px;transform:translateX(-50%);text-align:center;text-shadow:0 1px 6px #000;pointer-events:none;font-size:13px}
+#photoStatus:empty{display:none}
+@media(max-width:554px){
+  #photoTop{gap:8px;font-size:12px;display:grid;grid-template-columns:42px minmax(0,1fr) auto;row-gap:2px}
+  #photoTop button{grid-row:1/3}
+  #photoTop .spec{margin-left:0;color:var(--brass)}
+  #format{grid-area:1/3/3/4;max-width:79px}
+  #photoBar{width:calc(100% - 32px);padding:11px;display:grid;grid-template-columns:1fr 1fr 52px;gap:12px}
+  #photoBar label{width:100%;min-width:0;grid-column:1/3;flex-wrap:nowrap;align-items:center}
+  #photoBar label span{min-width:33px}
+  #photoBar b{white-space:nowrap;min-width:56px;text-align:right}
+  #photoBar input{min-width:0}
+  #photoBar #aperture{grid-column:3;grid-row:1;justify-self:center;width:57px;height:30px}
+  #photoBar #shutter{grid-column:3;grid-row:2;justify-self:center;width:47px;height:47px}
+  #photoStatus{bottom:165px;white-space:nowrap}
+}
+@media(max-width:365px){
+  #photoTop{left:12px;right:12px;font-size:11px;gap:6px}
+  #photoTop .spec{letter-spacing:0}
+}
+#resume{color:var(--brass);flex:1;border-color:#e4bb7959}
+#aim{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:#fffe;width:4px;height:4px;box-shadow:0 0 3px #000;pointer-events:none}
+#hint{position:absolute;top:19px;left:50%;transform:translateX(-50%);width:max-content;max-width:86vw;text-align:center;font-size:13px;border:1px solid var(--rule);border-radius:3px;background:#08111ce6;padding:6px 11px}
+#hint:empty{display:none}
+#keys{position:fixed;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;justify-content:center;flex-wrap:wrap;gap:8px 16px;width:max-content;max-width:94vw;padding:9px 14px;border-radius:3px;background:#08111ce0;font-size:12px;pointer-events:none;transition:opacity .65s ease}
+#keys.dim{opacity:0}
+#keys span{white-space:nowrap}
+kbd{color:var(--brass);font:500 12px/1 system-ui;margin-right:5px}
+#touch,.touch #keys,.touch .desktop{display:none}
+.touch #touch{display:flex;position:fixed;z-index:0;inset:auto max(26px,env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(26px,env(safe-area-inset-left));justify-content:space-between;align-items:end;pointer-events:none}
+#touch button{pointer-events:auto;touch-action:none;border-radius:50%;border:1px solid #ffefd278;background:#08111c78;color:var(--paper);width:52px;height:52px}
+#touch #move{display:grid;place-items:center;width:104px;height:104px}
+#move span{width:42px;height:42px;background:#ffefd27d;border:1px solid #ffefd2af;border-radius:50%}
+#floor svg{margin:auto;width:24px;height:24px}
+.touch #hint{pointer-events:auto;padding:11px 18px;touch-action:manipulation}
+#hud:has(details[open]) :is(#aim,#touch,#keys){display:none}
+@media(hover:hover){
+  button:hover,summary:hover{color:var(--brass);background:#e4bb7912}
+  #utilities button:hover{color:var(--brass);background:#081424}
+  #enter:hover,#resume:hover{color:#07111b;background:var(--brass)}
+  #enter:hover svg{color:inherit}
+}
+@media(max-aspect-ratio:4/5){
+  #start{align-items:end;padding:0 7vw max(10vh,env(safe-area-inset-bottom))}
+  #survey{width:min(75vw,43vh);top:max(65px,9vh);right:50%;transform:translateX(50%)}
+  #start.ready::before{background:linear-gradient(0deg,#060c14fc,#07131faf 34%,transparent 65%,#060c1436)}
+  .bearing svg{width:41px;height:41px}
+  .bearing{gap:12px;font-size:10px}
+  .bearing::after{width:32px}
+  .launch{gap:10px}
+  #enter{min-width:158px;gap:20px;padding:14px 16px}
+  h1{font-size:min(12vw,9vh);margin:2.5vh 0 4vh}
+  :lang(zh) h1{font-size:min(16vw,11vh)}
+}
+@media(max-height:520px){
+  #start{padding-left:6vw}
+  .bearing svg{width:36px;height:36px}
+  h1{font-size:11vh;margin:5vh 0}
+  #keys{font-size:11px;gap:4px 10px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#tourStart{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;color:var(--paper);font:500 13px/1 system-ui;letter-spacing:.07em;text-shadow:0 1px 6px #000}
+#tourStart svg{width:20px;height:20px;color:var(--brass)}
+#tour{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 8px #02070b;background:linear-gradient(transparent 72%,#050b13b8)}
+#tour button{color:var(--paper);pointer-events:auto;text-shadow:inherit}
+#tourTools{position:absolute;top:max(18px,env(safe-area-inset-top));right:var(--inset);display:flex;gap:12px}
+#tourTools button{border:1px solid var(--rule);background:#07131fb3;width:44px;height:44px;border-radius:50%}
+#tour svg{width:19px;height:19px;margin:auto}
+#tourPanel{position:absolute;bottom:max(4vh,env(safe-area-inset-bottom));left:6vw;right:6vw;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#station{font:normal 29px/1.2 Fell,Georgia,serif}
+:lang(zh) #station{font:500 24px/1.3 "Songti SC",STSong,SimSun,serif;letter-spacing:.14em}
+#tourClock{font:500 12px/1 system-ui;letter-spacing:.12em;color:var(--brass);font-variant-numeric:tabular-nums}
+#tourWalk{margin-left:auto;font-size:13px;letter-spacing:.06em;border-bottom:1px solid var(--brass);padding:9px 0}
+#playTour{height:44px;width:44px;border-radius:50%;border:1px solid #e4bb7988;background:#09131d77}
+#playTour.paused .pause,#playTour:not(.paused) .play{display:none}
+#stops{flex:1 0 100%;display:flex;gap:5px}
+#stops button{position:relative;height:34px;flex:1;background:linear-gradient(transparent 16px,#ffffff54 16px 18px,transparent 18px)}
+#stops button:before{content:"";position:absolute;top:16px;inset-inline:0;height:2px;transform:scaleX(var(--fill));transform-origin:left;background:var(--brass)}
+#tour button:hover,#tourStart:hover{color:var(--brass)}
+#stops button:is(:hover,:focus-visible):before{transform:none}
+@media(max-width:490px){
+  #tourPanel{gap:10px}
+  #station{font-size:20px}
+  :lang(zh) #station{font-size:20px}
+  #tourStart{padding:0 4px;gap:6px;font-size:12px;letter-spacing:.04em}
+}
+@media(max-width:360px){
+  #tourClock{display:none}
+  #enter{min-width:135px;gap:8px;padding:12px}
+}
+@media(max-height:500px){
+  #tourPanel{bottom:env(safe-area-inset-bottom);row-gap:0}
+}
 </style>
-<div id="start"><h1>The Surveyor’s Cabin</h1><p>Blender GI Walkthrough</p><progress max="100" value="0"></progress><output>0%</output><button id="enter" hidden>Enter</button></div>
+<div id="start">
+  <!-- Centerline and shoreline projected from gi-shore.js at 10 units per metre. -->
+  <svg id="survey" viewBox="-335 -155 690 690" aria-hidden="true">
+    <defs>
+      <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+        <path d="M50 0H0V50" opacity=".22"/><path d="M0 4V0H4M46 0H50V4M50 46V50H46M4 50H0V46" opacity=".65"/>
+      </pattern>
+      <clipPath id="plate"><circle cx="10" cy="190" r="285"/></clipPath>
+    </defs>
+    <g transform="rotate(-22 10 190)">
+      <circle cx="10" cy="190" r="302" stroke-width="12" pathLength="180" stroke-dasharray=".09 .91" opacity=".54"/>
+      <circle cx="10" cy="190" r="305" stroke-width="19" pathLength="36" stroke-dasharray=".023 .977"/>
+      <circle cx="10" cy="190" r="288" opacity=".5"/>
+      <path d="M10-138V518M-318 190H338" opacity=".35"/>
+      <g clip-path="url(#plate)">
+        <path d="M-280-100H300V480H-280Z" fill="url(#grid)" stroke="none"/>
+        <path d="M-300 396 -297 394 -282 394 -273 389 -254 368 -242 360 -233 351 -213 325 -205 322 -188 323 -172 314 -151 310 -141 302 -130 287 -121 279 -113 277 -99 277 -86 272 -79 272 -64 279 -56 279 -39 265 -30 260 -15 259 1 252 9 252 13 254 24 264 33 269 39 269 51 265 70 267 76 266 91 258 99 258 121 277 140 283 159 296 166 297 180 291 189 291 206 305 228 318 247 342 253 347 259 349 276 349 300 365" stroke-width="1.6"/>
+        <path d="M-300 418 -290 417 -280 419 -250 387 -235 377 -220 357 -210 349 -200 345 -185 347 -170 337 -155 336 -140 324 -120 303 -105 302 -90 296 -60 303 -55 302 -45 297 -30 284 -15 282 0 275 15 280 25 289 30 291 45 292 60 289 80 289 90 282 95 281 105 286 115 297 130 304 140 306 150 315 160 319 165 320 190 315 195 317 215 336 225 340 255 372 260 374 275 371 290 381 300 391M-300 480 -290 479 -270 469 -255 452 -240 443 -215 409 -210 405 -195 408 -190 407 -175 398 -155 394 -145 390 -140 386 -130 369 -125 364 -80 355 -65 361 -55 362 -50 359 -40 347 -30 344 -20 344 5 335 10 335 35 354 55 346 70 352 85 343 95 341 110 349 120 359 130 363 135 367 150 372 155 377 160 379 170 379 185 373 195 378 205 389 230 402 250 429 260 432 275 432 280 434 290 444 300 448" opacity=".44" stroke-dasharray="2 4"/>
+        <path d="M-21-21H21V21H-21ZM0-21V21M-25 21H25M-25-21H25M8 230H32V350H48V390H-8V350H8Z" stroke-width="1.5" fill="#111e29"/>
+        <path d="M-34 396Q-39 353-25 334Q-11 353-16 396Z M-31 356H-19M-32 366H-18M-33 378H-17"/>
+        <circle r="42" stroke-dasharray="1 5"/>
+        <circle cx="20" cy="370" r="52" stroke-dasharray="1 5"/>
+        <path d="M0 20 0 55 12 87 14 99 14 118 10 147 10 167 20 206 20 230 20 370" stroke-dasharray="3 5"/>
+        <path id="route" d="M0 20 0 55 12 87 14 99 14 118 10 147 10 167 20 206 20 230 20 370" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-width="3"/>
+      </g>
+    </g>
+  </svg>
+  <div id="utilities">
+    <button id="mute" aria-label="Mute" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="audible" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="silent" d="M16 9l6 6m0-6-6 6"/></svg>
+    </button>
+    <button type="button" class="language" data-zh="English">中文</button>
+  </div>
+  <div class="title">
+    <div class="bearing">
+      <svg viewBox="-33 -33 66 66" aria-hidden="true">
+        <circle r="27"/><path d="M0 -27L0 -21M4.7 -26.6L4.3 -24.6M9.2 -25.4L8.6 -23.5M13.5 -23.4L11.5 -19.9M17.4 -20.7L16.1 -19.2M20.7 -17.4L19.2 -16.1M23.4 -13.5L19.9 -11.5M25.4 -9.2L23.5 -8.6M26.6 -4.7L24.6 -4.3M27 0L21 0M26.6 4.7L24.6 4.3M25.4 9.2L23.5 8.6M23.4 13.5L19.9 11.5M20.7 17.4L19.2 16.1M17.4 20.7L16.1 19.2M13.5 23.4L11.5 19.9M9.2 25.4L8.6 23.5M4.7 26.6L4.3 24.6M0 27L0 21M-4.7 26.6L-4.3 24.6M-9.2 25.4L-8.6 23.5M-13.5 23.4L-11.5 19.9M-17.4 20.7L-16.1 19.2M-20.7 17.4L-19.2 16.1M-23.4 13.5L-19.9 11.5M-25.4 9.2L-23.5 8.6M-26.6 4.7L-24.6 4.3M-27 0L-21 0M-26.6 -4.7L-24.6 -4.3M-25.4 -9.2L-23.5 -8.6M-23.4 -13.5L-19.9 -11.5M-20.7 -17.4L-19.2 -16.1M-17.4 -20.7L-16.1 -19.2M-13.5 -23.4L-11.5 -19.9M-9.2 -25.4L-8.6 -23.5M-4.7 -26.6L-4.3 -24.6"/>
+        <path d="M0-31 4-4 22 0 4 4 0 27-4 4-22 0-4-4Z" stroke-linejoin="miter"/>
+        <path d="M0-31 4-4 0 0ZM22 0 4 4 0 0ZM0 27-4 4 0 0ZM-22 0-4-4 0 0Z" fill="currentColor"/>
+      </svg>
+      <span data-zh="The Surveyor’s Cabin">林中小屋</span>
+    </div>
+    <h1><span data-zh="林中">The Surveyor’s</span><span data-zh="小屋">Cabin</span></h1>
+    <div class="launch">
+      <progress max="100" value="0" aria-label="Loading"></progress><output>0%</output>
+      <button id="enter" hidden><span data-zh="进入小屋">Enter cabin</span>
+        <svg viewBox="0 0 28 16" aria-hidden="true"><path d="M1 8h25m-7-6 7 6-7 6"/></svg>
+      </button>
+      <button id="tourStart" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8l6 4-6 4Z" fill="currentColor"/></svg>
+        <span data-zh="实时导览">Guided tour</span>
+      </button>
+    </div>
+  </div>
+</div>
+<div id="tour" hidden>
+  <div id="tourTools">
+    <button id="tourCamera" aria-label="Photo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h4l1.5-2h5L14 6h4v11H2Z"/><circle cx="10" cy="11" r="3.5"/></svg></button>
+    <button id="tourClose" aria-label="Back"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M4 16 16 4"/></svg></button>
+  </div>
+  <div id="tourPanel">
+    <button id="playTour" aria-label="Pause">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M7 4v12M13 4v12" stroke-width="2.6"/><path class="play" d="M6 4l10 6-10 6Z" fill="currentColor"/></svg>
+    </button>
+    <span id="station" aria-live="polite"></span><span id="tourClock"></span>
+    <button id="tourWalk" data-zh="进入小屋">Enter cabin</button>
+    <div id="stops"></div>
+  </div>
+</div>
+<div id="photo" hidden>
+  <div id="viewfinder"><div id="finder"></div><div id="focusPoint"></div></div>
+  <div id="photoTop">
+    <button id="photoClose" aria-label="Back"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M4 16 16 4"/></svg></button>
+    <span id="photoTip" data-zh="点按对焦 · 拖动取景">Tap to focus · Drag to aim</span>
+    <span class="spec" id="spec"></span>
+    <select id="format" aria-label="Aspect ratio">
+      <option value="" data-zh="随屏">Auto</option>
+      <option>16:9</option>
+      <option>4:3</option>
+      <option>1:1</option>
+      <option>3:4</option>
+      <option>9:16</option>
+      <option>9:19.5</option>
+    </select>
+  </div>
+  <div id="photoStatus" role="status"></div>
+  <div id="photoBar">
+    <label><span data-zh="焦距">Lens</span><b id="lensValue"></b><input id="lens" type="range" min="11" max="105" step="1"></label>
+    <label><span data-zh="曝光">EV</span><b id="evValue"></b><input id="ev" type="range" min="-2" max="2" step=".1" value="0"></label>
+    <button id="aperture" aria-pressed="true">ƒ/1.8</button>
+    <button id="shutter" aria-label="Save PNG"></button>
+  </div>
+</div>
 <div id="hud" hidden>
-<div id="aim"><span id="hint"></span></div>
-<div id="keys">WASD Move · Shift Run · C Crouch · L Loft · E Interact · Esc Menu</div>
-<details><summary>Environment</summary>
-<div class="presets">
-<button type="button" data-preset="rainyNight">Rainy Night</button>
-<button type="button" data-preset="mistyDusk">Misty Dusk</button>
-<button type="button" data-preset="clearDay">Clear Day</button>
-<button type="button" data-preset="starryNight">Starry Night</button>
+  <div id="aim"><span id="hint"></span></div>
+  <div id="keys">
+    <span><kbd>WASD</kbd><span data-zh="移动">Move</span></span>
+    <span><kbd>Shift</kbd><span data-zh="跑步">Run</span></span>
+    <span><kbd>C</kbd><span data-zh="蹲下">Crouch</span></span>
+    <span><kbd>L</kbd><span data-zh="阁楼">Loft</span></span>
+    <span><kbd>E</kbd><span data-zh="交互">Interact</span></span>
+    <span><kbd>P</kbd><span data-zh="摄影">Photo</span></span>
+    <span><kbd>Esc</kbd><span data-zh="菜单">Menu</span></span>
+    <span><kbd>H</kbd><span data-zh="显隐界面">Hide UI</span></span>
+  </div>
+  <div id="touch">
+    <button id="move" aria-label="Move"><span></span></button>
+    <button id="floor" aria-label="Loft">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M17 3v18M7 6h10M7 12h10M7 18h10"/></svg>
+    </button>
+  </div>
+  <details>
+    <summary>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m5 0h10M3 12h11m5 0h2M3 18h5m5 0h8"/>
+        <circle cx="8.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="10.5" cy="18" r="2.5"/>
+      </svg>
+      <span data-zh="环境">Environment</span>
+    </summary>
+    <div class="panel">
+      <div class="presets">
+        <button type="button" data-preset="morning">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16h20M6 20h12M6 16a6 6 0 0 1 12 0M12 3v3M3 7l2 2m14 0 2-2"/></svg>
+          <span data-zh="清晨">Morning</span>
+        </button>
+        <button type="button" data-preset="clearDay">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+          <span data-zh="晴昼">Clear day</span>
+        </button>
+        <button type="button" data-preset="mistyDusk">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13a5 5 0 1 1 10 0M2 13h20M5 17h14M8 21h8M12 2v2M4 5l2 2M20 5l-2 2"/></svg>
+          <span data-zh="雾暮">Misty dusk</span>
+        </button>
+        <button type="button" data-preset="rainyNight">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 0 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 1 8M9 13l-2 5m6-3-2 6m6-5-2 4"/></svg>
+          <span data-zh="雨夜">Rainy night</span>
+        </button>
+        <button type="button" data-preset="starryNight">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 12 9 9 0 0 1-11-12ZM18 2v6m-3-3h6M15 9v2m-1-1h2"/></svg>
+          <span data-zh="星夜">Starry night</span>
+        </button>
+        <button type="button" data-preset="aurora">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17c6-14 12 7 20-11M4 9v4m4-7v6m4-3v5m4-6v5m4-10v6"/></svg>
+          <span data-zh="极光">Aurora</span>
+        </button>
+      </div>
+      <label><span><span data-zh="时段">Time</span> &nbsp;<time id="dayTime"></time></span><select id="hour"><option value="7.5" data-zh="清晨">Morning</option><option value="15" data-zh="白天">Day</option><option value="18" data-zh="黄昏">Dusk</option><option value="22" data-zh="夜晚">Night</option><option value="0" data-zh="午夜">Midnight</option><option value="" hidden data-zh="自定义">Custom</option></select></label>
+      <div class="timeline">
+        <button id="cycle" type="button" aria-pressed="false" aria-keyshortcuts="T">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path class="play" d="M8 6.6 13 10 8 13.4Z" fill="currentColor"/><path class="pause" d="M8 7v6m4-6v6" stroke-width="2"/></svg>
+          <span data-zh="昼夜">Cycle</span>
+        </button>
+        <input type="range" min="0" max="1439" step="1" id="sunTime" value="1080" aria-label="Time of day">
+      </div>
+      <label><span data-zh="天气">Weather</span><select id="weather"><option value="Overcast" data-zh="阴天">Overcast</option><option value="Rain" data-zh="下雨">Rain</option><option value="Clear" data-zh="晴天">Clear</option></select></label>
+      <div class="group">
+        <label><span data-zh="炉火">Fire</span><input type="checkbox" id="fire"></label>
+        <label><span data-zh="一层灯光">Ground lamps</span><input type="checkbox" id="ground"></label>
+        <label><span data-zh="阁楼和门廊灯">Loft &amp; porch lamps</span><input type="checkbox" id="upper"></label>
+        <label><span data-zh="声音">Sound</span><input type="checkbox" id="sound" checked></label>
+      </div>
+      <div class="group">
+        <label><span data-zh="位置">View</span><select id="view"><option value="" data-zh="前往…">Jump to…</option></select></label>
+      </div>
+      <div class="actions">
+        <button class="language" data-zh="English">中文</button>
+        <button class="tool" id="tourMenu" hidden aria-label="Guided tour"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m8 6.5 5 3.5-5 3.5Z" fill="currentColor"/></svg></button>
+        <button class="tool" id="photoMenu" hidden aria-label="Photo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h4l1.5-2h5L14 6h4v11H2Z"/><circle cx="10" cy="11" r="3.5"/></svg></button>
+        <button id="resume" data-zh="继续漫游">Resume</button>
+      </div>
+    </div>
+  </details>
 </div>
-<label>Time<select id="hour"><option value="15">Day</option><option value="18">Dusk</option><option value="22">Night</option></select></label>
-<label>Weather<select id="weather"><option>Overcast</option><option>Rain</option><option>Clear</option></select></label>
-<label>Fire<input type="checkbox" id="fire"></label>
-<label>Ground lamps<input type="checkbox" id="ground"></label>
-<label>Loft &amp; porch lamps<input type="checkbox" id="upper"></label>
-<label>Sound<input type="checkbox" id="sound" checked></label>
-<label>View<select id="view"><option value="">Jump to…</option></select></label>
-</details>
-</div>
+<dialog id="recovery" aria-labelledby="issue" aria-describedby="advice">
+  <h2 id="issue"></h2>
+  <p id="advice"></p>
+  <div><button id="retry" data-zh="重新加载">Reload</button><button class="language" data-zh="English">中文</button></div>
+</dialog>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 <script type="module" src="./js/gi-ui.js"></script>
-</html>

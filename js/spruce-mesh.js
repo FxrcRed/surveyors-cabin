@@ -34,12 +34,12 @@ export const ARCHETYPES = [
 ];
 
 // Map local bough UV (u, v in 0..1) into one of the four 2x2 atlas tiles with safe border padding.
-function atlasUV(tile, u, v, flipU) {
+function atlasUV(tile, u, v, flipU, inset = 0.016) {
   const col = tile & 1, row = (tile >> 1) & 1;
   const su = flipU ? 1 - u : u;
   // Canvas row 0 is top (GL v in 0.5..1.0); row 1 is bottom (GL v in 0.0..0.5).
-  const u0 = col * 0.5 + 0.016, v0 = (1 - row) * 0.5 + 0.016;
-  return [u0 + su * 0.468, v0 + v * 0.468];
+  const u0 = col * 0.5 + inset, v0 = (1 - row) * 0.5 + inset;
+  return [u0 + su * (0.5 - 2 * inset), v0 + v * (0.5 - 2 * inset)];
 }
 
 export function geometry(T, spec, shapeIdx) {
@@ -226,6 +226,10 @@ export function geometry(T, spec, shapeIdx) {
         const angleOff = layer ? (random() < 0.5 ? 1 : -1) * (0.18 + 0.18 * random()) : 0.0;
         const lenScale = layer ? (0.80 + 0.14 * random()) : 1.0;
         const ldx = Math.cos(angle + angleOff), ldz = Math.sin(angle + angleOff);
+        // Retain a central rib in lower whorls. The two wing angles vary
+        // down each spray so an edge-on view still sees drooping needles.
+        const rib = spec.drape && h < .42 && layer === 0;
+        const cols = rib ? 3 : 2;
         for (let j = 0; j <= segments; j++) {
           const t = j / segments;
           const reach = (layer ? 0.06 + 0.90 * t : 0.02 + 0.98 * t) * lenScale;
@@ -234,11 +238,12 @@ export function geometry(T, spec, shapeIdx) {
           const swoop = -arch * (1 + 0.12 * mature) * Math.sin(Math.PI * Math.min(1, t * 0.92)) + 0.042 * t * t;
           const y = baseY + yLayerOff + len * (lift * reach + swoop);
           const tilt = twist + (layer ? underTilt : -0.08 + 0.16 * t);
-          for (const side of [-1, 1]) {
+          for (const side of (rib ? [-1, 0, 1] : [-1, 1])) {
             const tipTaper = 1.0 - 0.18 * Math.pow(t, 2.0);
             const w = width * spread * (layer ? 0.86 : 1.0) * (0.90 + 0.10 * Math.sin(t * Math.PI)) * tipTaper * side;
             const px = bendX(h) + ldx * radial - ldz * w * Math.cos(tilt);
-            const py = Math.min(0.995, y + w * Math.sin(tilt));
+            const hang = rib ? (.22+.15*Math.sin(4.4*t+angle+shapeIdx)+.14*t)*Math.abs(w) : 0;
+            const py = Math.min(0.995, y + w * Math.sin(tilt) - hang);
             const pz = bendZ(h) + ldz * radial + ldx * w * Math.cos(tilt);
             pos.push(px, py, pz);
             // Soft hemispherical canopy normal reads naturally from both high aerial and ground eye-level.
@@ -247,7 +252,7 @@ export function geometry(T, spec, shapeIdx) {
             const nz = ldz * 0.72 + ldx * 0.18 * side;
             const nl = Math.hypot(nx, ny, nz) || 1;
             norm.push(nx / nl, ny / nl, nz / nl);
-            const [au, av] = atlasUV(tile, (side + 1) * 0.5, t, flipU);
+            const [au, av] = atlasUV(tile, (side + 1) * 0.5, t, flipU, spec.inset);
             uv.push(au, av);
             const ao = (layer ? 0.60 : 0.74) + 0.30 * reach + 0.10 * h;
             const v = T.MathUtils.clamp(ao * boughVal, 0.42, 1.25);
@@ -258,9 +263,9 @@ export function geometry(T, spec, shapeIdx) {
             colors.push(v, warmV, tipReach);
             exposure.push((layer ? 0.60 : 0.84) * (0.46 + 0.54 * reach));
           }
-          if (j) {
-            const a = start + 2 * (j - 1);
-            indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          if (j) for(let s=0;s<cols-1;s++) {
+            const a = start + cols * (j - 1) + s;
+            indices.push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols);
           }
         }
       }
@@ -287,7 +292,7 @@ export function geometry(T, spec, shapeIdx) {
         const nx = ca * side * 0.48, ny = 0.82, nz = sa * side * 0.48;
         const nl = Math.hypot(nx, ny, nz) || 1;
         norm.push(nx / nl, ny / nl, nz / nl);
-        const [au, av] = atlasUV(3, (side + 1) * 0.5, t, flipU);
+        const [au, av] = atlasUV(3, (side + 1) * 0.5, t, flipU, spec.inset);
         uv.push(au, av);
         colors.push(0.94, 0.24 + 0.28 * ((k % 2) * 0.5 + 0.25), 0.72 + 0.26 * t);
         exposure.push(0.72 + 0.16 * t);

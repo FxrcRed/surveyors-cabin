@@ -1,3 +1,50 @@
+# 林中小屋 · 实时漫游
+
+[English](README.md) · `rebuild/blender-gi`
+
+站在门口，听着雨声把门关上。上阁楼听雨点敲屋顶，或沿着林间小路走到尽头，看船身、系缆和湖面一起起伏。
+
+当前分支的入口是 `index.html`。场景由 Three.js 实时绘制，室内使用 Blender Cycles 分通道烘焙的光照。开场可选择自由漫游或 54 秒实时导览。导览可以暂停或跳段，结束时会恢复原来的场景状态。
+
+## 在本机运行
+
+在本目录启动静态服务器，打开 [本机预览](http://127.0.0.1:8765/)。使用支持 WebGL 2 的现代浏览器并启用硬件加速。模型、贴图、字体和声音均从本地读取。
+
+```sh
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+| 操作 | 桌面端 |
+| --- | --- |
+| 移动、跑步、蹲下 | WASD、Shift、C |
+| 开门、拨灯、拉抽屉 | 对准目标，按 E 或单击 |
+| 上下阁楼 | L |
+| 切换机位、天气、时间、灯光、语言或声音 | Esc 打开环境菜单 |
+| 播放或暂停昼夜变化，约一分钟走完一天 | T 或时间滑杆旁的「昼夜」 |
+| 隐藏或显示界面 | H |
+| 摄影 | P 进入，拖动取景，点按对焦，按快门导出 PNG。Esc 或 P 退出 |
+
+想看极光，可以直接选导览第 9 段。漫游时打开环境菜单，切到「码头尽头」，选「极光」。晴朗的午夜，抬头看林梢，再低头看水面。
+
+导览中按 P 或点右上角相机可定格拍照。退出摄影会回到刚才的镜头，按播放继续。
+
+也可以从影片进入摄影。把 `#reel-wide-2250` 加到本地预览地址末尾，会接过正片第 37.5 秒的极光机位。试试 `#reel-rain-0008` 拍木板上的雨滴。拖动镜头换角度，按 P 收起相机，回到附近能步行的地方。影片里的文字和转场不会带进场景。
+
+昼夜流转保留当前天气。拖动时间滑杆可以停在指定时刻。滑杆有焦点时，用方向键可在 00:00 至 23:59 间逐分钟调节。进入摄影或导览时，原场景的时间暂停，返回后继续。
+
+触屏可用左侧摇杆移动，右侧拖动转向，点按目标提示交互。摄影和导览入口在环境菜单里。
+
+相机默认随屏，也可在右上角选择横幅、方形或竖幅。选 9:19.5 就可以用电脑拍手机壁纸。点按对焦后，变焦或切换画幅会保留选中的焦点。焦点离开画面后，相机会回到中央对焦。桌面照片长边最高 3840 像素，触屏设备会限制输出像素数。照片生成过程中再次按快门可以取消。
+
+模型与图像的使用范围见 [许可文件](LICENSE)。[音效记录](sfx/CREDITS.md) 与下方旧版署名只适用于对应素材。当前版新增的纹理需要单独核实授权。
+
+---
+
+<details>
+<summary>历史版本 · 剧情短篇的介绍、操作和素材记录</summary>
+
+以下是剧情版的存档说明。公开试玩地址、剧情、角色及结局对应当时的版本。
+
 <div align="center">
 
 # 无名测绘员的遗稿 · The Surveyor's Cabin
@@ -7,7 +54,7 @@
 
 三天 · 约 20 分钟 · 四个结局 · 中英双语，有配音
 
-[**▶ 在浏览器里打开**](https://fxrcred.github.io/surveyors-cabin/) · [English](README.md) · three.js · 无需构建 · 代码 MIT
+[**▶ 在浏览器里打开**](https://fxrcred.github.io/surveyors-cabin/) · [English](README.md) · three.js · 无需构建
 
 <a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="雪夜针叶林里的原木小屋，窗里和门廊亮着灯，上方是标题《无名测绘员的遗稿》"></a>
 
@@ -75,4 +122,6 @@ python -m http.server 8765
 | 配音 | 用 [Chatterbox](https://github.com/resemble-ai/chatterbox)（Resemble AI）AI 合成，音色克隆自 [LibriVox](https://librivox.org/) 上 Peter Yearsley、Ruth Golding 的朗读 | MIT（Chatterbox）；LibriVox 录音为公有领域 |
 | 库 | [three.js](https://threejs.org/)、[three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh)、[Draco](https://github.com/google/draco) | MIT、MIT、Apache 2.0 |
 
-代码按 [MIT 许可](LICENSE) 开放。小屋模型、故事和截图 © Fxrc，保留所有权利，转载或使用请先联系。
+[MIT 许可](LICENSE) 限于 `index.html` 中的源代码。小屋模型、故事和截图 © Fxrc，保留所有权利，转载或使用请先联系。
+
+</details>

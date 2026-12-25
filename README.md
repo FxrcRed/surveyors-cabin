@@ -1,3 +1,50 @@
+# The Surveyor’s Cabin · Interactive walkthrough
+
+[中文](README.zh.md) · `rebuild/blender-gi`
+
+Close the door and listen to the rain change. Climb to the loft to hear it on the roof, or follow the trail to the lake and watch the boat tug on its mooring.
+
+This branch starts at `index.html`. Three.js renders the scene in real time using separate lighting passes baked in Blender Cycles. Explore freely or play a 54-second guided tour. Pause, skip to any shot, or return to the scene as you left it.
+
+## Run locally
+
+Start a static server from this directory and open the [local preview](http://127.0.0.1:8765/) in a WebGL 2 browser with hardware acceleration enabled. The model, textures, fonts and sounds load locally.
+
+```sh
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+| Action | Desktop |
+| --- | --- |
+| Walk, run, crouch | WASD, Shift, C |
+| Use doors, lamps and drawers | Aim and press E or click |
+| Move between floors | L |
+| Change viewpoint, weather, time, lights, language or sound | Esc opens Environment |
+| Play or pause a full day in about a minute | T or Cycle next to the time slider |
+| Hide or show controls | H |
+| Take a photo | Press P, drag to frame, click to focus and use the shutter to save a PNG. Esc or P exits |
+
+For the northern lights, skip to shot 9. When exploring on foot, open Environment and choose Lake view and Aurora. Look above the treetops, then down at the water.
+
+During the tour, press P or tap the camera to freeze a shot. Leaving the camera returns you to the same point in the tour. Press Play to continue.
+
+To take over a film camera, append `#reel-wide-2250` to the local preview URL for the northern lights at 37.5 seconds, or `#reel-rain-0008` for a raindrop hitting the pier. Drag to reframe the shot. Press P to return to a nearby walkable spot. Film titles and transitions stay in the edit.
+
+The day cycle follows your current weather. Move the slider to stop at a particular time. With the slider focused, use the arrow keys to step one minute at a time, from 00:00 to 23:59. Photography and the tour suspend the cycle and restore it when you return.
+
+On touchscreens, use the left stick to walk, drag on the right to look around and tap the action prompt to interact. The camera and tour are also in Environment.
+
+The camera starts at the screen ratio. Pick a landscape, square or portrait frame at the top right. Choose 9:19.5 to shoot a phone wallpaper on a desktop. A tap sets focus. Zooming and changing the frame keep that point in focus until it leaves the frame. The long edge can reach 3840 pixels on desktop. Coarse-pointer devices use a smaller pixel budget. Press the shutter again during development to cancel.
+
+See [LICENSE](LICENSE) and the [sound credits](sfx/CREDITS.md). The historical credits below only cover the assets they identify. Check rights separately for textures added to the walkthrough.
+
+---
+
+<details>
+<summary>Archive · Narrative edition, controls and credits</summary>
+
+The public demo link, characters, story and endings below refer to the historical narrative edition.
+
 <div align="center">
 
 # The Surveyor's Cabin
@@ -7,7 +54,7 @@ Thirty years of spring reports from the Surveyor, then this year none. You are t
 
 Three days · about 20 minutes · four endings · English and Chinese, with voice-over
 
-[**▶ Open it in your browser**](https://fxrcred.github.io/surveyors-cabin/) · [中文说明](README.zh.md) · three.js · no build step · code MIT
+[**▶ Open it in your browser**](https://fxrcred.github.io/surveyors-cabin/) · [中文说明](README.zh.md) · three.js · no build step
 
 <a href="https://fxrcred.github.io/surveyors-cabin/"><img src="docs/social.jpg" width="820" alt="A log cabin in a snowy pine forest at night, one lit window and a porch lamp, the title The Surveyor's Cabin above"></a>
 
@@ -75,4 +122,6 @@ Built by vibe coding with Claude.
 | Voice-over | AI-synthesized with [Chatterbox](https://github.com/resemble-ai/chatterbox) (Resemble AI), voices cloned from [LibriVox](https://librivox.org/) readings by Peter Yearsley and Ruth Golding | MIT (Chatterbox); LibriVox recordings are public domain |
 | Libraries | [three.js](https://threejs.org/), [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), [Draco](https://github.com/google/draco) | MIT, MIT, Apache 2.0 |
 
-The code is under the [MIT License](LICENSE). The cabin model, the story and the screenshots are © Fxrc, all rights reserved; please ask before reusing them.
+The [MIT License](LICENSE) covers the source code in `index.html` only. The cabin model, the story and the screenshots are © Fxrc, all rights reserved. Please ask before reusing them.
+
+</details>

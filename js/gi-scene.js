@@ -3,7 +3,9 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {lightingUniforms,bindGI,porchCache} from './gi-shader.js';
 import {yard} from './gi-yard.js';
-import {sunCache} from './gi-sun.js';
+import {sunCache,sunAir} from './gi-sun.js';
+import {breeze} from './gi-audio.js';
+import {waterworks} from './gi-waterworks.js';
 
 function probes(renderer){
   const generator=new T.PMREMGenerator(renderer);
@@ -205,6 +207,10 @@ export async function load(renderer,mark,progress){
   const loader=new GLTFLoader().setDRACOLoader(draco);
   const dir='./textures/gi/';
   let done=0;
+  // The GLB starts a second stage (Draco + embedded WebPs). Give it
+  // a connection before the independent ground and shoreline images.
+  const modelBytes=get('./cabin_gi.glb').then(r=>r.arrayBuffer()).then(b=>{progress(done+=32);return b});
+  const modelReady=modelBytes.then(bytes=>loader.parseAsync(bytes,'./'));
   const terrainMaps=Promise.all(['mud/diff','mud/nor_gl','mud/surface','spruce','door','fern','riverbed'].map(async key=>{
     const texture=await new T.TextureLoader().loadAsync(dir+key+'.webp');
     texture.wrapS=texture.wrapT=T.RepeatWrapping;
@@ -223,8 +229,6 @@ export async function load(renderer,mark,progress){
   })));
   // Start geometry and atlas decoding as each response arrives. Neither
   // depends on the slowest shoreline image or on the material manifest.
-  const modelBytes=get('./cabin_gi.glb').then(r=>r.arrayBuffer()).then(b=>{progress(done+=32);return b});
-  const modelReady=modelBytes.then(bytes=>loader.parseAsync(bytes,'./'));
   const atlasFiles=['interior','shell'].flatMap(a=>['sky','fire','lamps_ground','lamps_upper_porch'].map(c=>a+'_'+c));
   const blobs=atlasFiles.map(async key=>{
     const blob=await (await get(dir+key+'.png')).blob();
@@ -243,6 +247,8 @@ export async function load(renderer,mark,progress){
   }));
   const downloads=Promise.all([get(dir+'manifest.json').then(r=>r.json()),terrainMaps,dockMaps,
     modelBytes,...blobs]).then(result=>{mark('downloaded');return result});
+  // Both procedural probes are independent of the model and atlases.
+  const [warm,cool]=probes(renderer);
   const [[manifest,ground,dock],gltf,atlases]=await Promise.all([downloads,modelReady,atlasReady]);
   const maps=manifest.textures;
   atlasFiles.forEach((key,i)=>{maps[key].texture=atlases[i]});
@@ -255,14 +261,17 @@ export async function load(renderer,mark,progress){
   const upper=o=>/loft|porch/.test(o.name);
   const lamps=[...nodes.values()].filter(o=>o.userData.power).sort((a,b)=>upper(a)-upper(b));
   const u=lightingUniforms(lamps);
+  // bindGI takes a shallow snapshot of the uniform bindings. Register the
+  // fire before any material takes that snapshot. It only contributes
+  // through fireboxAperture, never through the global point-light list.
+  u.uFireColor={value:new T.Color(0xff7a34)};
+  u.uFireRange={value:1.65};
   u.uWoodScan={value:ground[4]};
   const door=nodes.get('door_wood');
   u.uDoorNormal={value:new T.Vector3()};
-  const [warm,cool]=probes(renderer);
   scene.background=new T.Color();
   scene.fog=new T.Fog(0,5,48);
   const haloMap=lampGradient();
-  const outside=yard(scene,ground,cool,u,dock,haloMap);
   const materials=[],glows=[];
   const clock={value:0},burn={value:0};
   const foldVertices=softenFold(nodes.get('interior'));
@@ -377,34 +386,34 @@ export async function load(renderer,mark,progress){
       }
     });
   }
+  const fill=new T.PointLight(0xfff0dd,0,3);
+  fill.position.set(0,1.78,0);
+  const sky=new T.HemisphereLight(0xe0efff,0x66534a),sun=new T.DirectionalLight(0xfff2d6);
+  const baseSky=sky.color.clone(),curtainLight=new T.Color(.36,.96,.91);
+  scene.add(fill,sky,sun);
+  // Queue the cabin's PBR variants before generating the forest and boat.
+  // Use the real linear target and final light list so prepare() reuses
+  // the linked programs. The full-scene compile and GPU fence still follow.
+  const hdr=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType});
+  renderer.setRenderTarget(hdr);
+  try{renderer.compile(model,camera,scene)}finally{renderer.setRenderTarget(null)}
+  const outside=yard(scene,ground,cool,u,dock,haloMap);
   const mist=lampMist(scene,lamps,haloMap);
   const smoke=chimneySmoke(scene);
+  const water=waterworks(scene);
   const bathroomMirror=bathMirror(scene);
-  const point=(hex,x,y,z,r)=>{
-    const light=new T.PointLight(hex,0,r);
-    light.position.set(x,y,z);
-    scene.add(light);
-    return light;
-  };
-  // Upload only to the aperture-aware BRDF, never to the global light list.
-  const fire=new T.PointLight(0xff7a34,0,1.65);
-  fire.position.copy(u.uFirePos.value);
-  u.uFireColor={value:fire.color};
-  u.uFireRange={value:fire.distance};
   const shadow=porchCache(nodes,u);
   const sunShadow=sunCache(nodes,outside,u);
-  const fill=point(0xfff0dd,0,1.78,0,3);
-  const sky=new T.HemisphereLight(0xe0efff,0x66534a),sun=new T.DirectionalLight(0xfff2d6);
   const sunDir=u.sunDir.value,sunColor=u.sunColor.value;
-  const moonDir=new T.Vector3(.36,.46,.81).normalize();
+  const moonDir=u.moonDir.value,solarDir=u.solarDir.value;
   const afternoon=new T.Vector3();
   const dayAir=new T.Color(.59,.73,.85),cloudAir=new T.Color(.48,.57,.67);
   const noon=new T.Color(1,.89,.735),sunset=new T.Color(1,.42,.145),moon=new T.Color(.41,.62,1);
   const nightHaze=new T.Color(.019,.034,.069),eveningHaze=new T.Color(.205,.267,.345);
-  scene.add(sky,sun);
   const env={hour:18,weather:'Rain'};
+  u.nightEye={value:0};
   const flame=nodes.get('stove_fire');
-  function update(t,toggles){
+  function update(t,toggles,windPhase){
     clock.value=t;
     const k=name=>toggles.get(name).k;
     const wet=+(env.weather==='Rain'), clear=env.weather==='Clear';
@@ -447,7 +456,7 @@ export async function load(renderer,mark,progress){
     // Roots stay planted while the six tips flutter independently.
     burn.value=k('stove_fire')*(1+.42*(flicker-1));
     u.uStoveOpen.value=.5+nodes.get('stove_door').rotation.y/(Math.PI/2);
-    u.uFirePower.value=fire.intensity=.074*heat;
+    u.uFirePower.value=.074*heat;
     fill.intensity=ground*.14;
 
     // Keep the baked interior calibration independent of the exterior sky.
@@ -466,15 +475,23 @@ export async function load(renderer,mark,progress){
     u.uDaylight.value=daylight;
     u.dusk.value=dusk;
     u.nightClear.value=nightClear;
+    // Across midnight the curtain stays continuous. Keep the familiar 22:00
+    // moonlight intact, and let overcast skies hide the high atmosphere.
+    const aurora=u.aurora.value=nightClear*T.MathUtils.smoothstep(Math.abs(env.hour-12),10,11.65);
+    u.nightEye.value=aurora*outdoorBlend;
+    u.uSkyTint.value.g+=.26*aurora;
+    u.uSkyTint.value.b+=.18*aurora;
     if(clear){
       const hourAngle=(env.hour-12)*Math.PI/12;
-      sunDir.set(-Math.sin(hourAngle),.085+.86*Math.cos(hourAngle),.18+.08*Math.cos(hourAngle))
-        .lerp(moonDir,nightClear).normalize();
-      if(dryDay>0){
-        // At 15:00 clear the upstream canopy while keeping the west wall in shade.
-        afternoon.set(.566*Math.sin(hourAngle),1.025*Math.cos(hourAngle),.77).normalize();
-        sunDir.lerp(afternoon,dryDay).normalize();
-      }
+      // Extend the established 08:00–16:00 path to both horizons. The old
+      // dawn/dusk vectors pointed to the opposite side of the sky.
+      const east=Math.sin(hourAngle),up=Math.cos(hourAngle);
+      solarDir.set(east,.085+.86*up,.18+.08*up).normalize();
+      afternoon.set(.566*east,1.025*up,.77).normalize();
+      solarDir.lerp(afternoon,T.MathUtils.smoothstep(up,0,.5)).normalize();
+      // Fade the key light across twilight without sweeping a visible disc
+      // from the moon's position to the sunrise.
+      sunDir.copy(solarDir).lerp(moonDir,nightClear).normalize();
       sunColor.copy(noon).lerp(sunset,dusk).lerp(moon,nightClear);
     }else{
       sunDir.set(-4,8,3);
@@ -485,6 +502,8 @@ export async function load(renderer,mark,progress){
     sun.color.copy(sunColor);
     // Cloudy weather retains only the original broad, unshadowed fill.
     sky.intensity=level*(clear?.88-.19*nightClear:1.22);
+    sky.color.copy(baseSky).lerp(curtainLight,.69*aurora);
+    sky.intensity+=.155*aurora;
     sun.intensity=clear?2.03*clearDay+.52*dusk+.105*nightClear:level*.24;
     sky.intensity*=1-dryDay*(clear?.60:.28);
     u.uSunGain.value=1+dryDay*(clear?.69:-.76);
@@ -497,6 +516,8 @@ export async function load(renderer,mark,progress){
     const twilight=1-Math.abs(2*daylight-1);
     scene.background.setRGB(.47+.34*twilight,.64-.05*twilight,.83-.27*twilight).multiplyScalar(level);
     if(clear)scene.background.setRGB(.43,.62,.84).multiplyScalar(level).lerp(eveningHaze,dusk).lerp(nightHaze,nightClear);
+    scene.background.g+=.012*aurora;
+    scene.background.b+=.007*aurora;
     scene.fog.color.copy(scene.background);
     if(wet)scene.fog.color.multiplyScalar(1.58);
     [scene.fog.near,scene.fog.far]=env.fog||[5,wet?36:clear?78:49];
@@ -523,30 +544,56 @@ export async function load(renderer,mark,progress){
       scene.background.lerp(clear?dayAir:cloudAir,dryDay);
       scene.fog.color.copy(scene.background);
     }
-    outside.update(t,wet,ibl,scene.background,daylight,far);
+    outside.update(t,wet,ibl,scene.background,daylight,far,windPhase);
+    water.update(t,toggles,camera,level);
     smoke(t,heat,wet,daylight,scene.fog.color,Math.max(Math.abs(camera.position.x),Math.abs(camera.position.z))>2.05);
   }
-  // Loft bedding and furniture cannot be seen through the ground-floor
-  // entrance below the continuous deck. Keep the roof and wall lining.
-  const upstairs=[];
-  nodes.get('interior').traverse(o=>{
-    if(!o.isMesh)return;
-    o.geometry.computeBoundingBox();
-    if(o.geometry.boundingBox.min.y>=2.26&&!/deck|log|iron/.test(o.material.name))upstairs.push(o);
-  });
-  for(const [id,o] of nodes)if(/^(loft_cabinet|bedside_drawer|ceiling_light_loft)/.test(id))upstairs.push(o);
-  const pipeline=optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sunShadow,u.uOutGrade,[...ground,...dock,...atlases]);
+  const interior=entrance(nodes);
+  const pipeline=optics(renderer,scene,camera,outside,bathroomMirror,interior,shadow,sunShadow,u,hdr,[...ground,...dock,...atlases]);
   pipeline.foldVertices=foldVertices;
   mark('materials');
   progress(91);
-  return {scene,camera,nodes,model,lamps,env,update,pipeline,obstacles:outside.obstacles};
+  return {scene,camera,nodes,model,lamps,env,update,pipeline,water,obstacles:outside.obstacles,
+    get windStrength(){return outside.wind.x}};
 }
 
+// Bound the doorway in plan. Keep the whole opening even when the door
+// is shut: there are real seams between boards. Both horizontal mirrors
+// share the same x/z projection. Never mask the wall lining, deck or
+// structure spanning both levels, even when part of a furniture mesh.
+function entrance(nodes){
+  const props=[],hidden=[],world=new T.Box3();
+  const room=new T.Box3(new T.Vector3(-1.72,.11,-1.72),new T.Vector3(1.72,3.91,1.72));
+  for(const [name,node] of nodes)if(!['shell','entry_porch_lamp','door_wood'].includes(name)){
+    node.traverse(m=>{
+      if(!m.isMesh)return;
+      if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();
+      props.push(m);
+    });
+  }
+  return {hide(p){
+    const dz=p.z-1.87;
+    const left=(p.x-.66)/dz,right=(p.x+.66)/dz;
+    for(const o of props){
+      if(!o.visible)continue;
+      const b=world.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if(!room.containsBox(b)||(b.min.y<2.26&&b.max.y>2.21))continue;
+      if(dz>0){
+        const near=1.87-b.max.z,far=1.87-b.min.z;
+        if(b.max.x>=-.66-right*(right>0?far:near)&&b.min.x<=.66-left*(left>0?near:far))continue;
+      }
+      hidden.push(o);o.visible=false;
+    }
+  },restore(){
+    for(const o of hidden)o.visible=true;
+    hidden.length=0;
+  }};
+}
 // Linear scene and separable half-size highlight blur. Only the final pass
 // runs the display transform, so intensity above white survives extraction.
-function optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sunShadow,uOutGrade,uploads){
-  const target=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer});
-  const hdr=target(true), horizontal=target(), vertical=target();
+function optics(renderer,scene,camera,outside,bathroomMirror,interior,shadow,sunShadow,u,hdr,uploads){
+  const target=()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+  const horizontal=target(), vertical=target();
   let hdrSamples=0;
   const gl=renderer.getContext();
   if(renderer.capabilities.isWebGL2&&gl.getInternalformatParameter){
@@ -594,8 +641,11 @@ function optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sun
     }`;
   const x=pass(hdr,blur,{axis:stepX,extract:{value:1}});
   const y=pass(horizontal,blur,{axis:stepY,extract:{value:0}});
+  const air=sunAir(camera,hdr,u,pass);
   const final=pass(hdr,`
-    uniform float uOutGrade;
+    uniform float uOutGrade,airStrength,nightEye;
+    uniform sampler2D airMap,depthMap;
+    uniform vec2 depthRange;
     void main(){
       // Edge-directed reconstruction keeps flat texture regions unfiltered.
       vec2 h=pixel*(.5/2.7);
@@ -612,6 +662,12 @@ function optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sun
       vec3 filtered=.5*(texture2D(source,st+delta).rgb+texture2D(source,st-delta).rgb);
       c=mix(c,filtered,.24*smoothstep(.05,.18,slope));
       vec3 bloom=.21*texture2D(glow,st).rgb;
+      if(airStrength>0.){
+        vec4 light=texture2D(airMap,st);
+        float z=depthRange.x/(1.+texture2D(depthMap,st).r*depthRange.y);
+        // Limit bleed from the low-resolution air behind a nearby edge.
+        c+=airStrength*light.rgb*min(1.,z*1.12/max(.001,light.a));
+      }
       gl_FragColor=vec4(c+.0011+bloom,1.);
       if(uOutGrade>0.){
         // Work in linear light before ACES. Keep the original black offset only on the ungraded path.
@@ -624,13 +680,23 @@ function optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sun
         film/=1.+.045*max(0.,lum-.72);
         gl_FragColor.rgb=mix(gl_FragColor.rgb,film,uOutGrade);
       }
-#include <tonemapping_fragment>
-#include <colorspace_fragment>
-    }`);
-  final.material.uniforms.uOutGrade=uOutGrade;
+      if(nightEye>0.){
+        // Preserve the lamp filament while the eye adapts to a moonlit
+        // foreground. Use one gain for all channels to keep the hue stable.
+        float lum=dot(c+bloom,vec3(.2126,.7152,.0722));
+        gl_FragColor.rgb+=(c+bloom)*(nightEye*1.75/(1.+85.*lum));
+      }
+#ifdef LENS_SAMPLE
+      gl_FragColor.rgb*=sampleWeight;
+#else
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+#endif
+    }`,{...air.uniforms,uOutGrade:u.uOutGrade,nightEye:u.nightEye});
   function resize(){
     const {width:w,height:h}=renderer.domElement;
     hdr.setSize(w,h);
+    air.resize(w,h);
     horizontal.setSize(Math.ceil(w/2),Math.ceil(h/2));
     vertical.setSize(horizontal.width,horizontal.height);
     step.value.set(2.7/w,2.7/h);
@@ -639,33 +705,41 @@ function optics(renderer,scene,camera,outside,bathroomMirror,upstairs,shadow,sun
   }
   resize();
   renderer.info.autoReset=false;
-  function post(){
+  function post(film){
+    air.draw(renderer,ortho);
     renderer.setRenderTarget(horizontal);
     renderer.render(x,ortho);
     renderer.setRenderTarget(vertical);
     renderer.render(y,ortho);
-    renderer.setRenderTarget(null);
-    renderer.render(final,ortho);
+    if(film)film.add();
+    else{
+      renderer.setRenderTarget(null);
+      renderer.render(final,ortho);
+    }
   }
-  return {resize,post,shadow,sunShadow,mirrorOn:outside.mirrorOn,async prepare(){
+  return {resize,post,shadow,sunShadow,mirrorOn:outside.mirrorOn,
+    lens:{final,ortho,depth:hdr.depthTexture},
+    async prepare(){
     renderer.setRenderTarget(hdr);
     const compilation=renderer.compileAsync(scene,camera);
     // Queue terrain uploads while the driver is linking material programs.
     for(const texture of uploads)renderer.initTexture(texture);
     await compilation;
     renderer.setRenderTarget(null);
-  },draw(){
+  },draw(film){
     renderer.info.reset();
     const p=camera.position;
     const outdoors=Math.max(Math.abs(p.x),Math.abs(p.z))>2.05;
-    for(const o of upstairs)o.visible=!outdoors;
     shadow.draw(renderer);
     sunShadow.draw(renderer,camera);
-    outside.reflect(renderer,camera);
-    bathroomMirror.reflect(renderer,camera,!outdoors);
-    renderer.setRenderTarget(hdr);
-    renderer.render(scene,camera);
-    this.post();
+    if(outdoors)interior.hide(p);
+    try{
+      outside.reflect(renderer,camera);
+      bathroomMirror.reflect(renderer,camera,!outdoors,outside.exterior);
+      renderer.setRenderTarget(hdr);
+      renderer.render(scene,camera);
+    }finally{if(outdoors)interior.restore()}
+    this.post(film);
   }};
 }
 
@@ -704,14 +778,23 @@ function lampMist(scene,lamps,map){
 }
 
 function chimneySmoke(scene){
-  // Wide soft Gaussian puff texture using the existing SpriteMaterial shader (+0 programs).
+  // Bake a small, deterministic turbulence field once for the whole column.
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=64;
-  const ctx=canvas.getContext('2d'),grad=ctx.createRadialGradient(32,32,2,32,32,32);
-  for(const [stop,alpha] of [[0,.95],[.35,.62],[.68,.22],[1,0]])
-    grad.addColorStop(stop,'rgba(255,255,255,'+alpha+')');
-  ctx.fillStyle=grad;
-  ctx.fillRect(0,0,64,64);
+  const ctx=canvas.getContext('2d'),image=ctx.createImageData(64,64);
+  const noise=Float32Array.from({length:32*32},(_,i)=>Math.sin(i*127.1+31.7)*43758.5453%1);
+  const {lerp,smoothstep}=T.MathUtils;
+  function sample(x,y){
+    const i=Math.floor(x)+32*Math.floor(y),u=smoothstep(x%1,0,1),v=smoothstep(y%1,0,1);
+    return lerp(lerp(noise[i],noise[i+1],u),lerp(noise[i+32],noise[i+33],u),v);
+  }
+  image.data.fill(255);
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    const r=Math.hypot(x-31.5,y-31.5)/31.5;
+    const curl=sample(x/14,y/18)+.53*sample(x/7,y/9)+.24*sample(x/3,y/4);
+    image.data[(64*y+x)*4+3]=255*(1-smoothstep(r,.06,1))*Math.max(0,.78+.68*curl);
+  }
+  ctx.putImageData(image,0,0);
   const map=new T.CanvasTexture(canvas);
   const count=16, period=7.8;
   const puffs=Array.from({length:count},(_,i)=>{
@@ -725,16 +808,19 @@ function chimneySmoke(scene){
   const tint=new T.Color();
   return (t,heat,wet,daylight,fogColor,outdoors)=>{
     const active=outdoors&&heat>.02;
+    const wind=breeze(t,wet,daylight);
     tint.copy(fogColor).multiplyScalar(1.38+.38*daylight).addScalar(.08+.12*daylight);
     for(const p of puffs){
       p.sprite.visible=active;
       if(!active)continue;
       const age=((t/period)+p.phase)%1;
-      const rise=age*3.85;
+      const rise=age*(3.85-1.53*wet);
       const sway=Math.sin(t*.65+p.seed+age*4.1)*(.10+.26*age);
-      const drift=(wet?.88:.48)*age*age;
+      const drift=(.35+wind*1.25)*age*age;
       p.sprite.position.set(2.42+drift+sway*.55,3.46+rise,-1.52+.36*drift+sway*.38);
-      p.sprite.scale.setScalar(.24+age*(1.12+.26*wet));
+      const size=.24+age*(1.12+.26*wet);
+      p.mat.rotation=p.seed+age*.94;
+      p.sprite.scale.set(size*(.84+.14*Math.sin(p.seed)),size*1.24,1);
       const envAlpha=Math.sin(Math.min(1,age*5.5)*Math.PI*.5)*Math.pow(1-age,1.35);
       p.mat.color.copy(tint);
       p.mat.opacity=Math.min(1,heat)*.22*envAlpha*(wet?.78:1);
@@ -822,7 +908,7 @@ function bathMirror(scene){
   const sphere=new T.Sphere(new T.Vector3(mx,my,mz),.24);
   return {
     light(v){mirrorLight.value=v},
-    reflect(renderer,camera,indoors){
+    reflect(renderer,camera,indoors,exterior){
       camera.updateMatrixWorld();
       const p=camera.position;
       let active=indoors&&p.z<mz-.02&&Math.hypot(p.x-mx,p.z-mz)<2.8&&p.y<2.35;
@@ -856,11 +942,15 @@ function bathMirror(scene){
       eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
       mirrorVP.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
       const prev=renderer.getRenderTarget();
-      mesh.visible=false;
+      // This mirror faces -Z inside the windowless cabin. Its clip plane
+      // excludes the sole exterior opening (+Z), even with the door open.
+      const wasVisible=exterior.visible;
+      mesh.visible=exterior.visible=false;
       try{
         renderer.setRenderTarget(target);
         renderer.render(scene,eye);
       }finally{
+        exterior.visible=wasVisible;
         mesh.visible=true;
         renderer.setRenderTarget(prev);
       }

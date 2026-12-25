@@ -15,4 +15,9 @@ NOTES-*.md
 
 QUALITY-BAR.md
 VISUAL_OVERHAUL_SUMMARY.md
+CABIN-ROADMAP.md
+REBUILD-PLAN-*.md
 debug.log
+# 本地作品展厅和无服务器演示包（含高清成片与场景资产）
+/outputs/cabin-showcase/
+/outputs/林中小屋·离线展厅.zip

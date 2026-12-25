@@ -5,7 +5,7 @@ import {porchGLSL,porchDirect} from './gi-shader.js';
 import {receiveSun,sunShadowGLSL} from './gi-sun.js';
 
 import {trail,shore,farBank,terrainHeight,waterY} from './gi-shore.js';
-import {buildDock,lake,axis,gap,cutGLSL,deadwood,timberBatch,westCape} from './gi-dock.js';
+import {buildDock,lake,axis,gap,cutGLSL,deadwood,timberBatch,westCape,eastCape,rainRingsGLSL} from './gi-dock.js';
 
 import { seeded, geometry, ARCHETYPES } from './spruce-mesh.js';
 
@@ -33,7 +33,7 @@ function boughs(random,tiers,base=.19){
           for(const side of [-1,1]){
             const w=side*(base<.1?.54:.35)*len*(1-.16*t*t);
             pos.push(dx*r-dz*w,Math.max(.012,y+w*tilt),dz*r+dx*w);
-            uv.push((tile%2)*.5+.25+side*.233,(1-(tile>>1))*.5+.016+t*.468);
+            uv.push((tile%2)*.5+.25+side*.241,(1-(tile>>1))*.5+.009+t*.482);
             const c=(.43+.5*t)*(.85+random()*.31);
             colors.push(c*.29,c*.44,c*.32);
           }
@@ -75,11 +75,13 @@ vec3 stormAir(vec3 lit,vec3 surface,float depth,vec3 air){
     vec3 p=cameraPosition+ray*(.125+.25*float(i));
     float drift=sin(dot(p.xz,vec2(.38,.23))+time*.085)
                +sin(dot(p.xz,vec2(-.19,.51))-time*.048);
-    low+=exp(-max(0.,p.y)*1.24)*(.24+.116*drift)*smoothstep(6.,16.,length(p.xz));
+    float height=p.y-(${waterY})*smoothstep(19.,28.,p.z);
+    low+=exp(-max(0.,height)*1.24)*(.24+.116*drift)*smoothstep(6.,16.,length(p.xz));
   }
   float mistHeight=smoothstep(.1,3.4,surface.y);
-  float haze=smoothstep(7.,48.,depth+2.4*low+mistHeight*2.1);
-  float bank=1.-exp(-low*.052*max(0.,depth-10.));
+  float basin=smoothstep(20.,34.,surface.z);
+  float haze=smoothstep(7.,48.+32.*basin,depth+2.4*low+mistHeight*2.1);
+  float bank=1.-exp(-low*(.052-.023*basin)*max(0.,depth-10.));
   float glow=.93+.23*exp(-abs(surface.y-4.)*.32);
   return mix(mix(lit,air*glow,haze),air*.71,bank);
 }
@@ -96,18 +98,17 @@ function southLimit(camera){
 }
 
 // Ease the quadratic shore beyond the playable beach into a low eastern spit.
-const capeX=z=>65+2.6*Math.sin(z*.21)+1.1*Math.cos(z*.57);
 function woodlandHeight(x,z){
   const original=terrainHeight(x,z);
   // Overlapping ridges continue behind the waterline, including the return
   // along the western shore visible when looking back from the pier.
   const west=Math.max(-x-40,0)*T.MathUtils.smoothstep(54-z,0,15);
-  const setback=Math.max(west,westCape(z)-x,x-capeX(z),z-farBank(x));
+  const setback=Math.max(west,westCape(z)-x,x-eastCape(z),z-farBank(x));
   const ridge=(4.9+1.25*Math.sin(.21*x+.14*z)+.74*Math.sin(.49*z-.12*x))
     *T.MathUtils.smoothstep(setback,1,11)
     +(4.7+2.3*Math.cos(.12*x-.21*z))*T.MathUtils.smoothstep(setback,13,26);
   if(z<36)return original+ridge;
-  const inland=Math.max(x-capeX(z),westCape(z)-x,z-farBank(x),shore(Math.min(x,30))-z);
+  const inland=Math.max(x-eastCape(z),westCape(z)-x,z-farBank(x),shore(Math.min(x,30))-z);
   const crest=.60+.17*Math.sin(x*.27+z*.21)+.10*Math.sin(x*.81-z*.42);
   const bank=waterY-.098+crest*Math.tanh(inland*.42);
   const edge=Math.max(T.MathUtils.smoothstep(x,26,34),T.MathUtils.smoothstep(z,60,65));
@@ -156,7 +157,7 @@ function backdrop(scene,trees,leaves,bark,obstacles){
     }
   }
   groves(-95,115,(x,d)=>[x,farBank(x)+d]);
-  groves(33,84,(z,d)=>[capeX(z)+d,z]);
+  groves(33,84,(z,d)=>[eastCape(z)+d,z]);
   groves(7,79,(z,d)=>[westCape(z)+8*(1-T.MathUtils.smoothstep(z,38,55))-d,z]);
   for(const list of [under,bay]){
     const distant=list===bay;
@@ -363,8 +364,16 @@ if(p.x<2.)transformed+=inverse(mat3(modelMatrix))*sway(root,p,14.);
     mat.onBeforeCompile=function(s){
       Object.assign(s.uniforms,uniforms);
       s.uniforms.isFern={value:this===fernMat};
-      if(mat===bark)receiveSun(s,'treeP');
-      else s.fragmentShader=sunShadowGLSL+s.fragmentShader;
+      if(mat===bark)receiveSun(s,'treeP','true',false);
+      else s.fragmentShader=sunShadowGLSL+'uniform bool isFern;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        // Only the spruce scan carries a pale matte on partial coverage.
+        // Its fringe otherwise traces the silhouette against a shaded trunk.
+        if(!isFern){
+          float rim=1.-smoothstep(.44,.98,diffuseColor.a);
+          float nearTree=1.-smoothstep(5.,16.,length(treeP-cameraPosition));
+          diffuseColor.rgb*=1.-.43*nearTree*rim;
+        }`);
       const varyings='varying vec3 treeP,vTreeN; varying float canopyAO;\n';
       s.vertexShader='attribute vec4 fernRoot; uniform bool isFern;\n'+windVertex+varyings+s.vertexShader.replace('#include <project_vertex>',`
 #ifdef USE_INSTANCING
@@ -487,7 +496,8 @@ vTreeN=inverseTransformDirection(normalMatrix*treeNormal,viewMatrix);`);
     plant(x,farBank(x)+.46+grove()*2.6,h,0,h*(.71+.38*grove())).extra=true;
   }
   for(const [k,idx] of [1,2,6,7].entries()){
-    const {trunk,crown}=geometry(T,{...ARCHETYPES[idx],trunkR:ARCHETYPES[idx].trunkR*.67,baseH:[.052,.13,.16,.086][k]},idx);
+    // Visible needle tips extend to pixel 12 in the 1024 px GI atlas.
+    const {trunk,crown}=geometry(T,{...ARCHETYPES[idx],inset:.009,drape:true,trunkR:ARCHETYPES[idx].trunkR*.67,baseH:[.052,.13,.16,.086][k]},idx);
     // Convert the generator's AO, warmth and tip masks into cool needle tones.
     const c=crown.attributes.color,b=trunk.attributes.color;
     for(let i=0;i<c.count;i++){
@@ -559,7 +569,7 @@ vTreeN=inverseTransformDirection(normalMatrix*treeNormal,viewMatrix);`);
               const w=side*length*(sign>0&&layer===1?.31:.21);
               const y=root.y-length*(.19*t+.91*t*t-.28*t**6)*(sign>0&&layer===1?.26:1.)+w*roll;
               branches.push(root.x+r*Math.cos(theta)-w*Math.sin(theta),y,root.z+r*Math.sin(theta)+w*Math.cos(theta));
-              tex.push((tile%2)*.5+.25+side*.233,(1-(tile>>1))*.5+.012+t*.476);
+              tex.push((tile%2)*.5+.25+side*.241,(1-(tile>>1))*.5+.009+t*.482);
               const v=(.29+.48*t)*(layer?.75:1.);
               shades.push(.18*v,.34*v,.22*v);
             }
@@ -576,7 +586,7 @@ vTreeN=inverseTransformDirection(normalMatrix*treeNormal,viewMatrix);`);
   sprays.setIndex(faces);
   sprays.computeVertexNormals();
   scene.add(new T.Mesh(sprays,leaves));
-  for(const src of scene.children.slice(rimStart))casters.push({src});
+  for(const src of scene.children.slice(rimStart))casters.push({src,canopy:src.material===leaves});
   const anchor=trees.flatMap(batch=>batch.list).filter(t=>!t.extra&&t.h>7&&t.x>10)
     .sort((a,b)=>Math.abs(a.z-5.5)-Math.abs(b.z-5.5))[0];
   const cord=trunkMat.clone();
@@ -590,19 +600,15 @@ vTreeN=inverseTransformDirection(normalMatrix*treeNormal,viewMatrix);`);
     wire.push(new T.Vector3(2.495+(anchor.x-2.495)*t,2.122+7.54*t-5.2*t*(1-t),2.2+(anchor.z-2.2)*t));
   }
   scene.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(wire),32,.009,6),cord));
-  const frustum=new T.Frustum(),matrix=new T.Matrix4();
   return {trees,leaves,fernMat,stands:trees.flatMap(batch=>batch.list),light(level,dryDay){
     leaves.color.setScalar(level*.88);
     fernMat.color.setScalar(level*1.32);
     if(dryDay>0)fernMat.color.setRGB(level*(1.32-.28*dryDay),level*(1.32-.40*dryDay),level*(1.32-.14*dryDay));
-  },cull(cam){
-    // A reflected camera has an oblique clip plane, not a rectangular far face.
-    const limit=cam.projectionMatrix.elements[6]===0?southLimit(cam):Infinity;
-    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  },cull(inView,limit){
     for(const {crowns,trunks,list,distant} of trees){
       if(distant&&limit<34){crowns.count=trunks.count=0;continue}
       let n=0;
-      for(const tree of list)if(tree.bounds.min.z<=limit&&frustum.intersectsBox(tree.bounds)){
+      for(const tree of list)if(tree.bounds.min.z<=limit&&inView(tree.bounds)){
         crowns.setMatrixAt(n,tree.matrix);
         trunks.setMatrixAt(n++,tree.matrix);
       }
@@ -817,8 +823,42 @@ function cloudDome(scene,rand,uniforms){
     }`,
     fragmentShader:`varying vec3 direction;
     uniform sampler2D cloudNoise;
-    uniform float time,rain,uClear,uDaylight,dusk,nightClear;
-    uniform vec3 horizon,sunDir,sunColor;
+    uniform float time,rain,uClear,uDaylight,dusk,nightClear,aurora;
+    uniform vec3 horizon,solarDir,moonDir,sunColor;
+    // Look through folded sheets of light. The foot of each sheet is
+    // brightest. Fine strands follow the same inclined magnetic axis,
+    // converging towards the zenith rather than following screen vertical.
+    vec3 curtain(float az,float altitude,float offset,float seed,float t){
+      float x=az+seed;
+      float swell=sin(3.7*x+.19*t)+.33*sin(7.4*x-.21*t+1.7);
+      float fold=x+.13*swell+.055*sin(10.*x+.14*t);
+      float line=offset+.083*swell+.05*sin(12.6*fold+.13*t)
+        +.013*sin(34.*fold-.27*t)+.003*sin(73.*fold+.23*t);
+      float a=altitude-line;
+      float slip=fold+.035*sin(8.*fold+.29*t)-.019*t;
+      vec3 grain=vec3(
+        texture2D(cloudNoise,vec2(.043*fold,.00054*t+seed)).r,
+        texture2D(cloudNoise,vec2(.33*slip,.0031*t)).r,
+        texture2D(cloudNoise,vec2(.94*slip,.006*t+.6)).r);
+      float energy=(.23+.90*grain.x)*(.67+.42*grain.y+.24*grain.z);
+      float foot=exp(-abs(a)*43.)*.63+exp(-abs(a)*11.)*.21;
+      float veil=smoothstep(-.024,.033,a)*exp(-max(a,0.)*(8.2-4.1*grain.y));
+      float height=smoothstep(.012,.28,a);
+      vec3 tint=mix(vec3(.085,1.,.55),vec3(.14,.62,.94),height);
+      tint=mix(tint,vec3(.67,.26,.75),smoothstep(.19,.41,a));
+      return energy*(foot*vec3(.17,.97,.51)+veil*tint);
+    }
+    vec3 northernLights(vec3 d){
+      vec3 p=normalize(d+vec3(.12,0.,-.1)*d.y);
+      float az=atan(p.x,p.z);
+      float gate=(1.-smoothstep(.87,1.69,abs(az)))*smoothstep(.07,.17,p.y)
+        *(1.-smoothstep(.65,.94,p.y));
+      if(gate<=0.)return vec3(0.);
+      float t=time*.68;
+      return gate*(.166*curtain(az,p.y,.37,0.,t)
+        +.038*curtain(az,p.y,.55,7.1,-.71*t)
+        +.037*curtain(az,p.y,.225,1.9,.81*t));
+    }
     vec3 starHash(vec2 cell){
       vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
       p+=dot(p,p.yzx+33.33);
@@ -838,7 +878,7 @@ function cloudDome(scene,rand,uniforms){
       vec3 sky=cloud*(1.+rain*(.73-1.74*d.y));
       vec3 col=horizon*mix(vec3(1.),sky,smoothstep(.015,.27,d.y));
       if(uClear>.5){
-        float h=max(d.y,0.),mu=clamp(dot(d,sunDir),0.,1.);
+        float h=max(d.y,0.),mu=clamp(dot(d,solarDir),0.,1.);
         float cloudCover=smoothstep(.48,.81,n);
         vec3 zenith=mix(vec3(.061,.238,.60),vec3(.017,.043,.116),dusk);
         float clearDay=smoothstep(.45,.85,uDaylight);
@@ -856,9 +896,11 @@ function cloudDome(scene,rand,uniforms){
           float radius=length(fract(grid)-(.18+.64*star.xy));
           float width=clamp(length(fwidth(grid))*.38,.025,.22);
           float sparkle=(1.-smoothstep(.0,width,radius))*smoothstep(.958,1.,star.z);
-          float disc=1.-smoothstep(.010,.012,length(d-sunDir));
+          float disc=1.-smoothstep(.010,.012,length(d-moonDir));
+          float moonCos=clamp(dot(d,moonDir),0.,1.);
           col+=nightClear*vec3(.65,.79,1.)*(.22*sparkle*smoothstep(.07,.31,h)
-            +1.7*disc+.027*pow(mu,48.)+.16*pow(mu,880.))*(1.-cloudCover);
+            +1.7*disc+.027*pow(moonCos,48.)+.16*pow(moonCos,880.))*(1.-cloudCover);
+          if(aurora>0.)col+=aurora*northernLights(d)*(1.-.77*cloudCover);
         }
         vec3 wisps=mix(horizon*.91,sunColor*(.64+.4*mu),.64*(1.-nightClear));
         wisps=mix(wisps,vec3(.91,.962,1.04)*(1.+.21*mu),clearDay);
@@ -881,7 +923,7 @@ function cloudDome(scene,rand,uniforms){
   return far=>{skyRadius.value=67+Math.max(0,far-95)*1.497};
 }
 
-function mirror(scene,uniforms,floor,rain,trees,water){
+function mirror(scene,uniforms,floor,rain,cull,water){
   const isLake=!!water;
   const target=new T.WebGLRenderTarget(isLake?1280:768,isLake?720:768,{type:T.HalfFloatType});
   uniforms.mirrorMap.value=target.texture;
@@ -892,7 +934,6 @@ function mirror(scene,uniforms,floor,rain,trees,water){
     const p=camera.position,y=isLake?waterY:.098;
     const active=isLake?water.visible&&p.y>y:uniforms.rain.value>0&&p.z<mirrorBoundary&&p.y>y&&Math.max(Math.abs(p.x),Math.abs(p.z))>2.05;
     uniforms.mirrorOn.value=+active;
-    if(!isLake)trees.cull(camera);
     if(!active)return;
     eye.copy(camera);
     eye.position.y=2*y-p.y;
@@ -923,14 +964,14 @@ function mirror(scene,uniforms,floor,rain,trees,water){
     target.scissor.set(0,0,768,end);
     const surface=isLake?water:floor,wet=rain.visible;
     surface.visible=rain.visible=false;
-    trees.cull(eye);
+    // An oblique projection has no rectangular far face.
+    cull(eye,Infinity);
     try{
       renderer.setRenderTarget(target);
       renderer.render(scene,eye);
     }finally{
       surface.visible=true;
       rain.visible=wet;
-      trees.cull(camera);
       renderer.setRenderTarget(prev);
     }
   };
@@ -973,6 +1014,125 @@ function groundShade(plane,stands){
     }
   }
   plane.setAttribute('skyAccess',new T.BufferAttribute(shade,1));
+}
+
+// An impact and the last stretch of the falling drop share one clock.
+// Generate sites in board coordinates, including each board's two slopes.
+// They stay put as the viewer walks or the camera iris moves.
+function deckRain(boards,uniforms){
+  const rand=seeded(84526),sites=[],across=[],along=[];
+  for(const board of boards){
+    const x=new T.Vector3().setFromMatrixColumn(board,0);
+    const z=new T.Vector3().setFromMatrixColumn(board,2);
+    const cells=Math.ceil(9*x.length()*z.length());
+    for(let i=0;i<cells;i++){
+      const p=new T.Vector3((i+.5)/cells-.5,.5,0).applyMatrix4(board);
+      sites.push(p.x,p.y,p.z,rand());
+      across.push(...x.clone().multiplyScalar(.78/cells).toArray());
+      along.push(...z.clone().multiplyScalar(.72).toArray());
+    }
+  }
+  const g=new T.InstancedBufferGeometry(),v=[],indices=[];
+  for(let n=0;n<=3;n++){
+    for(const [x,y] of [[-1,-1],[1,-1],[-1,1],[1,1]])v.push(x,y,n);
+    const k=n*4;
+    indices.push(k,k+1,k+2,k+2,k+1,k+3);
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(v,3));
+  g.setAttribute('site',new T.InstancedBufferAttribute(new Float32Array(sites),4));
+  g.setAttribute('across',new T.InstancedBufferAttribute(new Float32Array(across),3));
+  g.setAttribute('along',new T.InstancedBufferAttribute(new Float32Array(along),3));
+  g.setIndex(indices);
+  g.instanceCount=sites.length/4;
+  const m=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms,
+    vertexShader:`
+      uniform float time,dockPower;
+      uniform vec2 uWind;
+      uniform vec3 uColor,dockLamp;
+      attribute vec4 site;
+      attribute vec3 across,along;
+      varying vec2 particle;
+      varying vec4 tint;
+      vec2 scatter(float s){
+        vec3 a=fract(vec3(s,s+1.7,s-.63)*vec3(.1031,.0973,.13787));
+        a+=dot(a,a.yzx+33.33);
+        return fract((a.xx+a.yz)*a.zy);
+      }
+      void main(){
+        particle=position.xy;
+        tint=vec4(0.);
+        gl_Position=vec4(0.,0.,2.,1.);
+        float period=.61+.63*site.w;
+        float clock=time+site.w*51.;
+        float t=mod(clock,period)-.14;
+        if(t>.154 || t<-.105 || distance(cameraPosition,site.xyz)>10.)return;
+        float s=floor(clock/period)+137.*site.w;
+        vec2 offset=scatter(s)-.5;
+        vec3 p=site.xyz+offset.x*across+offset.y*along;
+        vec2 drift=vec2(.83,.55)*(.058+.114*uWind.x);
+        // Backtrack the slanted fall to the same roof plane as the rain field.
+        float height=(2.20-.215*(p.x-2.53)-p.y)/(1.-.215*drift.x);
+        vec2 roof=abs(p.xz-height*drift-vec2(3.63,37.));
+        if(roof.x<1.25 && roof.y<1.86)return;
+        vec2 column=abs(vec2(abs(p.x-3.645)-.825,abs(p.z-36.985)-1.445));
+        if(max(column.x,column.y)<.11)return;
+        float ax=abs(p.x-2.);
+        float nearZ=min(min(abs(p.z-23.7),abs(p.z-26.15)),min(min(abs(p.z-28.93),abs(p.z-32.1)),abs(p.z-34.88)));
+        if(min(length(vec2(ax-1.18,nearZ)),length(vec2(ax-2.84,abs(p.z-36.99)-1.65)))<.164)return;
+        float d=distance(cameraPosition,p);
+        float fade=smoothstep(.1,.32,d)*(1.-smoothstep(5.,9.5,d));
+        if(fade<=0.)return;
+        vec3 velocity;
+        float strength,radius;
+        if(position.z==0.){
+          if(t>=0.)return;
+          velocity=vec3(drift.x,-1.,drift.y)*6.;
+          strength=smoothstep(-.105,-.045,t);
+          radius=max(.0019,d*.00088);
+        }else{
+          // Ballistic beads fall back onto the board, never rise from its underside.
+          if(t<0.)return;
+          vec2 kick=scatter(s+position.z*11.);
+          float angle=6.283*offset.y+position.z*2.0944+.53*kick.x;
+          vec2 outflow=vec2(cos(angle),sin(angle))*(.12+.21*kick.x);
+          velocity=vec3(outflow.x,.32+.41*kick.y,outflow.y);
+          float fall=2.*velocity.y/9.81;
+          if(t>=fall)return;
+          strength=1.-smoothstep(.45,1.,t/fall);
+          radius=max(.0017,d*.00075);
+        }
+        vec3 center=p+velocity*t;
+        if(t>=0.){
+          center.y-=4.905*t*t;
+          velocity.y-=9.81*t;
+        }
+        // Project the short exposure along the actual velocity, even when
+        // looking straight down at the spray.
+        vec4 mv=viewMatrix*vec4(center,1.);
+        vec3 dir=mat3(viewMatrix)*velocity;
+        vec2 screen=dir.xy-dir.z*mv.xy/min(-.01,mv.z);
+        float speed=length(screen);
+        vec2 tangent=speed>.0001?screen/speed:vec2(1.,0.);
+        float halfLength=radius+speed*(t<0.?.009:.005);
+        mv.xy+=vec2(tangent.y,-tangent.x)*radius*position.x+tangent*(halfLength*position.y-(t<0.?halfLength:0.));
+        gl_Position=projectionMatrix*mv;
+        vec3 L=dockLamp-p;
+        float light=dockPower*max(0.,1.-dot(L,L)*.054);
+        vec3 colour=uColor+vec3(.95,.41,.136)*light*light;
+        tint=vec4(colour*(t<0.?1.:1.48),fade*strength*(t<0.?.37:.71));
+      }`,
+    fragmentShader:`
+      varying vec2 particle;
+      varying vec4 tint;
+      void main(){
+        gl_FragColor=vec4(tint.rgb,tint.a*exp(-dot(particle,particle)*4.));
+      }`
+  });
+  const splash=new T.Mesh(g,m);
+  splash.name='Rain on timber';
+  splash.frustumCulled=false;
+  return splash;
 }
 
 export function yard(scene,[ground,norm,surface,atlas,,fern,riverbed],env,lights,dock,haloMap){
@@ -1079,6 +1239,7 @@ earth=(modelMatrix*vec4(position,1.)).xyz;
     s.fragmentShader=`varying float ao,rise,centerX,access; varying vec3 earth;
 uniform float rain,time,mirrorOn,uClear,uDaylight;
 uniform vec3 sunDir;
+${rainRingsGLSL}
 ${porchGLSL}
 uniform mat4 reflection;
 uniform sampler2D mirrorMap,soilData,soilNormal;
@@ -1127,12 +1288,17 @@ relief+=.34*(textureGrad(soilNormal,alt,mx,my).gr*2.-1.);
 float path=1.-smoothstep(.61,1.85,min(abs(p.x+.35*sin(p.y*1.29)),abs(p.x+p.y-1.8)*.72+max(0.,1.9-p.y)));
 float south=smoothstep(7.,16.,p.y);
 float wear=abs(p.x-centerX+.11*sin(p.y*2.3)+.09*sin(p.x*4.1)+.36*(detail.x-.5));
-path=mix(path,1.-smoothstep(.54,1.45,wear),south);
+// The worn strip meets the first pier planks at z=23. Never project its
+// lower roughness through the lake onto the opposite bank.
+path=mix(path,1.-smoothstep(.54,1.45,wear),south)*(1.-smoothstep(23.,24.,p.y));
 float shade=smoothstep(1.81,2.72,max(abs(p.x),abs(p.y)));
 vec2 q=p+sin(p.yx*3.)*.118+mulch.rg*.36;
 float depth=sin(q.x*2.1)+cos(q.y*2.8)+sin(q.x+q.y*4.)*.55+sin(q.x*11.+q.y*9.)*.19+cos(q.y*24.)*.08;
 vec2 drift=p*.43+.24*sin(p.yx*.87)+.16*cos(vec2(p.x+p.y,p.y-p.x)*1.37);
 float patchiness=.49+.24*sin(drift.x+drift.y)+.16*cos(2.1*drift.y-drift.x)+.11*sin(drift.x*3.4);
+// Includes the two side capes. Suppress coherent bands at grazing incidence.
+float distant=smoothstep(34.,50.,max(abs(p.x),p.y));
+depth=mix(depth,(patchiness-.5)*.84+mulch.g-.12,distant);
 float entry=1.-smoothstep(.52,1.68,length((p-vec2(0.,3.34))*vec2(.83,.59)));
 float drainage=abs(.75*p.x+.67*(p.y-1.98)+.29*sin(2.7*q.y)+.35*(patchiness-.5));
 float basin=textureGrad(soilData,soilUV,vec2(.029,0.),vec2(0.,.058)).r;
@@ -1148,10 +1314,15 @@ vec2 mossUV=scan(st,1.);
 moss=mix(moss,textureGrad(map,mossUV,dx,dy).rgb*vec3(1.22,1.18,.98),cover);
 relief=mix(relief,textureGrad(soilNormal,mossUV,dx,dy).rg*2.-1.,cover);
 float loam=dot(moss,vec3(.32,.53,.15));
-diffuseColor.rgb=mix(moss,loam*vec3(.85,.87,.98),(.43+.13*path)*(1.-.52*cover))*(.74+mulch*2.1)*(.86+grit*2.);
+vec3 debrisGain=(.74+mulch*2.1)*(.86+grit*2.);
+debrisGain/=1.+rain*.78*max(debrisGain-1.12,vec3(0.));
+diffuseColor.rgb=mix(moss,loam*vec3(.85,.87,.98),(.43+.13*path)*(1.-.52*cover))*debrisGain;
 diffuseColor.rgb*=mix(.09,1.27,shade)*(1.-.21*rain-.37*pool);
 float dryDay=(1.-rain)*uDaylight;
-diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.44,1.40,1.14),vec3(.75,.85,.91),dryDay),cover);
+vec3 dampCover=mix(vec3(1.44,1.40,1.14),vec3(.84,.89,.91),rain);
+diffuseColor.rgb*=mix(vec3(1.),mix(dampCover,vec3(.75,.85,.91),dryDay),cover);
+float wetLuma=dot(diffuseColor.rgb,vec3(.30,.59,.11));
+diffuseColor.rgb=mix(diffuseColor.rgb,wetLuma*vec3(.98,.96,.84),rain*cover*.48);
 diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.30,.37,.34),vec3(.71,.63,.56),path),south);
 float groundDay = (1. - rain) * smoothstep(.45, .85, uDaylight);
 if(groundDay>0.){
@@ -1161,7 +1332,7 @@ if(groundDay>0.){
   vec3 litter=humus*soilTint*macro*(.86+.18*path);
   litter*=clamp(.69+1.85*needles.g+.79*grit.g,.72,1.41);
   litter*=clamp(.74+.44*detail.x+.11*depth,.57,1.34);
-  vec3 forestMoss=moss*vec3(.735,.747,.645)*clamp(.64+2.1*grit.g+.27*depth,.34,1.62);
+  vec3 forestMoss=moss*vec3(.735,.747,.645)*clamp(.64+2.1*mix(grit.g,.09,distant)+.27*depth,.34,1.62);
   float skirt=smoothstep(2.2,5.1,length(p))*(1.-.83*path);
   float mottling=smoothstep(.085,.39,detail.x*.52+mulch.g+.25*depth+.12*grit.g);
   forestMoss*=mix(1.,1.12,south);
@@ -1173,11 +1344,11 @@ if(groundDay>0.){
   litter*=mix(1.,.88+.24*patchiness,uClear);
   vec3 dryEarth=mix(litter,forestMoss,green)*mix(.10,1.,shade);
   dryEarth*=mix(1.,.52+.48*access,south);
-  dryEarth=mix(dryEarth,forestMoss*.54,smoothstep(55.,64.,p.y));
+  dryEarth=mix(dryEarth,forestMoss*.54,distant);
   dryEarth*=mix(vec3(1.),mix(vec3(.84,.87,.82),vec3(.85,.82,.74),path),south);
   diffuseColor.rgb=mix(diffuseColor.rgb,dryEarth,groundDay);
 }
-relief*=1.+.63*cover;
+relief*=(1.+.63*cover)*(1.-.86*distant);
 float bump=loam+grit.g*.52+mulch.y*.32;
 `).replace('#include <metalnessmap_fragment>',`
 #include <metalnessmap_fragment>
@@ -1211,18 +1382,19 @@ float film=(.22+glaze)*(.42+grit.g*6.)*(.39+runoff)*mix(.56,1.,smoothstep(.045,.
 outgoingLight+=rain*shade*vec3(.014,.024,.04)*(.12+.88*smoothstep(-.06,.23,sky))
   *(.14+grazing)*film*(1.-pool)*(1.-.52*cover);
 float dryMoss=(1.-rain)*smoothstep(.08,.35,uDaylight);
-outgoingLight*=mix(vec3(1.),mix(vec3(1.08,1.02,.84),vec3(.92,.91,.88),dryMoss),cover);
+outgoingLight*=mix(vec3(1.),mix(vec3(1.08,1.02,.84),vec3(.92,.91,.88),max(dryMoss,rain)),cover);
 outgoingLight+=vec3(1.,.43,.15)*doorSpill(earth)*(.09+loam*1.5);
 outgoingLight*=mix(.09,1.,ao)*mix(.36,1.,shade);
 outgoingLight*=1.-(.62-.58*groundDay)*smoothstep(22.,26.,p.y);
+vec2 rainDx=dFdx(p),rainDy=dFdy(p);
 if(mirrorOn>.5 && pool>.001){
   vec4 projected=reflection*vec4(earth,1.);
   vec2 uv=.5+.5*projected.xy/projected.w;
   vec2 ripple=sin(p*vec2(97.,77.)+time*3.+cos(p.yx*31.+time*2.));
-  vec2 cell=fract(p*3.)-.5;
-  float age=fract(time*1.47+dot(floor(p*3.),vec2(.47,.69)));
-  float wave=length(cell)-age*.42;
-  uv+=ripple*.00065+slope.xy*.0012+cell*.011*cos(95.*wave)*exp(-abs(wave)*31.)*(1.-age);
+  vec2 ring=rainRing(p*2.17,rainDx*2.17,rainDy*2.17);
+  mat2 turn=mat2(.8,.6,-.6,.8);
+  ring+=.72*transpose(turn)*rainRing(turn*p*1.53+9.3,turn*rainDx*1.53,turn*rainDy*1.53);
+  uv+=ripple*.00065+slope.xy*.0012+ring*.0038;
   float border=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
   vec2 blur=vec2(.0011,.0028)*(.75+entry+.56*(1.-pool));
   vec3 mirrorColor=.5*texture2D(mirrorMap,uv).rgb
@@ -1261,8 +1433,12 @@ if(mirrorOn>.5 && pool>.001){
   g.setIndex(idx);
   const streaks=new T.Mesh(g,new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,
-    uniforms:{time:uniforms.time,uWind:uniforms.uWind,uColor:{value:new T.Color(1,1,1)}},
+    uniforms:{time:uniforms.time,uWind:uniforms.uWind,uColor:{value:new T.Color(1,1,1)},
+      uLantern:uniforms.uLantern,uPorch:uniforms.uPorch},
     vertexShader:`uniform vec2 uWind; uniform float time;
+    uniform vec3 uLantern,dockLamp;
+    uniform float uPorch,dockPower;
+    varying vec2 exposure;
     attribute float eave;
     attribute vec2 corner;
     varying vec2 vUv;
@@ -1270,13 +1446,21 @@ if(mirrorOn>.5 && pool>.001){
     void main(){
       thread=eave;
       vUv=corner;
-      float offset=mod(position.y-time*mix(6.1,3.7,eave),mix(12.,2.14,eave));
+      // The lowest sheet must cross the moving lake surface, which is
+      // below yard level. Eave drips still begin and end at the cabin.
+      float bottom=mix(${waterY}-.12,0.,eave);
+      float seed=fract(52.982*fract(dot(position.xz,vec2(.0671,.00584))));
+      float velocity=mix(5.3+1.6*seed,3.7,eave);
+      float offset=bottom+mod(position.y-bottom-time*velocity,mix(12.,2.14,eave));
       vec2 slant=vec2(.83,.55)*(.058+.114*uWind.x)*(1.-eave);
-      float x=position.x-offset*slant.x;
-      float z=position.z-offset*slant.y-eave*modelMatrix[3].z;
-      float dropLen=mix(.19,.29,eave);
-      vec3 head=vec3(x,offset,z);
-      float wz=z+modelMatrix[3].z;
+      // Quantize the wrap, not the drop. The player can walk through the
+      // field without carrying a curtain of streaks along the trail.
+      vec2 center=modelMatrix[3].xz;
+      vec2 sheet=(1.-eave)*56.*floor((center-position.xz+28.)/56.);
+      vec2 world=position.xz+sheet-offset*slant;
+      float x=world.x,wz=world.y;
+      float dropLen=mix(velocity*.031,.29,eave);
+      vec3 head=vec3(x-center.x,offset,wz-center.y);
       if(max(abs(x),abs(wz))<2.57)head.y-=15.;
       float dockRoof=2.20-.215*(x-2.53);
       if(eave<.5&&offset<dockRoof+dropLen+.04){
@@ -1287,15 +1471,20 @@ if(mirrorOn>.5 && pool>.001){
       vec3 dir=normalize(vec3(slant.x,-1.,slant.y));
       vec3 worldPos=(modelMatrix*vec4(head+dir*(corner.y*dropLen),1.)).xyz;
       vec3 viewDir=normalize(cameraPosition-worldPos);
+      vec3 a=worldPos-uLantern,b=worldPos-dockLamp;
+      exposure.x=uPorch*max(0.,1.-dot(a,a)*.24)+dockPower*max(0.,1.-dot(b,b)*.20);
+      exposure.y=1.-.38*smoothstep(.04,.48,-viewDir.y);
       vec3 right=cross(viewDir,dir);
       float rLen=length(right);
       right=rLen>.0001?right/rLen:vec3(1.,0.,0.);
       float dist=length(cameraPosition-worldPos);
+      exposure.y*=smoothstep(.14,.44,dist)*(1.-smoothstep(22.,26.,dist));
       float halfW=max(.0024,dist*.00145);
       worldPos+=right*(corner.x*halfW);
       gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.);
     }`,
     fragmentShader:`uniform vec3 uColor;
+    varying vec2 exposure;
     varying vec2 vUv;
     varying float thread;
     void main(){
@@ -1303,7 +1492,8 @@ if(mirrorOn>.5 && pool>.001){
       float along=smoothstep(0.,.18,vUv.y)*(1.-smoothstep(.18,1.,vUv.y));
       float alpha=across*along*.44*mix(1.,.55,thread);
       if(alpha<.004)discard;
-      gl_FragColor=vec4(uColor*mix(1.,.32,thread),alpha);
+      vec3 warm=vec3(.46,.184,.052)*exposure.x*exposure.x;
+      gl_FragColor=vec4(uColor*mix(1.,.32,thread)+warm,alpha*exposure.y);
     }`
   }));
   scene.add(streaks);
@@ -1333,43 +1523,75 @@ if(mirrorOn>.5 && pool>.001){
   for(const o of logObstacles)obstacles.push(o);
   const bankBounds=new T.Box3().setFromObject(bank);
   const water=lake(scene,uniforms,rainMist);
-  const lakeMirror=mirror(scene,water.material.uniforms,floor,streaks,trees,water);
+  streaks.material.uniforms.dockLamp=water.material.uniforms.lantern;
+  streaks.material.uniforms.dockPower=uniforms.glow;
+  const splash=deckRain(bank.userData.deck,streaks.material.uniforms);
+  streaks.add(splash);
+  const lakeMirror=mirror(scene,water.material.uniforms,floor,streaks,cull,water);
   const extent=new T.Box3(new T.Vector3(-54,waterY-.12,24),new T.Vector3(88,waterY+.12,88));
-  const yardNodes=scene.children.slice(first);
+  const exterior=new T.Group();
+  exterior.name='Woods and shoreline';
+  exterior.add(...scene.children.slice(first));
+  scene.add(exterior);
   const opening=new T.Box3(new T.Vector3(-.68,.08,1.66),new T.Vector3(.68,2.28,2.25));
   const frustum=new T.Frustum(),proj=new T.Matrix4();
-  const drawMirror=mirror(scene,uniforms,floor,streaks,trees);
-  let visible=true;
+  const drawMirror=mirror(scene,uniforms,floor,streaks,cull);
+  const lastVP=new T.Matrix4();
+  let lastBank;
+  function cull(cam,limit,inside=false){
+    proj.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+    if(lastBank===bank.visible&&lastVP.equals(proj))return;
+    lastVP.copy(proj);
+    lastBank=bank.visible;
+    frustum.setFromProjectionMatrix(proj);
+    const p=cam.position;
+    // Only rays through the entrance can leave the enclosed ground floor.
+    // Use the expanded jambs with the widest part of each box, so swaying
+    // needles and reeds can approach an edge without popping through it.
+    const left=(opening.min.x-p.x)/(1.9-p.z),right=(opening.max.x-p.x)/(1.9-p.z);
+    function inView(box){
+      if(inside){
+        const lo=box.min.z-p.z,hi=box.max.z-p.z;
+        if(box.max.z<opening.min.z||box.max.x<p.x+left*(left<0?hi:lo)||
+           box.min.x>p.x+right*(right>0?hi:lo))return false;
+      }
+      return frustum.intersectsBox(box);
+    }
+    if(bank.visible)bank.userData.cull(inView);
+    trees.cull(inView,limit);
+  }
   function reflect(renderer,camera){
     // An opaque shell encloses the ground floor except for the door.
     // Be conservative at the threshold or outside the enclosed volume.
     camera.updateMatrixWorld();
     const p=camera.position;
     const inside=p.y<2.13&&Math.max(Math.abs(p.x),Math.abs(p.z))<1.58;
-    const next=!inside||frustum.setFromProjectionMatrix(proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)).intersectsBox(opening);
-    if(next!==visible){
-      visible=next;
-      for(const node of yardNodes)node.visible=visible;
-    }
+    frustum.setFromProjectionMatrix(proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const visible=exterior.visible=!inside||(uniforms.uOpen.value>0&&frustum.intersectsBox(opening));
     streaks.visible=visible&&!!uniforms.rain.value;
-    streaks.position.z=Math.max(0,p.z-10);
-    if(visible)frustum.setFromProjectionMatrix(proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    streaks.position.set(p.x,0,p.z);
     const limit=visible?southLimit(camera):-Infinity;
-    headland.visible=!inside&&limit>0;
-    bank.visible=!inside&&limit>=bankBounds.min.z&&frustum.intersectsBox(bankBounds);
-    water.visible=!inside&&limit>=extent.min.z&&frustum.intersectsBox(extent);
+    // Through the open door the pier and shoreline are visible all the
+    // way down the trail. Crossing the sill must not switch them on.
+    headland.visible=limit>0;
+    bank.visible=limit>=bankBounds.min.z&&frustum.intersectsBox(bankBounds);
+    splash.visible=bank.visible&&p.z>13;
+    water.visible=limit>=extent.min.z&&frustum.intersectsBox(extent);
     plane.setDrawRange(0,limit<trailStart?152*176*6:Infinity);
     if(!visible){uniforms.mirrorOn.value=water.material.uniforms.mirrorOn.value=0;return}
     drawMirror(renderer,camera);
     if(water.visible&&p.z>=mirrorBoundary)lakeMirror(renderer,camera);
     else water.material.uniforms.mirrorOn.value=0;
+    // Both mirrors have independent oblique frusta. Populate the main
+    // instance lists once, after the final reflection.
+    cull(camera,limit,inside);
   }
-  return {obstacles,casters,forest:trees.trees,mirrorOn:uniforms.mirrorOn,reflect,update(t,wet,ibl,color,daylight,far){
+  return {exterior,obstacles,casters,forest:trees.trees,wind:uniforms.uWind.value,mirrorOn:uniforms.mirrorOn,reflect,update(t,wet,ibl,color,daylight,far,windPhase){
     selectDome(far);
     // Integrate travel separately so a gust never rewinds wave phase.
     const wind=uniforms.uWind.value;
     wind.x=breeze(t,wet,daylight);
-    wind.y+=Math.max(0,t-uniforms.time.value)*(.68+.45*wind.x);
+    wind.y=windPhase??(wind.y+Math.max(0,t-uniforms.time.value)*(.68+.45*wind.x));
     uniforms.time.value=t;
     bank.userData.animate();
     uniforms.rain.value=wet;

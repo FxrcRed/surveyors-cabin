@@ -2,7 +2,6 @@ import {onDeck} from './gi-shore.js';
 
 const BEDS = [
   ['rainOut', './sfx/rain.mp3'],
-  ['rainIn', './sfx/rain-window.mp3'],
   ['fire', './sfx/fire.mp3'],
   ['forest', './sfx/forest.mp3'],
   ['water', './sfx/brook.mp3'],
@@ -17,6 +16,7 @@ const CLIPS = [
   ['drawerClose', './sfx/drawer-close.mp3'],
   ['fireLight', './sfx/fire-light.mp3'],
   ['latch', './sfx/latch.mp3'],
+  ['creak', './sfx/creak.mp3'],
   ['click', './sfx/click.mp3'],
   ['stepWood', './sfx/step-wood.mp3'],
   ['stepDirt', './sfx/step-dirt.mp3'],
@@ -56,17 +56,149 @@ function windBed(ctx,master){
   };
 }
 
+// A close, open-sided roof sounds different from the insulated cabin.
+// Scatter short impacts across two halves of the timber canopy. The onset
+// is noisy, followed by the low resonance of each plank. Wrap decay tails
+// over the buffer boundary so the rain has no periodic breath or click.
+async function canopyRain(ctx,master){
+  const rate=24000;
+  const halves=[];
+  for(const [i,z] of [35.99,38.01].entries()){
+    // Do not generate both beds in the same frame as the first kettle sound.
+    await new Promise(resolve=>setTimeout(resolve,24));
+    const buffer=ctx.createBuffer(1,rate*(7.73+i*1.54),rate);
+    const data=buffer.getChannelData(0);
+    for(let onset=0;onset<data.length;onset+=Math.floor(rate*(.001+.018*Math.random()))){
+      const low=.13+.21*Math.random(),gain=.058+.21*Math.random()**5;
+      let decay=1,body=0,base=0,wood=0,speed=0;
+      const mode=.063+.027*Math.random();
+      const damping=Math.exp(-1/(rate*(.008+.011*Math.random())));
+      for(let j=0;j<rate*.055;j++){
+        const noise=Math.random()*2-1;
+        body+=low*(noise-body);
+        base+=.048*(body-base);
+        speed=.976*speed+mode*(body-wood);
+        wood+=mode*speed;
+        const strike=noise*.30*Math.max(0,1-j/49);
+        data[(onset+j)%data.length]+=gain*decay*(strike+.64*speed+.75*(body-base))*Math.min(1,j/6);
+        decay*=damping;
+      }
+    }
+    const source=ctx.createBufferSource(),volume=ctx.createGain(),pan=ctx.createStereoPanner?.();
+    source.buffer=buffer;
+    source.loop=true;
+    volume.gain.value=0;
+    source.connect(volume);
+    if(pan)volume.connect(pan).connect(master);
+    else volume.connect(master);
+    source.start();
+    halves.push((now,p,yaw,level)=>{
+      const x=3.63-p.x,dz=z-p.z,r=Math.hypot(x,1.91-p.y,dz);
+      const side=(x*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(.55,r);
+      pan?.pan.setTargetAtTime(.83*side,now,.08);
+      volume.gain.setTargetAtTime(level*.66/(1+.23*r*r),now,.14);
+    });
+  }
+  let active=false;
+  return (now,p,yaw,wet,wind)=>{
+    if(!active&&(!wet||p.z<30.5))return 0;
+    const x=Math.max(0,Math.abs(p.x-3.63)-1.19);
+    const z=Math.max(0,Math.abs(p.z-37)-1.81);
+    const d=Math.hypot(x,z);
+    const level=wet?Math.min(1,Math.max(0,1-d*.22))*(.76+.26*wind):0;
+    active=level>0;
+    for(const half of halves)half(now,p,yaw,level);
+    return Math.min(1,Math.max(0,1-d*1.6));
+  };
+}
+
+// Short, locally synthesized recordings. The fine hiss of the kettle and
+// the individual air bubbles in the basin have different attack rates.
+function liquidBuffer(ctx,kind){
+  const rate=24000,drop=kind==='drop',wash=kind==='wash';
+  const buf=ctx.createBuffer(1,drop?3600:rate*(wash?4.31:3.73),rate);
+  const data=buf.getChannelData(0);
+  let low=0,high=0;
+  for(let i=0;i<data.length;i++){
+    const v=Math.random()-.5;
+    high+=.62*(v-high);
+    low+=.24*(high-low);
+    data[i]=(high-low)*(drop?.96*Math.exp(-i/140):wash?.38:.74);
+  }
+  // Damped, rising resonances from air entrained on impact. The stone
+  // under the stove tap makes a single short, less resonant tick.
+  for(let i=0;i<data.length;i+=Math.floor(75+Math.random()*(wash?760:1260))){
+    const freq=(drop?1270:wash?560:310)*(1+Math.random()*1.85);
+    const energy=(drop?.46:wash?.21:.07)*(.36+.64*Math.random());
+    const decay=rate*(drop?.009:.009+Math.random()*.014);
+    const end=Math.min(data.length-i,Math.floor(decay*5)),loss=Math.exp(-1/decay);
+    let amplitude=energy;
+    for(let j=0;j<end;j++){
+      const t=j/decay;
+      const phase=6.283185*freq*j/rate*(1+t*(drop?.038:.071));
+      data[i+j]+=amplitude*Math.sin(phase)*Math.min(1,j/21);
+      amplitude*=loss;
+    }
+    if(drop)break;
+  }
+  for(let i=0;i<128;i++){
+    data[i]*=Math.min(1,i/(drop?7:128));
+    data[data.length-1-i]*=i/128;
+  }
+  return buf;
+}
+
+function waterSound(ctx,master){
+  function voice(kind){
+    const gain=ctx.createGain(),pan=ctx.createStereoPanner?.();
+    gain.gain.value=0;
+    if(pan)gain.connect(pan).connect(master);
+    else gain.connect(master);
+    let buffer;
+    function play(){
+      buffer??=liquidBuffer(ctx,kind);
+      const src=ctx.createBufferSource();
+      src.buffer=buffer;
+      src.loop=kind!=='drop';
+      if(!src.loop)src.playbackRate.value=.88+.24*Math.random();
+      src.connect(gain);
+      src.start();
+    }
+    return (now,amount,rx,y,rz,yaw,impact)=>{
+      if(!buffer&&!amount)return;
+      const dist=Math.hypot(rx,y,rz);
+      const side=(rx*Math.cos(yaw)-rz*Math.sin(yaw))/Math.max(.23,dist);
+      pan?.pan.setTargetAtTime(side*.75,now,.058);
+      const volume=amount/(1+1.45*dist*dist);
+      if(kind==='drop'){
+        if(impact&&volume>.002){gain.gain.setValueAtTime(volume,now);play()}
+      }else{
+        if(!buffer)play();
+        gain.gain.setTargetAtTime(volume,now,kind==='wash'?.067:.17);
+      }
+    };
+  }
+  const kettle=voice('kettle'),wash=voice('wash'),drop=voice('drop');
+  return (now,water,hit,p,yaw,outside)=>{
+    const room=(1-outside)*(1-.86*Math.max(0,Math.min(1,(p.y-2)/.65)));
+    kettle(now,(.108*water.kettle+.045*water.tank)*room,1.17-p.x,1.04-p.y,-1.36-p.z,yaw);
+    wash(now,.59*room*water.wash,-.85-p.x,.9-p.y,1.56-p.z,yaw);
+    if(hit)drop(now,.65*room,.95-p.x,.105-p.y,-1.163-p.z,yaw,true);
+  };
+}
+
 export function createAudio() {
-  let wind;
+  let wind,roof,firePan,steps,plumbing,canopy;
+  let lastImpact=0;
+  const lastStep=new Map();
+  let nextCreak=0;
+  let nextMix=0;
   let ctx = null;
   let master = null;
   let muted = false;
   let started = false;
   const beds = new Map();
   const clips = new Map();
-  let stepDist = 0;
-  let lastX = null;
-  let lastZ = null;
 
   async function loadBuffer(url) {
     try {
@@ -83,6 +215,8 @@ export function createAudio() {
     started = true;
     wind=windBed(ctx,master);
     await Promise.all([
+      // Step sound files are atlases, not one-shots. Load the author's cut list.
+      fetch('./sfx/steps.json').then(r=>r.json()).then(cuts=>{steps=cuts}).catch(()=>{}),
       ...BEDS.map(async ([id, url]) => {
         const buf = await loadBuffer(url);
         if (!buf || !ctx) return;
@@ -91,7 +225,21 @@ export function createAudio() {
         src.loop = true;
         const gain = ctx.createGain();
         gain.gain.value = 0;
-        src.connect(gain).connect(master);
+        src.connect(gain);
+        if(id==='fire'&&ctx.createStereoPanner){
+          firePan=ctx.createStereoPanner();
+          gain.connect(firePan).connect(master);
+        }else gain.connect(master);
+        if(id==='rainOut'){
+          roof=ctx.createBiquadFilter();
+          roof.type='lowpass';
+          roof.frequency.value=780;
+          roof.Q.value=.52;
+          const room=ctx.createGain();
+          room.gain.value=0;
+          src.connect(roof).connect(room).connect(master);
+          beds.set('rainIn',room);
+        }
         src.start(0, Math.random() * buf.duration);
         beds.set(id, gain);
       }),
@@ -100,19 +248,33 @@ export function createAudio() {
         if (buf) clips.set(id, buf);
       }),
     ]);
+    plumbing=waterSound(ctx,master);
+    canopy=await canopyRain(ctx,master);
   }
 
+  const AC=window.AudioContext||window.webkitAudioContext;
+  function prepare(){
+    // Some output drivers take hundreds of milliseconds to open. Overlap
+    // that work with shader compilation. Never decode or play before input.
+    if(ctx||!AC)return;
+    try{
+      ctx=new AC();
+      if(ctx.state==='running')ctx.suspend().catch(()=>{});
+    }catch{
+      // Browsers requiring a gesture can still initialize in unlock().
+    }
+  }
   function unlock() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    if (!ctx) {
-      ctx = new AC();
+    if(!AC)return false;
+    if(!ctx){
+      try{ctx=new AC()}catch{return false}
+    }
+    if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+    if(!started){
       master = ctx.createGain();
       master.gain.value = muted ? 0 : 0.72;
       master.connect(ctx.destination);
       boot();
-    } else if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
     }
     return ctx.state === 'running';
   }
@@ -124,71 +286,97 @@ export function createAudio() {
     }
   }
 
-  function playClip(id, volume = 0.5, rateJitter = 0.06) {
+  function playClip(id, volume = 0.5, rateJitter = 0.06, deck = false, cut) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const buf = clips.get(id);
     if (!buf) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * rateJitter;
+    src.playbackRate.value = (deck ? .86 : 1) + (Math.random() * 2 - 1) * rateJitter;
     const g = ctx.createGain();
     g.gain.value = volume;
     src.connect(g).connect(master);
-    src.start();
+    if(deck){
+      const hollow=ctx.createDelay(.05),echo=ctx.createGain();
+      hollow.delayTime.value=.023;
+      echo.gain.value=.21;
+      g.connect(hollow).connect(echo).connect(master);
+    }
+    if(cut)src.start(0,cut[0],cut[1]);
+    else src.start();
   }
 
   function playToggle(key, nextOn, closeOnLoad) {
+    const opening = closeOnLoad ? !nextOn : nextOn;
     if (key === 'door_wood') playClip(nextOn ? 'doorClose' : 'doorOpen', 0.52, 0.04);
     else if (key === 'stove_door') playClip(nextOn ? 'stoveClose' : 'stoveOpen', 0.45, 0.05);
     else if (key === 'stove_fire') playClip(nextOn ? 'fireLight' : 'click', nextOn ? 0.55 : 0.3, 0.05);
-    else if (/drawer/.test(key)) playClip(nextOn ? 'drawerOpen' : 'drawerClose', 0.42, 0.05);
-    else if (/door|gate|lid|leaf|ladder/.test(key)) playClip(closeOnLoad && !nextOn ? 'latch' : 'latch', 0.34, 0.08);
+    else if (/drawer/.test(key)) playClip(opening ? 'drawerOpen' : 'drawerClose', 0.42, 0.05);
+    else if (key==='loft_ladder'||key==='dining_leaf') playClip('creak',key==='loft_ladder'?.31:.22,.09);
+    else if (/cabinet_door|dry_sink_door/.test(key)) playClip(opening?'drawerOpen':'latch',.24,.08);
+    else if (/door|gate|lid/.test(key)) playClip('latch',.34,.08);
     else playClip('click', 0.32, 0.05);
   }
 
-  function update(dt, { pos, wet, clear, open, fireOn, walking, running, crouching }) {
-    if (!ctx || ctx.state !== 'running') return;
+  function update(dt, { pos, yaw, wet, clear, open, fireOn, stepped, running, crouching, windStrength,water }) {
+    if (!started || ctx.state !== 'running'||muted) {
+      if(water)lastImpact=water.impacts;
+      return;
+    }
     const now = ctx.currentTime;
     const inside = Math.max(Math.abs(pos.x), Math.abs(pos.z)) < 1.92;
-    const outMix = inside ? 0.16 * open : 1;
-    wind(now,breeze(performance.now()/1000,+wet,+clear),outMix);
-    const inMix = inside ? 1 - 0.35 * open : 0;
+    if(stepped&&steps){
+      const deck=onDeck(pos.x,pos.z),timber=inside||deck;
+      const surface=timber?'wood':wet?'wet':'dirt',cuts=steps[surface];
+      if(cuts?.length){
+        const prev=lastStep.get(surface);
+        let choice=Math.floor(Math.random()*(cuts.length-(prev===undefined?0:1)));
+        if(choice>=prev&&cuts.length>1)choice++;
+        lastStep.set(surface,choice);
+        const clip=timber?'stepWood':wet?'stepWet':'stepDirt';
+        const vol=(crouching?.16:running?.34:.25)*(timber?.95:1);
+        playClip(clip,vol,.08,deck,cuts[choice]);
+        if(deck&&now>nextCreak&&Math.random()<.065){
+          playClip('creak',.075,.12);
+          nextCreak=now+9;
+        }
+      }
+    }
+    // Web Audio interpolates between targets. Never rate-limit contact events.
+    if(now<nextMix)return;
+    nextMix=now+1/30;
+    const atDoor=Math.abs(pos.x)<.6&&pos.z>1.4;
+    const outside=atDoor?Math.min(1,(pos.z-1.4)/1.1):+!inside;
+    const outMix=outside+(1-outside)*.16*open;
+    if(water){
+      plumbing?.(now,water,water.impacts!==lastImpact,pos,yaw,outside);
+      lastImpact=water.impacts;
+    }
+    wind(now,windStrength,outMix);
+    const loft=Math.max(0,Math.min(1,(pos.y-1.95)/.85));
+    roof?.frequency.setTargetAtTime(780+940*loft+open*1480,now,.19);
+    const inMix = (1-outside)*(1-.35*open);
     const lakeNear = Math.max(0, Math.min(1, (pos.z - 14) / 18));
-    const stoveDist = Math.hypot(pos.x - 1.45, pos.y - 0.6, pos.z + 1.36);
-    const fireAtten = fireOn ? Math.max(0, 1 / (1 + stoveDist * stoveDist * 0.42)) * (inside ? 1 : 0.14 + 0.38 * open) : 0;
+    const fx=1.45-pos.x,fz=-1.36-pos.z;
+    const stoveDist=Math.hypot(fx,.58-pos.y,fz);
+    const fireAtten=fireOn?(1-outside*(.86-.38*open))/(1+stoveDist*stoveDist*.42):0;
+    // Project the stove onto the listener's right axis. Beyond the doorway
+    // the remaining indirect sound should feel less localized.
+    const pan=(fx*Math.cos(yaw)-fz*Math.sin(yaw))/Math.max(.45,stoveDist);
+    firePan?.pan.setTargetAtTime(pan*(.72-.52*outside),now,.09);
 
     const setBed = (id, v) => {
       const g = beds.get(id);
       if (g) g.gain.setTargetAtTime(v, now, 0.18);
     };
-    setBed('rainOut', wet ? 0.36 * outMix : 0);
-    setBed('rainIn', wet ? 0.28 * inMix : 0);
+    const sheltered=canopy?.(now,pos,yaw,wet,windStrength)??0;
+    setBed('rainOut', wet ? .36*outMix*(1-.34*sheltered) : 0);
+    setBed('rainIn', wet ? (.30+.075*loft)*inMix : 0);
     setBed('fire', 0.38 * fireAtten);
     setBed('forest', (clear ? 0.12 : wet ? 0.18 : 0.15) * (0.12 + 0.88 * outMix));
-    setBed('water', 0.24 * lakeNear * (wet ? 1.15 : 0.95));
+    setBed('water', .24*lakeNear*(.84+.30*windStrength));
 
-    if (lastX === null) {
-      lastX = pos.x;
-      lastZ = pos.z;
-      return;
-    }
-    const moved = Math.hypot(pos.x - lastX, pos.z - lastZ);
-    lastX = pos.x;
-    lastZ = pos.z;
-    if (walking && moved < 0.8) {
-      stepDist += moved;
-      const stride = running ? 1.18 : crouching ? 0.72 : 0.96;
-      if (stepDist >= stride) {
-        stepDist = 0;
-        const onTimber = inside || onDeck(pos.x, pos.z);
-        const clip = onTimber ? 'stepWood' : wet ? 'stepWet' : 'stepDirt';
-        const vol = (crouching ? 0.16 : running ? 0.34 : 0.25) * (onTimber ? 0.95 : 1);
-        playClip(clip, vol, 0.08);
-      }
-    } else if (!walking) {
-      stepDist = Math.min(stepDist, 0.45);
-    }
   }
 
-  return { unlock, isRunning: () => !!ctx && ctx.state === 'running', setMuted, isMuted: () => muted, update, playToggle };
+  return {prepare,unlock,isRunning:()=>started&&ctx.state==='running',setMuted,isMuted:()=>muted,update,playToggle};
 }

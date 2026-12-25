@@ -107,14 +107,18 @@ export function lightingUniforms(lamps) {
   u.uDaylight = {value:0};
   u.uOutGrade = {value:0};
   u.uSunShadow={value:null};
+  u.canopyMask={value:null};
   u.uSunMatrix={value:new T.Matrix4()};
   u.uSunEnabled={value:0};
   u.uSunGain={value:1};
   u.uSunFade={value:0};
   u.sunDir = {value:new T.Vector3()};
+  u.solarDir = {value:new T.Vector3()};
+  u.moonDir = {value:new T.Vector3(.36,.46,.81).normalize()};
   u.sunColor = {value:new T.Color()};
   u.dusk = {value:0};
   u.nightClear = {value:0};
+  u.aurora = {value:0};
   u.uEntry = {value:0};
   u.uWall = {value:0};
   u.uPorch = {value:0};
@@ -127,6 +131,9 @@ export function lightingUniforms(lamps) {
 const common = porchGLSL+`
 varying vec3 vGiWorld;
 varying vec2 vUv1;
+#ifdef GI_STATIC
+varying float vWeather;
+#endif
 uniform float uW_sky, uW_fire, uW_ground, uW_upper, uWet;
 uniform float uClear,uDaylight,nightClear;
 uniform vec3 sunDir;
@@ -341,11 +348,59 @@ if(uEnamel>.5){
   reflectedLight.indirectDiffuse+=adapted*material.diffuseColor;
 `;
 
+// The export batches pieces by material. Keep one spatial seed per connected
+// face so a check never changes direction part way across a log end.
+function weatherAttribute(g,stone){
+  const p=g.attributes.position, idx=g.index.array;
+  const values=new Float32Array(p.count);
+  if(stone){
+    // Paving tops are triangle fans. Interpolate shoe wear out to the rim.
+    for(const i of idx)values[i]++;
+    for(let i=0;i<p.count;i++)values[i]=+(values[i]>8&&p.getY(i)>.10);
+  }else{
+    const parent=Uint32Array.from({length:p.count},(_,i)=>i);
+    function root(i){
+      while(parent[i]!==i)i=parent[i]=parent[parent[i]];
+      return i;
+    }
+    for(let i=0;i<idx.length;i+=3){
+      const a=root(idx[i]);
+      parent[root(idx[i+1])]=a;
+      parent[root(idx[i+2])]=a;
+    }
+    for(let i=0;i<p.count;i++){
+      const k=root(i);
+      values[i]=p.getY(k)*8+p.getX(k)*13+p.getZ(k)*19;
+    }
+  }
+  g.setAttribute('weather',new T.BufferAttribute(values,1));
+}
+
+// White is the identity for a base-colour multiplier. An unpainted ORM
+// material can use the same PBR program as a textured one without changing
+// its colour, UVs, roughness, metallic response or normal detail.
+let white;
+function neutralAlbedo(){
+  if(!white){
+    // Keep the base map inspectable by the same image-based material tools
+    // as imported albedo maps. The underlying ORM scans remain untouched.
+    const pixel=document.createElement('canvas');
+    pixel.width=pixel.height=1;
+    const ctx=pixel.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,1,1);
+    white=new T.CanvasTexture(pixel);
+    white.generateMipmaps=false;
+    white.minFilter=T.LinearFilter;
+  }
+  return white;
+}
 export function bindGI(mesh,atlas,uniforms,maps,exterior,door) {
   const mat = mesh.material = mesh.material.clone();
   // GLTFLoader defaults metallicFactor to 1. Preserve the shared ORM blue channel.
   const packedORM = !!(mat.metalnessMap && mat.metalnessMap === mat.roughnessMap);
   if(packedORM)mat.metalnessMap=null;
+  if(packedORM&&!mat.map&&mat.normalMap)mat.map=neutralAlbedo();
   if(mat.map){
     mat.map.colorSpace=T.SRGBColorSpace;
     mat.map.anisotropy=8;
@@ -385,6 +440,8 @@ export function bindGI(mesh,atlas,uniforms,maps,exterior,door) {
   values.uTail={value:+(atlas==='interior'&&mat.name==='GI_log')};
   values.uFuel={value:+(mesh.parent?.name==='stove_firebox'&&/^GI_(stump_bark|log)$/.test(mat.name))};
   values.uEnd={value:+(atlas==='shell'&&mat.name==='GI_end')};
+  if(atlas==='shell'&&(values.uEnd.value||values.uStone.value||values.uRoof.value))
+    weatherAttribute(mesh.geometry,values.uStone.value);
   if (atlas) {
     const ranges=[];
     for(const [key,channel] of Object.entries({Sky:'sky',Fire:'fire',Ground:'lamps_ground',Upper:'lamps_upper_porch'})){
@@ -418,17 +475,25 @@ float metalnessFactor = metalness;
 #endif
 `);
     receiveSun(s,'vGiWorld','uShell>.5');
-    s.vertexShader=`attribute vec2 uv1;
+    s.vertexShader=(atlas?'#define GI_STATIC\n':'')+`attribute vec2 uv1;
+#ifdef GI_STATIC
+attribute float weather;
+varying float vWeather;
+#endif
 varying vec2 vUv1;
 varying vec3 vGiWorld;
 `+s.vertexShader.replace('#include <begin_vertex>',`
 #include <begin_vertex>
 vUv1=uv1;
+#ifdef GI_STATIC
+vWeather=weather;
+#endif
 vGiWorld=(modelMatrix*vec4(position,1.)).xyz;
 `);
     s.fragmentShader=(atlas?'#define GI_STATIC\n':'')+common+s.fragmentShader
       .replace('#include <emissivemap_fragment>',`
 #include <emissivemap_fragment>
+#ifndef GI_STATIC
 if(uFuel>.5){
   vec3 fuelN=inverseTransformDirection(normalize(vNormal),viewMatrix);
   // The two lower billets rest at 480 mm. The third sits on top of them.
@@ -437,6 +502,7 @@ if(uFuel>.5){
   float live=underside*pockets*fuelSplit;
   totalEmissiveRadiance+=uW_fire*live*mix(vec3(.65,.016,.001),vec3(2.6,.33,.008),live);
 }
+#endif
 `)
       .replace('#include <roughnessmap_fragment>',`
 #include <roughnessmap_fragment>
@@ -463,6 +529,7 @@ float cavity=1.;
 #endif
 float film=0.;
 float steelPatina=1.;
+#ifndef GI_STATIC
 float fuelSplit=0.;
 if(uFuel>.5){
   // Longitudinal checks broken by short cross-grain fractures and ash.
@@ -475,19 +542,24 @@ if(uFuel>.5){
   diffuseColor.rgb=(diffuseColor.rgb*.14+vec3(.012,.011,.010)*(.5+ash))*(1.-.83*fuelSplit);
   roughnessFactor=.93;
 }
+#endif
 if(uNavy>.5){
   diffuseColor.rgb*=vec3(1.08,1.21,1.32);
   roughnessFactor=clamp(roughnessFactor,.17,.235);
 }
+#ifdef GI_STATIC
 if(uStone>.5){
   // The GLB already provides a registered granite base, normal and ORM.
   float sediment=mottle3(vGiWorld*27.)+.38*mottle3(vGiWorld*94.);
-  float h=vGiWorld.y+.012*(sediment-.69);
-  float clean=smoothstep(.095,.116,h);
+  float h=vGiWorld.y+.026*(sediment-.69);
+  float wear=smoothstep(.18,.82,vWeather);
+  float clean=smoothstep(.096,.127,h+.014*wear);
   vec3 mud=vec3(.049,.034,.021)*(.66+.56*sediment);
-  diffuseColor.rgb=mix(mud,diffuseColor.rgb,clean)*mix(.64,1.,smoothstep(.094,.113,h));
-  roughnessFactor=mix(roughnessFactor,.32+.085*(1.-clean)+.06*sediment,wet);
+  mud=mix(mud,vec3(.032,.043,.021),smoothstep(.75,1.13,sediment));
+  diffuseColor.rgb=mix(mud,diffuseColor.rgb,clean)*mix(.64,1.,smoothstep(.094,.113,h))*(.94+.12*wear);
+  roughnessFactor=mix(roughnessFactor,.32+.085*(1.-clean)+.06*sediment,wet)-.053*wear;
 }
+#endif
 if(uIron>.5){
   float patina=.08+.26*mottle3(vGiWorld*28.);
   diffuseColor.rgb+=vec3(.022,.020,.018)*(.48+2.1*patina);
@@ -516,7 +588,7 @@ if(uMatte>.5){
     roughnessFactor=clamp(max(roughnessFactor,.90),.90,.98);
   }
 }
-#ifdef USE_MAP
+#if defined(GI_STATIC) && defined(USE_MAP)
   if(uQuilt>.5){
     vec2 f=vec2(vMapUv.x+vMapUv.y,vMapUv.x-vMapUv.y)*6.7;
     vec2 stitch=abs(fract(f)-.5);
@@ -535,15 +607,29 @@ if(uMatte>.5){
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(grey),.17+.16*age);
     diffuseColor.rgb*=vec3(.84,.69,.56)*mix(.66,.96,shoulder)*mix(1.,.73,exteriorDay);
     diffuseColor.rgb*=(.90+.19*age)*(1.-.23*damp);
+    float splash=smoothstep(.24,.68,grey*2.+age*.28+.22*roughnessFactor)
+                *(1.-smoothstep(.12,.44,vGiWorld.y));
+    float moss=smoothstep(.65,1.85,-vGiWorld.z)*damp*(1.-shoulder*.64);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.68,.60),splash)
+                     *mix(vec3(1.),vec3(.77,.95,.73),moss);
     roughnessFactor=mix(max(roughnessFactor,.68),.49,film);
   }
   if(uEnd>.5){
     vec2 tileUv=fract(vMapUv*vec2(3.,2.));
-    float radius=length(tileUv-.5)*2.;
+    vec2 disk=tileUv*2.-1.;
+    float radius=length(disk);
+    float seed=grainNoise(vec3(vWeather,sign(vGiWorld.xz)));
+    vec2 axis=vec2(seed-.5,fract(seed*7.3)-.5);
+    vec2 heart=disk-.24*axis;
+    float crack=abs(dot(heart,axis))+.007*(roughnessFactor-.5);
+    float aa=max(.002,fwidth(crack));
+    float check=(1.-smoothstep(.001,.004+aa,crack))*smoothstep(.15,.63,length(heart))
+                *(1.-smoothstep(.012,.07,aa));
     float bevel=1.-.36*smoothstep(.86,.99,radius);
     float tone=dot(diffuseColor.rgb,vec3(.31,.57,.12))/max(.20,cavity);
     float sap=smoothstep(.54,.89,radius);
-    diffuseColor.rgb*=mix(vec3(1.07,.98,.91),vec3(.96,1.,1.08),sap)*bevel;
+    diffuseColor.rgb*=mix(vec3(1.01,.89,.76),vec3(.79,.73,.62),sap)*bevel;
+    diffuseColor.rgb*=(.73+.28*seed+.07*length(heart))*(1.-.48*check);
     diffuseColor.rgb*=clamp(.76+tone*1.45,.76,1.25)*mix(1.,.49+.10*uClear,dryDayShell);
   }
   if(uCloth>.5){
@@ -582,7 +668,7 @@ if(uMatte>.5){
     diffuseColor.rgb*=mix(.24,1.,mix(sShade,1.,smoothstep(.25,.6,pfw)))*(1.-wet*.48*(1.-smoothstep(.14,.82,vGiWorld.y)));
     diffuseColor.rgb*=mix(vec3(1.),vec3(.49,.48,.46)*(1.-.53*uClear),exteriorDay);
   }
-  if(uRoof>.5){
+  if(uRoof*uShell>.5){
     // Height above the deck follows the taper of each course. The lower
     // strip under the next butt stays damp longer than the exposed split.
     float lift=(vGiWorld.y+.8*abs(vGiWorld.x)-4.277)*.78087;
@@ -593,6 +679,10 @@ if(uMatte>.5){
     float streak=diffuseColor.r;
     diffuseColor.rgb*=mix(vec3(.69,.61,.53),vec3(.75,.73,.69),split)*(.66+streak*2.4);
     diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.54,.52),exteriorDay)*(1.-.16*lap);
+    float age=grainNoise(vec3(vWeather,3.,7.));
+    float lichen=smoothstep(.74,1.18,split+.38*age+.16*lap)
+                 *max(smoothstep(3.75,4.27,vGiWorld.y),smoothstep(.4,2.,-vGiWorld.z));
+    diffuseColor.rgb*=(.91+.18*age)*mix(vec3(1.),vec3(.81,.96,.76),lichen);
     roughnessFactor=clamp(.55+.26*roughnessFactor+.09*split-.055*lap,.52,.95);
   }
 #endif
@@ -600,13 +690,14 @@ if(uMatte>.5){
   diffuseColor.rgb*=mix(mix(.66,.58,uWood),mix(1.,1.03,uWood),texelRoughness.r);
 #endif
 roughnessFactor=mix(roughnessFactor,max(.24,roughnessFactor*.58),wet*(1.-uStone));
-if(uEnd>.5)roughnessFactor=.66;
+#ifdef GI_STATIC
+if(uEnd>.5)roughnessFactor=.69-.15*wet;
+#endif
 diffuseColor.rgb*=1.-wet*(.64-.60*uDoor-.32*uStone-.26*uLog);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.6,.1))),.035);
 `).replace('#include <normal_fragment_maps>',`
 #include <normal_fragment_maps>
-#ifdef USE_NORMALMAP
-#ifdef USE_MAP
+#if defined(GI_STATIC) && defined(USE_NORMALMAP) && defined(USE_MAP)
 if(uTowel>.5){
   vec2 tw=vMapUv*vec2(230.,250.);
   float tfw=max(fwidth(tw.x),fwidth(tw.y));
@@ -626,7 +717,6 @@ if(uTowel>.5){
     }
   }
 }
-#endif
 #endif
 `).replace('#include <lights_fragment_end>',`
 #include <lights_fragment_end>
@@ -657,6 +747,7 @@ reflectedLight.indirectDiffuse*=.09*uShell;
 reflectedLight.indirectDiffuse*=skyAO;
 reflectedLight.indirectSpecular*=skyAO*mix(1.,mix(.46,.90,uRoof),exteriorDay);
 `+bounce+`
+#ifdef GI_STATIC
 if(uLog>.5){
   if(!gl_FrontFacing&&max(abs(vGiWorld.x),abs(vGiWorld.z))<1.82)discard;
   bool wallCore=abs(vGiWorld.x)<1.84&&abs(vGiWorld.z)<1.84&&abs(barrel)>.92;
@@ -686,9 +777,10 @@ if(uLog+uTail>.5){
   reflectedLight.indirectDiffuse=max(reflectedLight.indirectDiffuse,valley*outsideView*cheek);
 }
 if(uEnd>.5){
-  reflectedLight.indirectDiffuse+=material.diffuseColor*wet*vec3(.026,.025,.024);
+  reflectedLight.indirectDiffuse+=material.diffuseColor*wet*vec3(.014,.012,.009);
   reflectedLight.indirectSpecular*=.24*cavity;
 }
+#endif
 `);
 
   };
